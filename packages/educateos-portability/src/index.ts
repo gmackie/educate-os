@@ -14,6 +14,7 @@ export * from "./exporter.ts";
 export * from "./validate.ts";
 export * from "./git.ts";
 export * from "./clr.ts";
+export * from "./clr-issuer.ts";
 export * from "./consent.ts";
 export * from "./revocation.ts";
 export * from "./transfer.ts";

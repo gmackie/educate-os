@@ -31,7 +31,7 @@ import { Output } from "../output.ts";
 import { type Prompter, PromptCancelled, streamPrompter } from "../prompter.ts";
 import { secretEnvName } from "../run.ts";
 import { CLIENT_GUIDES, withUrl } from "./clients.ts";
-import { isBuiltInMcp, MCP_GATEKEEPERS, type McpFacts, mcpFacts, mcpIssuerOf, mcpResource } from "./facts.ts";
+import { isBuiltInMcp, isNathanMcp, MCP_GATEKEEPERS, type McpFacts, mcpAuthorizationServerOf, mcpFacts, mcpIssuerOf, mcpResource } from "./facts.ts";
 import { endpointProblem, type EndpointProbe, probeAuthorizationServer, probeDistrictEndpoint, probeMcpServer } from "./probe.ts";
 
 declare const __LAUNCH_VERSION__: string | undefined;
@@ -67,6 +67,8 @@ Usage:
 
 Options:
   --config <file>       the answers file (default ./${ANSWERS_FILE})
+  --mode <mode>         enable: "builtin" (default, Cloudflare OAuth 2.1) or "nathan" (Nathan IdP)
+  --nathan-origin <u>   enable --mode nathan: bare https:// origin of the district's Nathan IdP
   --strict-writes       enable: require human approval for draft tools too (default allows drafts)
   --allowed-origin <u>  enable: allow browser MCP calls from this exact https:// origin
   --url <url>           clients: the MCP endpoint, instead of the one the answers file gives
@@ -95,6 +97,8 @@ function parse(argv: string[]) {
     strict: true,
     options: {
       config: { type: "string" },
+      mode: { type: "string" },
+      "nathan-origin": { type: "string" },
       "strict-writes": { type: "boolean" },
       "allowed-origin": { type: "string", multiple: true },
       url: { type: "string" },
@@ -235,13 +239,17 @@ function reportEndpointConfig(report: Report, facts: McpFacts): void {
     return;
   }
   const builtIn = isBuiltInMcp(mcp);
+  const nathan = isNathanMcp(mcp);
   const issuer = mcpIssuerOf(mcp);
-  report.check("endpoint", "ok", `on in DISTRICT_CONFIG (${builtIn ? "built-in Cloudflare OAuth 2.1" : "external OAuth"}): ${mcp.origin}/mcp`);
+  const authServer = mcpAuthorizationServerOf(mcp);
+  const modeLabel = nathan ? "Nathan IdP (NATH-14/15)" : builtIn ? "built-in Cloudflare OAuth 2.1" : "external OAuth";
+  report.check("endpoint", "ok", `on in DISTRICT_CONFIG (${modeLabel}): ${mcp.origin}/mcp`);
   if (builtIn) {
     report.check("issuer", "ok", `built-in Cloudflare Access-backed OAuth 2.1 at ${issuer} (zero external IdP required); scoped personal bearer tokens also enabled`);
   } else {
-    report.check("issuer", district.trustedIssuers.includes(issuer) ? "ok" : "fail", district.trustedIssuers.includes(issuer)
-      ? `tokens come from ${issuer}, which the district trusts`
+    const trusted = district.trustedIssuers.includes(issuer);
+    report.check("issuer", trusted ? "ok" : "fail", trusted
+      ? `tokens come from ${issuer}${authServer !== issuer ? ` (authorization server ${authServer})` : ""}, which the district trusts`
       : `tokens come from ${issuer}, which is not in the directory's trustedIssuers or additionalTrustedIssuers: no one's sign-in there links to a person, so every call is refused`);
   }
   report.check("writes", "info", mcp.allowDrafts === true
@@ -419,7 +427,7 @@ async function clients(context: Context): Promise<number> {
 
   report.heading("Is it ready?");
   if (facts !== undefined) reportEndpointConfig(report, facts);
-  let issuer = facts?.district?.mcp ? mcpIssuerOf(facts.district.mcp) : undefined;
+  let issuer = facts?.district?.mcp ? mcpAuthorizationServerOf(facts.district.mcp) : undefined;
   let live: EndpointProbe | undefined;
   if (values.offline) {
     report.check("live", "info", "skipped (--offline)");
@@ -489,28 +497,69 @@ async function enableEndpoint(context: Context): Promise<number> {
   if (district.config === undefined) {
     throw new EducateOsError("validation-failed", "the district service's DISTRICT_CONFIG in the answers is not JSON");
   }
+  const mode = values.mode ?? "builtin";
+  if (mode !== "builtin" && mode !== "nathan") {
+    throw new EducateOsError("validation-failed", `unknown --mode ${mode}: "builtin" or "nathan"`);
+  }
+  if (mode === "builtin" && values["nathan-origin"] !== undefined) {
+    throw new EducateOsError("validation-failed", "--nathan-origin requires --mode nathan");
+  }
+  let nathanOrigin: string | undefined;
+  if (mode === "nathan") {
+    const raw = values["nathan-origin"];
+    if (raw === undefined) {
+      throw new EducateOsError("validation-failed", "mcp enable --mode nathan requires --nathan-origin https://login.<your-domain>");
+    }
+    const problem = endpointProblem(raw);
+    if (problem !== undefined) throw new EducateOsError("validation-failed", `--nathan-origin ${raw}: ${problem}`);
+    nathanOrigin = new URL(raw).origin;
+  }
   const allowDrafts = values["strict-writes"] !== true;
   const allowedOrigins = (values["allowed-origin"] ?? []).map((raw) => {
     const problem = endpointProblem(raw);
     if (problem !== undefined) throw new EducateOsError("validation-failed", `--allowed-origin ${raw}: ${problem}`);
     return new URL(raw).origin;
   });
-  const desired = {
-    mode: "builtin" as const,
-    origin: facts.origin,
-    allowDrafts,
-    ...(allowedOrigins.length > 0 ? { allowedOrigins } : {}),
-  };
+  const desired = mode === "nathan"
+    ? {
+      mode: "nathan" as const,
+      origin: facts.origin,
+      nathanOrigin: nathanOrigin!,
+      allowDrafts,
+      ...(allowedOrigins.length > 0 ? { allowedOrigins } : {}),
+    }
+    : {
+      mode: "builtin" as const,
+      origin: facts.origin,
+      allowDrafts,
+      ...(allowedOrigins.length > 0 ? { allowedOrigins } : {}),
+    };
+  const nathanIssuer = nathanOrigin === undefined ? undefined : `${nathanOrigin}/api/auth`;
   const changes: Change[] = [];
   if (JSON.stringify(district.mcp) !== JSON.stringify(desired)) {
     changes.push({
-      description: `DISTRICT_CONFIG.mcp: set built-in Cloudflare OAuth 2.1 at ${facts.origin}/mcp (allowDrafts: ${allowDrafts})`,
+      description: mode === "nathan"
+        ? `DISTRICT_CONFIG.mcp: set Nathan IdP MCP mode (${nathanOrigin}/mcp-oauth) at ${facts.origin}/mcp (allowDrafts: ${allowDrafts})`
+        : `DISTRICT_CONFIG.mcp: set built-in Cloudflare OAuth 2.1 at ${facts.origin}/mcp (allowDrafts: ${allowDrafts})`,
       apply: (install) => {
         const services = install.services as Record<string, { vars: Record<string, string> }>;
         const vars = services[district.pkg]!.vars;
         const text = vars.DISTRICT_CONFIG!;
         const json = JSON.parse(text) as Record<string, unknown>;
         json.mcp = desired;
+        vars.DISTRICT_CONFIG = JSON.stringify(json, null, text.includes("\n") ? 2 : undefined);
+      },
+    });
+  }
+  if (nathanIssuer !== undefined && !district.trustedIssuers.includes(nathanIssuer)) {
+    changes.push({
+      description: `DISTRICT_CONFIG.additionalTrustedIssuers: add ${nathanIssuer} so Nathan subjects can link to district principals`,
+      apply: (install) => {
+        const services = install.services as Record<string, { vars: Record<string, string> }>;
+        const vars = services[district.pkg]!.vars;
+        const text = vars.DISTRICT_CONFIG!;
+        const json = JSON.parse(text) as { additionalTrustedIssuers?: string[] };
+        json.additionalTrustedIssuers = [...new Set([...(json.additionalTrustedIssuers ?? []), nathanIssuer])];
         vars.DISTRICT_CONFIG = JSON.stringify(json, null, text.includes("\n") ? 2 : undefined);
       },
     });

@@ -522,6 +522,8 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
         ...(keys === undefined ? {} : { accessKeys: keys }),
         ...(mcpKeys === undefined ? {} : { mcpKeys }),
         ...(sendEmail === undefined ? {} : { sendEmail }),
+        ...(this.env.NATHAN === undefined ? {} : { nathanBinding: this.env.NATHAN }),
+        ...(this.env.GATEKEEPER === undefined ? {} : { gatekeeperFetch: (input: RequestInfo | URL, init?: RequestInit) => this.env.GATEKEEPER!.fetch(new Request(input, init)) }),
       },
     );
     logger.with({ districtId: district.app.districtId }).info("the district started", { event: "district.started" });

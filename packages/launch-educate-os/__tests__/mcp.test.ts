@@ -440,4 +440,53 @@ describe("mcp enable and disable (built-in Cloudflare OAuth)", () => {
     const parsedAfter = JSON.parse(servicesAfter["educateos-district-worker"]!.vars.DISTRICT_CONFIG);
     expect(parsedAfter.mcp).toBeUndefined();
   });
+
+  it("enables Nathan MCP mode with --mode nathan --nathan-origin, trusts /api/auth, and probes /mcp-oauth metadata", async () => {
+    const NATHAN = "https://login.northfield.example";
+    const { mcp: _off, ...noMcp } = districtConfig();
+    const { dir, path } = writeAnswersFile(oneOriginAnswers(noMcp));
+
+    // Missing --nathan-origin is refused cleanly.
+    const missing = await run(["mcp", "enable", "--mode", "nathan", "--yes"], { cwd: dir });
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toMatch(/--nathan-origin/);
+
+    // Passing --nathan-origin with --mode builtin is refused cleanly.
+    const mismatched = await run(["mcp", "enable", "--mode", "builtin", "--nathan-origin", NATHAN, "--yes"], { cwd: dir });
+    expect(mismatched.code).toBe(1);
+
+    const enabled = await run(["mcp", "enable", "--mode", "nathan", "--nathan-origin", NATHAN, "--yes"], { cwd: dir });
+    expect(enabled.code).toBe(0);
+    expect(enabled.stdout).toContain("Nathan IdP");
+    const services = (await readAnswers(path))!.install.services as Record<string, { vars: { DISTRICT_CONFIG: string } }>;
+    const parsed = JSON.parse(services["educateos-district-worker"]!.vars.DISTRICT_CONFIG);
+    expect(parsed.mcp).toEqual({
+      mode: "nathan",
+      origin: ORIGIN,
+      nathanOrigin: NATHAN,
+      allowDrafts: true,
+    });
+    expect(parsed.additionalTrustedIssuers).toContain(`${NATHAN}/api/auth`);
+
+    // Offline status reports Nathan mode and trusted issuer ok.
+    const offline = await run(["mcp", "status", "--offline"], { cwd: dir });
+    expect(offline.code).toBe(0);
+    expect(offline.stdout).toMatch(/ok\s+endpoint\s+on in DISTRICT_CONFIG \(Nathan IdP \(NATH-14\/15\)\)/);
+    expect(offline.stdout).toMatch(/ok\s+issuer\s+tokens come from https:\/\/login\.northfield\.example\/api\/auth \(authorization server https:\/\/login\.northfield\.example\/mcp-oauth\), which the district trusts/);
+
+    // Live status checks RFC 9728 metadata naming /mcp-oauth and 401 challenge.
+    const { fetchImpl } = scriptedFetch({
+      [`${ORIGIN}/.well-known/oauth-protected-resource/mcp`]: () =>
+        json({ resource: RESOURCE, authorization_servers: [`${NATHAN}/mcp-oauth`], scopes_supported: ["lms:read", "lms:write"] }),
+      [RESOURCE]: () =>
+        new Response(null, {
+          status: 401,
+          headers: { "www-authenticate": `Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="lms:read lms:write"` },
+        }),
+    });
+    const live = await run(["mcp", "status", "--json"], { cwd: dir, fetch: fetchImpl });
+    const checks = events(live.stdout).filter((e) => e.event === "mcp");
+    expect(checks.find((c) => c.check === "live" && /authorization server https:\/\/login\.northfield\.example\/mcp-oauth/.test(String(c.detail)))?.status).toBe("ok");
+    expect(checks.find((c) => c.check === "challenge" && /401 naming the metadata/.test(String(c.detail)))?.status).toBe("ok");
+  });
 });

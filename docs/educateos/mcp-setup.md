@@ -146,8 +146,27 @@ To turn it on (or switch to strict write confirmation) on an existing install, r
 }
 ```
 
-If you prefer to use a separate external OAuth authorization server instead of the built-in server,
-supply `issuer`, `jwksUri` and `algorithms` in `DISTRICT_CONFIG.mcp`:
+If you run a district-owned **Nathan** IdP (`NATH-14` / `NATH-15`, see [ADR-0017](adr/0017-nathan-gatekeeper-attest-integration.md)), enable Nathan mode directly:
+
+```sh
+npx launch-educate-os mcp enable --mode nathan --nathan-origin https://login.northfield.example
+npx launch-educate-os --config educateos-install.json
+```
+
+This writes `mode: "nathan"` to `DISTRICT_CONFIG.mcp` and adds `https://login.northfield.example/api/auth` to `additionalTrustedIssuers`:
+
+```json
+"mcp": {
+  "mode": "nathan",
+  "origin": "https://educateos.northfield.example",
+  "nathanOrigin": "https://login.northfield.example",
+  "allowDrafts": true
+}
+```
+
+In Nathan mode, RFC 9728 metadata advertises `https://login.northfield.example/mcp-oauth`, access tokens are verified as `EdDSA` RFC 9068 `at+jwt` tokens under `https://login.northfield.example/api/auth`, live grant revocation is checked within 30 s (via the `NATHAN` service binding or `POST /mcp-oauth/grant`, failing closed with HTTP 503 if Nathan is unreachable), and verified scopes (`lms:read`, `lms:draft`, `lms:write`) are intersected with any explicit per-class IF-06 delegation or bounded by the teacher's live roster standing.
+
+If you prefer a generic external OAuth authorization server, supply `issuer`, `jwksUri` and `algorithms` (and optional `authorizationServer` when its RFC 8414 URL differs from the JWT `iss`):
 
 ```json
 "mcp": {
@@ -155,6 +174,16 @@ supply `issuer`, `jwksUri` and `algorithms` in `DISTRICT_CONFIG.mcp`:
   "issuer": "https://id.northfield.example",
   "jwksUri": "https://id.northfield.example/jwks",
   "algorithms": ["ES256"]
+}
+```
+
+To layer custom **Gatekeeper** Rego tool policies (and optional **Attest** `attest_presentation` challenges) on top of EducateOS's built-in FERPA/academic floor, add `gatekeeperPdp` to `DISTRICT_CONFIG`:
+
+```json
+"gatekeeperPdp": {
+  "origin": "https://gatekeeper.northfield.example",
+  "tenant": "northfield",
+  "protocol": "tenant-authorize"
 }
 ```
 

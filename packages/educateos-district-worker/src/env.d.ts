@@ -129,5 +129,9 @@ declare namespace Cloudflare {
      * off; set, a district administrator must still turn it on.
      */
     PRODUCT_ANALYTICS?: string;
+    /** Optional same-account service binding to Nathan's `NathanVerifier` entrypoint (NATH-14, ADR-0017). */
+    NATHAN?: import("@educateos/external-mcp/nathan-auth").NathanMcpBinding & import("./nathan.ts").NathanGatewayBinding;
+    /** Optional same-account service binding to the district's Gatekeeper PDP Worker (ADR-0017). */
+    GATEKEEPER?: Fetcher;
   }
 }
