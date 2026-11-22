@@ -6,7 +6,9 @@ import { RpcStub } from "capnweb";
 import type { ChatReadState, ChatTimelineHead, UnreadStateScope, UnreadStateSubscriber, UserUnreadState, UnreadThread, UserUnreadSummary, WorkspaceUnreadSummary } from "@gadgets/workshop-shared/api";
 import { WorkspaceMetadataWithTimestamps, AiChatAuthorInfo, AiModelConfig, RedactedAiModelConfig, ModelKind, modelKind, CollaboratorRole, ConnectedAccountsSubscriber, ConnectedAccountsFilter, GatekeeperVendorFilter, WorkspaceMetadata, BlueprintMetadata, BlueprintLibrarySummary, BlueprintSource, BlueprintUserSummary, BLUEPRINT_SCREENSHOT_R2_PREFIX, GatekeeperVendorInfo, OutputSummary, ListOutputsResult, AUTH_ERROR_CODES, createAuthError, ConnectFlowStart, validateCommitEmail, NotificationSubscriber, NotificationMute, UserNotification, type DeviceSessionHandoffStart, type WebPushSubscription, type ExternalWorkspaceRequest } from '@gadgets/workshop-shared/api';
 import { ActionDescription, Gatekeeper, GatekeeperUser, GatekeeperUserVerifier, GatekeeperVendor, AccountDescription, VendorDescription, GatekeeperConnectCallback, ConnectHandoff, SupportedResource, ResourceConfiguratorFrame, AppUiContext, GatekeeperAppNavEntry, GatekeeperUiFrame, GatekeeperUserSelection, GatekeeperUserSelectionExchange, RedeemedGatekeeperUserSelection, sanitizeGatekeeperAppNav } from "@gadgets/workshop-shared/gatekeeper";
-import { shouldAutoProvisionAccount, ambientGatekeeperMode } from "./provisioning-policy.js";
+import {
+  shouldAutoProvisionAccount, ambientGatekeeperMode, offeredDescription, provisionsAccounts,
+} from "./provisioning-policy.js";
 import { CloudflareGatekeeperUser } from "@gadgets/workshop-shared/cloudflare-gatekeeper";
 import {
   DurableObject, RpcStub as NativeRpcStub, RpcTarget as NativeRpcTarget, WorkerEntrypoint,
@@ -2198,10 +2200,11 @@ export class UserDurableObject extends DurableObject<Cloudflare.Env> {
         }
 
         try {
-          let [description, supportedResources] = await Promise.all([
+          let [described, supportedResources] = await Promise.all([
             vendor.describe(),
             vendor.getSupportedResources(options),
           ]);
+          let description = offeredDescription(this.env, described);
           let enabledResources =
               filterEnabledResources(config, id, supportedResources)
                   .filter(resource => resource.connectable !== false || resource.creatable);
@@ -2292,7 +2295,7 @@ export class UserDurableObject extends DurableObject<Cloudflare.Env> {
     let described = await Promise.all([...this.vendors].map(async ([vendorId, vendor]) => {
       try {
         let description = await vendor.describe();
-        return description.autoProvisionsAccount ? {vendorId, vendor, description} : null;
+        return provisionsAccounts(this.env, description) ? {vendorId, vendor, description} : null;
       } catch (err) {
         logger.warn("failed to describe vendor", {
           event: "vendor.describe.failed", vendorId, error: err,
@@ -2344,21 +2347,36 @@ export class UserDurableObject extends DurableObject<Cloudflare.Env> {
     }
 
     let description = await vendor.describe();
-    if (!description.autoProvisionsAccount) {
+    if (!provisionsAccounts(this.env, description)) {
       throw new Error(`The "${vendorId}" gatekeeper can't be added this way.`);
     }
 
     if (this.#hasAccountForVendor(vendorId)) return;  // already added
 
-    await this.#createAutoProvisionedAccount(vendorId, vendor);
+    await this.#createAutoProvisionedAccount(vendorId, vendor, description);
   }
 
   // Mint a vendor's connected account with no OAuth flow and persist it as auto-provisioned. The
-  // caller must have already confirmed the vendor sets autoProvisionsAccount (so createAccount is
-  // present) and that the user has no account for it yet.
-  async #createAutoProvisionedAccount(vendorId: string, vendor: Service<GatekeeperVendor>): Promise<void> {
+  // caller must have already confirmed that the vendor provisions accounts here (provisionsAccounts,
+  // so createAccount is present) and that the user has no account for it yet. An account that acts
+  // as one principal is created with the resolver's ticket for this user's own, read from storage.
+  async #createAutoProvisionedAccount(vendorId: string, vendor: Service<GatekeeperVendor>,
+                                      vendorDescription: VendorDescription): Promise<void> {
     await this.#assertCapability({ action: "gatekeeper.connect", vendorId });
-    let account = await (vendor as unknown as AccountCreatorStub).createAccount();
+    let ownerTicket: string | undefined;
+    if (vendorDescription.accountOwner === "principal") {
+      let principal = this.#principalName();
+      if (principal === undefined || !this.env.PRINCIPAL_RESOLVER) {
+        throw new Error(`The "${vendorId}" gatekeeper needs a school sign-in.`);
+      }
+      let issued = await this.env.PRINCIPAL_RESOLVER.issueAccountOwnerTicket(
+          principal.slice(PRINCIPAL_USER_PREFIX.length), vendorId);
+      if (issued.outcome !== "issued") {
+        throw new Error(`The school did not vouch for this account's owner, so "${vendorId}" was not added.`);
+      }
+      ownerTicket = issued.ticket;
+    }
+    let account = await (vendor as unknown as AccountCreatorStub).createAccount(ownerTicket);
     // Resolve the description before allocating the id, so a describe() failure doesn't burn a slot.
     let description = await account.describe();
     let accountId = this.storage.nextAccountId.get();
@@ -2389,21 +2407,20 @@ export class UserDurableObject extends DurableObject<Cloudflare.Env> {
   }
 
   async #provisionMissingAccounts(): Promise<void> {
-    // Which vendors already have an auto-provisioned account?
+    // Which vendors already have an account? One the user connected through the vendor's connect
+    // flow, before it was provisioned here, counts: it is the same account to them.
     let provisioned = new Set<string>();
-    for (let rec of this.#connectedAccountRecords()) {
-      if (rec.autoProvisioned) provisioned.add(rec.vendorId);
-    }
+    for (let rec of this.#connectedAccountRecords()) provisioned.add(rec.vendorId);
 
     let config = await readAdminConfig(this.env);
-    for (let {vendorId, vendor} of await this.#ambientVendors()) {
+    for (let {vendorId, vendor, description} of await this.#ambientVendors()) {
       if (provisioned.has(vendorId)) continue;
       // Only "enabled" (forced) vendors are auto-provisioned for everyone. "optional" vendors are
       // added on demand by the user (provisionAmbientAccount); "disabled" ones never.
       if (!shouldAutoProvisionAccount(config, vendorId)) continue;
 
       try {
-        await this.#createAutoProvisionedAccount(vendorId, vendor);
+        await this.#createAutoProvisionedAccount(vendorId, vendor, description);
       } catch (err) {
         logger.error("failed to auto-provision account", {
           event: "account.auto.provision.failed", vendorId, error: err,

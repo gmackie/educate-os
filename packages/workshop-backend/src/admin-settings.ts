@@ -14,7 +14,7 @@ import { AgentTurnError, completeText } from './ai-invoke.js';
 import { gatewayBuiltInReasoning, gatewayReasoningLevels, getModel, isRuntimeModel } from './ai-models.js';
 import { SITE_LOGO_R2_KEY, siteLogoImage, validateSiteLogo } from './site-logo.js';
 import { publicBasePath } from './public-path.js';
-import { ambientGatekeeperMode, DEFAULT_AMBIENT_GATEKEEPER_MODE } from './provisioning-policy.js';
+import { ambientGatekeeperMode, DEFAULT_AMBIENT_GATEKEEPER_MODE, provisionsAccounts } from './provisioning-policy.js';
 import { buildGatekeeperVendorMap } from './auth/auth-vendors.js';
 import { UserDurableObject } from './user.js';
 import type { AdminAuditDurableObject } from './admin-audit.js';
@@ -1153,7 +1153,7 @@ export class AdminSettings extends DurableObject<Cloudflare.Env> {
       : Promise<void> {
     vendorId = vendorId.toLowerCase();
     let vendor = this.vendors.get(vendorId);
-    let autoProvisions = !!vendor && (await vendor.describe()).autoProvisionsAccount === true;
+    let autoProvisions = !!vendor && provisionsAccounts(this.env, await vendor.describe());
     if (autoProvisions) {
       await this.#mutateAdminConfig(actor, config => {
         let modes = { ...config.ambientGatekeeperModes };
@@ -1187,7 +1187,7 @@ export class AdminSettings extends DurableObject<Cloudflare.Env> {
             vendor.describe(),
             vendor.getSupportedResources({ userId: adminUserId }),
           ]);
-          if (description.autoProvisionsAccount) {
+          if (provisionsAccounts(this.env, description)) {
             // Auto-provisioning ("ambient") gatekeeper: a three-state mode, no resources to toggle.
             let mode = ambientGatekeeperMode(config, id);
             return {

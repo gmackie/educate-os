@@ -77,6 +77,15 @@ export type VendorDescription = {
    * management UI (see AccountDescription.singleton / .providesUi).
    */
   autoProvisionsAccount?: boolean;
+
+  /**
+   * Set with autoProvisionsAccount when each account must act as one deployment principal, as a
+   * school account acts as one district principal. The Workshop then provisions it only where a
+   * principal resolver signs people in, passing createAccount() the resolver's single-use ticket
+   * for the account's owner (PrincipalResolver.issueAccountOwnerTicket); elsewhere the vendor is
+   * offered through its connect flow, as if autoProvisionsAccount were unset.
+   */
+  accountOwner?: "principal";
 }
 
 /**
@@ -781,13 +790,17 @@ export interface GatekeeperVendor extends WorkerEntrypoint {
 
   /**
    * Mint a NEW connected account, with no OAuth flow. Safe to expose on this public interface: it
-   * only *creates* accounts — it cannot look up or return an existing account — and it takes no
-   * arguments, so it carries no user identity. The Workshop persists the returned account (like an
+   * only *creates* accounts — it cannot look up or return an existing account — and it carries no
+   * user identity the Workshop asserts. The Workshop persists the returned account (like an
    * OAuth-connected account) and treats it as the authority thereafter. Present only on vendors that
    * set VendorDescription.autoProvisionsAccount; callers gate on that flag rather than probing, since
    * RPC stubs cannot report optional-method presence.
+   *
+   * For a vendor that sets VendorDescription.accountOwner, `ownerTicket` is the deployment principal
+   * resolver's single-use ticket for the account's owner, opaque to the Workshop. The vendor redeems
+   * it with the deployment that issued it, which alone says whom it names, and mints nothing without it.
    */
-  createAccount?(): Promise<Fetcher<GatekeeperUser>>;
+  createAccount?(ownerTicket?: string): Promise<Fetcher<GatekeeperUser>>;
 
   /**
    * Get a gatekeeper class simulating a NEW resource of the creatable type `resourceUrlPattern`,

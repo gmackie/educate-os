@@ -45,6 +45,16 @@ offers it to no one (existing accounts go dormant). The Workshop persists the ac
 like any connected account (the account capability — not an asserted identity — is the authority
 thereafter).
 
+A vendor whose every account must act as one deployment principal (the EducateOS School account)
+also sets `VendorDescription.accountOwner: "principal"`. It is provisioned only where a principal
+resolver is bound (`provisionsAccounts` in `provisioning-policy.ts`, which every check of
+`autoProvisionsAccount` goes through): `createAccount(ownerTicket)` then receives the resolver's
+single-use ticket for the user's persisted principal (`PrincipalResolver.issueAccountOwnerTicket`),
+which the kernel never reads and only the deployment redeems. Elsewhere such a vendor is offered as
+an ordinary connected one, and `listGatekeeperVendors` drops `autoProvisionsAccount` from its
+description so the Connectors page runs its connect flow. A user who already connected an account
+of an ambient vendor is not given a second one.
+
 The **account** (a `GatekeeperUser`) declares in its `AccountDescription` whether it provides an
 agent **singleton** (`singleton: { tsType }`) and/or a **management UI** (`providesUi`). The two are
 orthogonal — an account can declare either, both, or neither.
