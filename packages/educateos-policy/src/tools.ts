@@ -29,8 +29,10 @@ import {
   type MandateOperationContext,
   type MandateVerificationPorts,
 } from "./attest-mandates.ts";
+import type { PolicyAuditSink } from "./audit.ts";
 import type { PolicyDecider } from "./engine.ts";
 import type { AttestProofChallenge, ExternalPolicyOverlay } from "./gatekeeper-pdp.ts";
+import type { AttestMandateGate, VerifiedClientGrant } from "./mandate-gate.ts";
 
 /**
  * The channels a school tool is invoked through. `lti-service` is a third-party LTI tool's service
@@ -276,7 +278,9 @@ const READ_LIKE: ReadonlySet<Action> = new Set<Action>(["read", "list", "export"
  * 2. parses the arguments with the tool's strict schema, rejecting unknown fields;
  * 3. resolves the target from stored records and asks the engine, with the session's principal as
  *    the subject — nothing in the arguments or the tool's annotations reaches the request;
- * 4. runs the handler only on `allow`.
+ * 4. with a mandate gate, or a chain sent, checks the call against the caller's Attest agent
+ *    mandate chain, which can only refuse; then the external overlay and the approval queue;
+ * 5. runs the handler only on `allow`.
  *
  * A refused read, or a refused write to something the caller cannot read, answers `not-found`,
  * the same as a resource that does not exist. A refused write to something the caller can read
@@ -287,6 +291,8 @@ export class SchoolToolRunner {
   readonly #engine: PolicyDecider;
   readonly #approvals: Required<ToolApprovalOptions> | undefined;
   readonly #overlay: ExternalPolicyOverlay | undefined;
+  readonly #mandates: AttestMandateGate | undefined;
+  readonly #audit: PolicyAuditSink | undefined;
 
   constructor(options: {
     tools: readonly SchoolTool[];
@@ -294,6 +300,13 @@ export class SchoolToolRunner {
     approvals?: ToolApprovalOptions;
     /** Optional strictly-narrowing external PDP overlay (e.g. Gatekeeper, ADR-0017). */
     overlay?: ExternalPolicyOverlay;
+    /**
+     * Optional Attest agent mandate enforcement (ADR-0017). Without it, a call that carries a
+     * mandate chain is refused: a chain the runner cannot verify is never ignored.
+     */
+    mandates?: AttestMandateGate;
+    /** Where mandate refusals are recorded. The engine audits its own decisions. */
+    audit?: PolicyAuditSink;
   }) {
     const tools = new Map<string, SchoolTool>();
     for (const tool of options.tools) {
@@ -306,6 +319,8 @@ export class SchoolToolRunner {
       ? undefined
       : { ttlMs: DEFAULT_APPROVAL_TTL_MS, now: () => new Date(), ...options.approvals };
     this.#overlay = options.overlay;
+    this.#mandates = options.mandates;
+    this.#audit = options.audit;
   }
 
   /** The tools, for an MCP `tools/list` response. */
@@ -339,6 +354,13 @@ export class SchoolToolRunner {
       attestPresentations?: readonly { readonly requestId: string; readonly result: string }[];
       /** Optional caller bearer token forwarded to an external Gatekeeper overlay. */
       bearerToken?: string;
+      /**
+       * The client's raw Attest mandate chain (`_meta["attest.mandates"]`), untrusted. Absent, the
+       * call carries none; anything present is verified and enforced, and a malformed value refuses.
+       */
+      attestMandates?: unknown;
+      /** What the transport verified about the call's OAuth token, for binding a mandate chain. */
+      clientGrant?: VerifiedClientGrant;
     } = {},
   ): Promise<SchoolToolOutcome> {
     if (options.confirmWrites === true && this.#approvals === undefined) {
@@ -359,11 +381,29 @@ export class SchoolToolRunner {
       if (target === undefined) return failure("not-found", "The requested resource was not found.", correlationId);
 
       const { decision } = await this.#engine.decide(requestFor(context, tool.action, target), { correlationId });
+      if (decision.effect === "deny") return await this.#refusal(context, tool.action, target);
+
+      // Attest agent mandates (ADR-0017): only after the floor, and only ever narrowing. A call the
+      // floor would queue must be within the mandate too before it is queued.
+      if (this.#mandates !== undefined || options.attestMandates !== undefined) {
+        const verdict = this.#mandates === undefined
+          ? { ok: false as const, code: "mandate_verification_unconfigured" }
+          : await this.#mandates.check({
+            principal: context.principal,
+            tool: tool.name,
+            effect: tool.effect ?? (tool.readOnly || READ_LIKE.has(tool.action) ? "read" : "write"),
+            action: tool.action,
+            resource: target.resource,
+            mandates: options.attestMandates,
+            ...(options.clientGrant === undefined ? {} : { grant: options.clientGrant }),
+          });
+        if (!verdict.ok) return await this.#mandateRefusal(context, tool.action, target, verdict.code);
+      }
+
       if (decision.effect === "require-approval") {
         if (this.#approvals === undefined) return { status: "approval-required", correlationId };
         return await this.#enqueue(context, tool, parsed.data, "approval", target);
       }
-      if (decision.effect === "deny") return await this.#refusal(context, tool.action, target);
 
       // Strictly-narrowing external PDP overlay (Gatekeeper, ADR-0017): runs only after the local
       // FERPA/academic floor allows, and can only deny, challenge, require approval, or fail closed.
@@ -793,6 +833,25 @@ export class SchoolToolRunner {
       return failure("not-found", "The requested resource was not found.", context.correlationId);
     }
     return failure("forbidden", `You may not ${action} this ${target.resource.kind}.`, context.correlationId);
+  }
+
+  /** Records a mandate refusal under a concrete rule ID, then answers `forbidden` naming the code. */
+  async #mandateRefusal(context: SchoolToolContext, action: Action, target: ToolTarget, code: string): Promise<SchoolToolOutcome> {
+    await this.#audit?.record({
+      correlationId: context.correlationId,
+      decidedAt: new Date().toISOString(),
+      principalId: context.principal.principalId,
+      districtId: context.principal.districtId,
+      action,
+      resourceKind: target.resource.kind,
+      ...(target.resource.id === undefined ? {} : { resourceId: target.resource.id }),
+      channel: context.channel,
+      effect: "deny",
+      reason: "no-matching-grant",
+      ruleId: `attest-mandate.${code.replaceAll("_", "-")}`,
+      ...(context.principal.delegationId === undefined ? {} : { delegationId: context.principal.delegationId }),
+    });
+    return failure("forbidden", `The Attest agent mandate does not permit this call (${code}).`, context.correlationId);
   }
 
   async #mayRead(context: SchoolToolContext, target: ToolTarget): Promise<boolean> {
