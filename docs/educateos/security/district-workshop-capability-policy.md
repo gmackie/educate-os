@@ -38,6 +38,7 @@ Worker. Role/status revocation needs no deploy.
   "personalBlueprints": ["approved-notebook"],
   "classBlueprints": [{"blueprintId": "english-authoring", "offeringId": "off_nf-eng9-fall-p3"}],
   "models": [{"provider": "cloudflare", "modelId": "approved-model"}],
+  "personalConnectors": ["educateos"],
   "connectors": [{
     "vendorId": "educateos", "accountId": 7,
     "resourceUrlPatterns": ["school://approved"], "resources": ["SchoolTools"]
@@ -76,6 +77,14 @@ Worker. Role/status revocation needs no deploy.
   grants nothing. Do not configure generic external MCP vendors here without a separate audited
   server-owned endpoint and capability design. An account bound to an unapproved endpoint must
   never be added just because it has an approved-looking resource name.
+- Personal connectors (`"personalConnectors": ["educateos"]`): any active staff member or
+  student may connect their own account of a listed connector, naming no resource patterns. This
+  is what lets the Workshop give everyone their School account by default (the EducateOS
+  connector's README, "How a person gets an account"). It is safe only for a connector whose every
+  account acts as the person who holds it, with their own district access: the School account is
+  bound to the principal the district resolved from that person's own sign-in, and every call is
+  decided by the district's policy as that principal. Patterns, resources and other connectors are
+  not covered. Never list a connector whose account reaches anything beyond its holder's own access.
 - Vendor-wide connector grants (`{"vendorId": "...", "access": "all"}`) approve the connector
   itself: any account, pattern set and resource it reaches, since accounts and resources are minted
   at runtime and cannot be listed ahead of time. The vendor ID still matches exactly, an exact grant

@@ -51,7 +51,17 @@ export interface PrincipalResolver extends WorkerEntrypoint {
    * `active`; a rejection counts as no answer, which tears them down too.
    */
   principalStanding(principalId: string): Promise<PrincipalStanding>;
+  /**
+   * A single-use ticket naming `principalId` (a principal this resolver returned) as the owner of a
+   * new account of gatekeeper vendor `vendorId`, which the Workshop passes to that vendor's
+   * `createAccount()` (VendorDescription.accountOwner). Only the deployment can redeem it, only for
+   * that vendor, once, and briefly. `refused` unless the principal is in standing now.
+   */
+  issueAccountOwnerTicket(principalId: string, vendorId: string): Promise<AccountOwnerTicket>;
 }
+
+/** What {@link PrincipalResolver.issueAccountOwnerTicket} answered: an opaque ticket, or a refusal. */
+export type AccountOwnerTicket = { outcome: "issued"; ticket: string } | { outcome: "refused" };
 
 /** One existing email-keyed Workshop user, as the one-time principal migration describes it. */
 export type EmailKeyedUser = {

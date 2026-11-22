@@ -577,14 +577,21 @@ district keys people by Access subject.
 ## The EducateOS connector
 
 SCHO-218 installs the EducateOS connector, `gatekeeper-educateos` (package `@educateos/gatekeeper`),
-mounted at `https://schoolos.gmac.io/gatekeeper/educateos`. A person connects their school account
-from the Workshop's Connectors page; their agents then get the district's school tools as the
-`SCHOOL` binding, every write waiting for a person (see the package README). It is not
-auto-provisioned and takes no OAuth client.
+mounted at `https://schoolos.gmac.io/gatekeeper/educateos`. Every person's agents get the
+district's school tools as the `SCHOOL` binding, every write waiting for a person (see the package
+README). It takes no OAuth client.
 
-- **How users get it.** As for the Google connector: the backend offers every gatekeeper it has a
-  `GATEKEEPER_*` binding for, and connectors are on unless an admin turns them off in the `/admin`
-  Gatekeepers panel.
+- **How users get it: by default.** The Workshop signs people in as district principals
+  (`principalBinding: "resolver"`), so it provisions each person's School account itself, bound to
+  their own principal through a single-use owner ticket from the district (the package README,
+  "How a person gets an account"). Two settings make that everyone's default, and both are set on
+  this instance:
+  - `DISTRICT_CONFIG.workshopPolicy.personalConnectors` lists `educateos`, so the district's
+    capability policy lets every active staff member and student have their own account. Without
+    it, only district administrators may.
+  - In `/admin` → Gatekeepers, **EducateOS** is **Enabled**: every user has the account, in every
+    chat, and cannot remove it. **Optional** would offer it instead, switched on in onboarding and
+    on the Connectors page; **Disabled** offers it to no one.
 - **The district binding.** Its `EDUCATEOS_DISTRICT` is the district Worker's `DistrictSchoolTools`
   entrypoint. The generator refuses to emit the connector for an instance with no district.
 - **Access.** The connect page is on the router's hostname, behind the instance's Access

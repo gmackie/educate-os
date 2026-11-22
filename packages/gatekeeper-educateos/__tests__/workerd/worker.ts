@@ -18,7 +18,7 @@ import type { VerifiedPrincipal } from "@educateos/contracts";
 import type { SchoolToolService } from "../../src/district.ts";
 import type { SchoolAppApi } from "../../src/school-app-api.ts";
 import type { SchoolToolCallResult } from "../../src/session.ts";
-import type { EducateOsGatekeeper } from "../../src/worker.ts";
+import type { EducateOsAccount, EducateOsGatekeeper } from "../../src/worker.ts";
 import { northfieldDistrict } from "../district.ts";
 
 export { default } from "../../src/worker.ts";
@@ -31,10 +31,24 @@ export const district = northfieldDistrict();
 /** The digest each approval the district received carried. */
 export const approvedDigests: (string | undefined)[] = [];
 
+/**
+ * The owner tickets the district issued to the Workshop: whom each names and for which connector.
+ * The real district's are covered by the district Worker's account-owner.test.ts.
+ */
+export const ownerTickets = new Map<string, { principal: VerifiedPrincipal; vendorId: string }>();
+
 /** Northfield's district service, as the district deployment would expose it. */
 export class FakeDistrict extends WorkerEntrypoint implements SchoolToolService {
   authenticate(request: Request) {
     return district.service.authenticate(request);
+  }
+  /** Redeems an owner ticket once, as the real district does. */
+  async redeemAccountOwnerTicket(ticket: string, vendorId: string) {
+    const issued = ownerTickets.get(ticket);
+    ownerTickets.delete(ticket);
+    if (issued === undefined || issued.vendorId !== vendorId) return null;
+    // A copy made here: the test file's objects cross into this entrypoint as proxies.
+    return { principalId: issued.principal.principalId, districtId: issued.principal.districtId };
   }
   listTools() {
     return district.service.listTools();
@@ -183,6 +197,30 @@ export class TestHooks extends DurableObject<Cloudflare.Env> {
     const account = this.ctx.exports.EducateOsAccount({ props: { accountObjectId } });
     const facetClass = await account.getSingletonGatekeeperClass();
     return this.ctx.facets.get<EducateOsGatekeeper>(`school-${accountObjectId}`, () => ({ class: facetClass }));
+  }
+
+  /**
+   * Creates an account from an owner ticket, as the Workshop provisions one, then calls one tool
+   * through it. Returns why the account was refused, if it was.
+   */
+  async provision(ownerTicket: string | undefined, name: string, args: Record<string, unknown>):
+      Promise<{ call: FacetCall } | { refused: string }> {
+    let account;
+    try {
+      account = await this.ctx.exports.GatekeeperVendor({}).createAccount(ownerTicket) as unknown as Fetcher<EducateOsAccount>;
+    } catch (error) {
+      return { refused: error instanceof Error ? error.message : String(error) };
+    }
+    const facetClass = await account.getSingletonGatekeeperClass();
+    const facet = this.ctx.facets.get<EducateOsGatekeeper>(`school-provisioned-${crypto.randomUUID()}`, () => ({ class: facetClass }));
+    const queue = new TestApprovalQueue();
+    using session = await facet.startSession(new RpcStub(queue) as unknown as ApprovalQueue);
+    const result = await session.callTool(name, args);
+    return { call: {
+      result,
+      observations: queue.observations.map((o) => o.title),
+      actions: queue.actions.map(({ id, description }) => ({ id, title: description.title, autoApprovable: description.autoApprovable === true })),
+    } };
   }
 
   /** Calls one tool through a fresh session, with the agent's name and arguments. */

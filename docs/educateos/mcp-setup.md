@@ -16,6 +16,15 @@ and they are set up separately:
 | Sign-in | **Built-in Cloudflare OAuth 2.1** backed by your school's Cloudflare Access login (zero external IdP) + optional scoped personal bearer tokens in the Management UI; or an external OAuth issuer | Each server's own sign-in (OAuth), or none |
 | Management UI | Built-in at `https://<your hostname>/admin/#/mcp` (district admins) and `/teach/#/mcp` (teachers) | Workshop `/ai/admin?tab=gatekeepers` |
 
+**The AI workspace already has your district's tools.** You do not add your district's own `/mcp`
+endpoint to the Workshop. Where the Workshop signs people in through the district (a principal
+resolver), every person gets the **School** connector by default: the same school tools, run by the
+same policy engine and tool runner as `/mcp`, over a direct service binding instead of HTTP, acting
+as that person and with every change waiting for their approval in the Workshop. An administrator
+chooses whether it is everyone's (`/ai/admin?tab=gatekeepers`, EducateOS: Enabled) or offered
+(Optional, the default), and the district's `workshopPolicy.personalConnectors` must list
+`educateos`. See the [EducateOS connector's README](../../packages/gatekeeper-educateos/README.md).
+
 Start with `npx launch-educate-os mcp status` in the directory holding `educateos-install.json`. It
 reports both sides and checks the endpoint live. Set `CLOUDFLARE_API_TOKEN` to also check the
 connectors' Workers in your account.

@@ -253,6 +253,10 @@ are two separate things:
   **MCP Server** connector (`gatekeeper-mcp`, for any server an administrator pastes the address
   of) and the **MCP Server Portal** connector (`gatekeeper-mcp-portal`, for one portal).
 
+Workshop agents do not need your district's own endpoint: the School connector gives each person the
+same tools directly, by default where the Workshop signs people in through the district. The
+`DISTRICT_CONFIG` this tool writes grants it (`workshopPolicy.personalConnectors: ["educateos"]`).
+
 ```sh
 npx launch-educate-os mcp status                  # what's set up, with live checks
 npx launch-educate-os mcp clients                 # connect AI clients to your district's /mcp

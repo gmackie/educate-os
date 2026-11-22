@@ -1,3 +1,4 @@
+import type { AccountOwnerTicket } from "./account-owner.ts";
 import { districtPlannerRuntime } from "./planner-runtime.ts";
 import type { GadgetAssessmentResponse } from "@educateos/district-app";
 // The district's Durable Object: one per district, named by its district ID, holding every store
@@ -351,6 +352,16 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
   /** Whether a Workshop principal is still an active person of this district (SCHO-309). */
   async principalStanding(principalId: unknown): Promise<{ outcome: "active" | "inactive" }> {
     return (await this.#boot()).principals.principalStanding(principalId);
+  }
+
+  /** A single-use ticket naming an active principal the owner of one new connector account. */
+  async issueAccountOwnerTicket(principalId: unknown, vendorId: unknown): Promise<AccountOwnerTicket> {
+    return (await this.#boot()).principals.issueAccountOwnerTicket(principalId, vendorId);
+  }
+
+  /** The principal a live account owner ticket for `vendorId` names, consuming it, or `null`. */
+  async redeemAccountOwnerTicket(ticket: string, vendorId: string): Promise<VerifiedPrincipal | null> {
+    return (await this.#boot()).tools.redeemAccountOwnerTicket!(ticket, vendorId);
   }
 
   /** Matches the Workshop's email-keyed users to the district's people (SCHO-259). */

@@ -12,6 +12,7 @@
 // calls them when provisioning, listing, and surfacing ambient accounts.
 
 import { AmbientGatekeeperMode } from "@gadgets/workshop-shared/api";
+import type { VendorDescription } from "@gadgets/workshop-shared/gatekeeper";
 import type { AdminConfig } from "./storage-schema/admin-settings-storage.js";
 
 export const DEFAULT_AMBIENT_GATEKEEPER_MODE: AmbientGatekeeperMode = "optional";
@@ -31,4 +32,24 @@ export function ambientGatekeeperMode(config: AdminConfig, vendorId: string): Am
  */
 export function shouldAutoProvisionAccount(config: AdminConfig, vendorId: string): boolean {
   return ambientGatekeeperMode(config, vendorId) === "enabled";
+}
+
+/**
+ * Whether a vendor mints its accounts with no connect flow on this deployment: it says it can
+ * (autoProvisionsAccount) and, when each account must act as one principal (accountOwner), a
+ * principal resolver signs people in and so can vouch for the account's owner. A vendor that
+ * cannot is an ordinary one here, connected through its connect flow.
+ */
+export function provisionsAccounts(
+    env: Pick<Cloudflare.Env, "PRINCIPAL_RESOLVER">, description: VendorDescription): boolean {
+  if (description.autoProvisionsAccount !== true) return false;
+  return description.accountOwner !== "principal" || env.PRINCIPAL_RESOLVER !== undefined;
+}
+
+/** `description` as this deployment offers the vendor: autoProvisionsAccount only if it does. */
+export function offeredDescription(
+    env: Pick<Cloudflare.Env, "PRINCIPAL_RESOLVER">, description: VendorDescription): VendorDescription {
+  if (description.autoProvisionsAccount !== true || provisionsAccounts(env, description)) return description;
+  let { autoProvisionsAccount: _, ...connected } = description;
+  return connected;
 }

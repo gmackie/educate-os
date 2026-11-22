@@ -3,7 +3,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { BIO, P } from "../district.ts";
-import { approvedDigests, assessmentWrites, checkpointWrites, checkpointPolicy, completions, district } from "./worker.ts";
+import { approvedDigests, assessmentWrites, checkpointWrites, checkpointPolicy, completions, district, ownerTickets } from "./worker.ts";
 
 const hooks = () => env.TEST_HOOKS.getByName("hooks");
 
@@ -30,6 +30,30 @@ describe("the EducateOS gatekeeper Worker", () => {
     // The link is spent.
     expect((await hooks().follow(url, "POST", P.morgan.principalId)).body).toContain("This link has expired");
     expect(completions.count).toBe(before + 1);
+  });
+
+  it("provisions an account for the person an owner ticket names, once, with no connect link", async () => {
+    ownerTickets.set("ticket-morgan", { principal: P.morgan, vendorId: "educateos" });
+    const provisioned = await hooks().provision("ticket-morgan", "list_student_work", { offeringId: BIO, studentId: P.amara.principalId });
+    expect(provisioned).toMatchObject({ call: { result: { status: "ok" }, observations: ["Read school records (list_student_work)"] } });
+    expect(district.audit.findLast((e) => e.action === "list")).toMatchObject({ principalId: P.morgan.principalId, channel: "agent" });
+    // The ticket is spent: a second account cannot be made from it.
+    expect(await hooks().provision("ticket-morgan", "list_student_work", {})).toStrictEqual({
+      refused: "The district did not recognize this school account's owner.",
+    });
+  });
+
+  it("acts only as the ticket's person, whatever the agent sends", async () => {
+    ownerTickets.set("ticket-amara", { principal: P.amara, vendorId: "educateos" });
+    const provisioned = await hooks().provision("ticket-amara", "list_student_work", { offeringId: BIO, studentId: P.elena.principalId });
+    expect(provisioned).toMatchObject({ call: { result: { status: "error", code: "not-found" } } });
+  });
+
+  it("creates nothing without a ticket the district redeems for this connector", async () => {
+    ownerTickets.set("ticket-for-google", { principal: P.morgan, vendorId: "google" });
+    for (const ticket of [undefined, "ticket-for-google", "forged"]) {
+      expect(await hooks().provision(ticket, "list_student_work", {})).toHaveProperty("refused");
+    }
   });
 
   it("refuses a principal from another district at connect", async () => {

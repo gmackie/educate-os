@@ -38,6 +38,10 @@ import { readDistrictWorkerConfig, type DistrictWorkerConfig } from "./config.ts
 import { ReleaseTrust } from "@educateos/releases";
 // Communication (SCHO-189)
 import { cloudflareEmailSender, type SendEmailBinding } from "./mail.ts";
+import { accountOwnerTickets, type AccountOwnerTicket } from "./account-owner.ts";
+
+/** A connector's vendor ID, as the Workshop names it from its `GATEKEEPER_*` binding. */
+const CONNECTOR_ID = /^[a-z0-9_-]{1,64}$/;
 import type { DiscussionScreening, DiscussionScreeningSettings } from "@educateos/discussions";
 // LTI 1.3 Tool (SCHO-177)
 import { startDistrictLti, type DistrictLti, type DistrictLtiOptions } from "./lti.ts";
@@ -98,6 +102,13 @@ export interface DistrictPrincipals {
    * directory cannot answer (it fails its integrity checks).
    */
   principalStanding(principalId: unknown): Promise<{ outcome: "active" | "inactive" }>;
+  /**
+   * A single-use ticket naming an active principal the owner of one new account of connector
+   * `vendorId` (`account-owner.ts`), for the Workshop kernel to pass to that connector; `refused`
+   * for a principal not in standing, or a malformed vendor ID. Rejects only when the directory
+   * cannot answer.
+   */
+  issueAccountOwnerTicket(principalId: unknown, vendorId: unknown): Promise<AccountOwnerTicket>;
 }
 
 /** The Worker's settings a district starts from: its vars, as text. */
@@ -493,10 +504,17 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
       return null;
     }
   };
+  const ownerTickets = accountOwnerTickets(storage);
   const tools = createSchoolToolService({
     districtId: app.districtId,
     runner,
     authenticate: authenticateBrowser,
+    async redeemAccountOwnerTicket(ticket, vendorId) {
+      const principalId = await ownerTickets.redeem(ticket, vendorId);
+      // Standing is checked again: a person removed since the ticket was issued gets no account.
+      if (principalId === null || (await principalStanding(principalId)).outcome !== "active") return null;
+      return { principalId: principalId as PrincipalId, districtId: app.districtId };
+    },
     serveAs: (principal, request) => app.serveAs(principal, request),
     gadgetAssessmentRead: (principal, assignmentId) => app.gadgetAssessmentRead(principal, assignmentId),
     gadgetAssessmentSubmit: (principal, assignmentId, request) => app.gadgetAssessmentSubmit(principal, assignmentId, request),
@@ -521,6 +539,17 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
   // The same issuer and Clever setting the district's own sign-in reads, so the two agree. The
   // seam carries no Clever claims, so a Clever district resolves no Workshop sign-in this way.
   const access = { issuer: settings.accessIssuer ?? "", ...(config.cleverSso === undefined ? {} : { clever: config.cleverSso }) };
+  // Whether a principal is still an active person of this district, from the live directory.
+  async function principalStanding(principalId: unknown): Promise<{ outcome: "active" | "inactive" }> {
+    const directory = (await stores.directory.load()).snapshot;
+    if (checkDirectoryIntegrity(directory).length > 0) {
+      throw new EducateOsError("unavailable", "The district directory failed its integrity checks.");
+    }
+    const id = PrincipalId.safeParse(principalId);
+    const principal = id.success ? directory.principals.find((p) => p.id === id.data) : undefined;
+    const active = principal !== undefined && principal.districtId === directory.district.id && principal.status === "active";
+    return { outcome: active ? "active" : "inactive" };
+  }
   const principals: DistrictPrincipals = {
     async resolveAccessSignIn(signIn) {
       const parsed = AccessSignIn.safeParse(signIn);
@@ -539,15 +568,11 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     async matchEmailKeyedUsers(users) {
       return matchEmailKeyedUsers((await stores.directory.load()).snapshot, users);
     },
-    async principalStanding(principalId) {
-      const directory = (await stores.directory.load()).snapshot;
-      if (checkDirectoryIntegrity(directory).length > 0) {
-        throw new EducateOsError("unavailable", "The district directory failed its integrity checks.");
-      }
-      const id = PrincipalId.safeParse(principalId);
-      const principal = id.success ? directory.principals.find((p) => p.id === id.data) : undefined;
-      const active = principal !== undefined && principal.districtId === directory.district.id && principal.status === "active";
-      return { outcome: active ? "active" : "inactive" };
+    principalStanding,
+    async issueAccountOwnerTicket(principalId, vendorId) {
+      if (typeof vendorId !== "string" || !CONNECTOR_ID.test(vendorId)) return { outcome: "refused" };
+      if ((await principalStanding(principalId)).outcome !== "active") return { outcome: "refused" };
+      return { outcome: "issued", ticket: await ownerTickets.issue(String(principalId), vendorId) };
     },
   };
   return {

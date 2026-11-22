@@ -24,6 +24,12 @@ export interface SchoolToolService {
    * token or session), or `null` when it is not signed in to this district.
    */
   authenticate(request: Request): Promise<VerifiedPrincipal | null>;
+  /**
+   * The principal a new account acts as, from the single-use owner ticket the Workshop was issued
+   * for the person it signed in (`createAccount`), consumed here; `null` for a ticket that is not
+   * live, not for `vendorId`, or names someone no longer active. Absent, accounts are only connected.
+   */
+  redeemAccountOwnerTicket?(ticket: string, vendorId: string): Promise<VerifiedPrincipal | null>;
   /** The district's school tools. */
   listTools(): Promise<SchoolToolListing[]>;
   /** Runs one tool call for `subject` as an agent's: reads answer at once, writes are queued. */
@@ -59,6 +65,8 @@ export interface SchoolToolServiceOptions {
   runner: SchoolToolRunner;
   /** Verifies a browser request with the district's own sign-in. */
   authenticate(request: Request): Promise<VerifiedPrincipal | null>;
+  /** Redeems an account owner ticket. Absent, every ticket is refused. */
+  redeemAccountOwnerTicket?(ticket: string, vendorId: string): Promise<VerifiedPrincipal | null>;
   /** The district application's `/api` surface for an already-verified principal (`DistrictApp.serveAs`). */
   serveAs(principal: VerifiedPrincipal, request: Request): Promise<Response>;
   /** Reads a configured assignment as the verified student; absent implementations fail closed. */
@@ -89,6 +97,10 @@ export function createSchoolToolService(options: SchoolToolServiceOptions): Scho
     },
     async authenticate(request) {
       const principal = await options.authenticate(request);
+      return principal === null || outsider(principal) ? null : principal;
+    },
+    async redeemAccountOwnerTicket(ticket, vendorId) {
+      const principal = await options.redeemAccountOwnerTicket?.(ticket, vendorId) ?? null;
       return principal === null || outsider(principal) ? null : principal;
     },
     async listTools() {

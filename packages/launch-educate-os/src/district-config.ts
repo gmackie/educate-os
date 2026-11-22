@@ -78,6 +78,8 @@ export function districtConfigText(answers: DistrictAnswers): string {
       classBlueprints: [],
       models: [],
       connectors: [],
+      // Each person's own School account, which the AI workspace gives them by default.
+      personalConnectors: ["educateos"],
       workspaceActions: [{ kind: "staff", actions: [...DEFAULT_STAFF_ACTIONS] }],
     },
   });

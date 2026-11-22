@@ -69,6 +69,9 @@ function districtUrl(env: Cloudflare.Env): string {
   return env.DISTRICT_URL ?? "https://district.invalid";
 }
 
+/** The vendor ID the Workshop gives this gatekeeper, from its `GATEKEEPER_EDUCATEOS` binding. */
+const VENDOR_ID = "educateos";
+
 function baseUrl(env: Cloudflare.Env): string {
   return (env.BASE_URL ?? "http://localhost:8787/gatekeeper/educateos").replace(/\/+$/, "");
 }
@@ -125,6 +128,19 @@ export class EducateOsAccountObject extends DurableObject<Cloudflare.Env> {
       this.ctx.storage.kv.put<ConnectNonce>("nonce", stored);
       return { kind: "error", message: `The Workshop could not be told about the connection: ${String(error)}` };
     }
+  }
+
+  /**
+   * Binds a new account, never connected, to `principal`, which the district named from the owner
+   * ticket the Workshop was issued for the person it signed in (`GatekeeperVendor.createAccount`).
+   * Returns the account, for the Workshop to keep.
+   */
+  async bindOwner(principal: VerifiedPrincipal): Promise<Fetcher<GatekeeperUser>> {
+    if (this.ctx.storage.kv.get("principal") !== undefined || this.ctx.storage.kv.get("nonce") !== undefined) {
+      throw new Error("This EducateOS account is already in use.");
+    }
+    this.ctx.storage.kv.put<VerifiedPrincipal>("principal", { principalId: principal.principalId, districtId: principal.districtId });
+    return this.ctx.exports.EducateOsAccount({ props: { accountObjectId: this.ctx.id.toString() } });
   }
 
   /** The principal this account acts as. Throws once the account is revoked or never connected. */
@@ -570,7 +586,11 @@ export class EducateOsVerifier extends WorkerEntrypoint<Cloudflare.Env> implemen
 
 @validateRpc()
 export class GatekeeperVendor extends WorkerEntrypoint<Cloudflare.Env> {
-  /** Describes the EducateOS vendor. Accounts are connected, never auto-provisioned (README). */
+  /**
+   * Describes the EducateOS vendor. Where the Workshop signs people in as district principals, it
+   * provisions each person's account from an owner ticket (`createAccount`); elsewhere a person
+   * connects it, and the district's own sign-in decides whom it acts as (README).
+   */
   async describe(): Promise<VendorDescription> {
     return {
       displayName: "EducateOS",
@@ -580,7 +600,28 @@ export class GatekeeperVendor extends WorkerEntrypoint<Cloudflare.Env> {
       description: "Let your agent use your district's school tools as you: reading what you may read, "
         + "and asking you before it changes anything.",
       providesAuth: false,
+      autoProvisionsAccount: true,
+      accountOwner: "principal",
     };
+  }
+
+  /**
+   * Creates the account of the person `ownerTicket` names: the single-use ticket the district's
+   * principal resolver issued the Workshop for the principal it signed in. The district redeems it,
+   * so it alone says whom the account acts as. No ticket, or one the district refuses, creates nothing.
+   * Not validated, since the account it returns is a stub the validator cannot pass through (as
+   * `getVerifier`); the ticket is checked here, and the district checks it again.
+   */
+  @skipRpcValidation()
+  async createAccount(ownerTicket?: string): Promise<Fetcher<GatekeeperUser>> {
+    const district = districtOf(this.env);
+    if (typeof ownerTicket !== "string" || district.redeemAccountOwnerTicket === undefined) {
+      throw new Error("A school account is created only for a person the district has signed in.");
+    }
+    const principal = await district.redeemAccountOwnerTicket(ownerTicket, VENDOR_ID);
+    if (principal === null) throw new Error("The district did not recognize this school account's owner.");
+    const namespace = this.ctx.exports.EducateOsAccountObject;
+    return await namespace.get(namespace.newUniqueId()).bindOwner(principal) as unknown as Fetcher<GatekeeperUser>;
   }
 
   /** The version tag of this Worker's running version, for the deployment's admins. */
