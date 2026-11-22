@@ -119,14 +119,14 @@ async function world(options: { require?: boolean; gate?: false; revoked?: (root
     expiresAt: NOW + 300_000,
     ...overrides,
   });
-  const call = (tool: "list_activities" | "update_activity", attestMandates: unknown, clientGrant: VerifiedClientGrant | undefined = grant()) =>
+  const call = (tool: "list_activities" | "update_activity", attestMandates: unknown, clientGrant: VerifiedClientGrant | null = grant()) =>
     runner.invoke(
       { principal: P.morgan, channel: "mcp-tool" },
       tool,
       tool === "list_activities" ? {} : { id: "act_bio-lab-1", title: "Lab 1" },
       {
         ...(attestMandates === undefined ? {} : { attestMandates }),
-        ...(clientGrant === undefined ? {} : { clientGrant }),
+        ...(clientGrant === null ? {} : { clientGrant }),
       },
     );
   return { root, agent, subAgent, rootMandate, sign, call, grant, audit, ran };
@@ -225,7 +225,7 @@ describe("Attest mandate chains on school tool calls (ADR-0017)", () => {
     refusedWith(await w.call("list_activities", "not-a-list"), "invalid_mandate_chain");
     refusedWith(await w.call("list_activities", []), "invalid_mandate_chain");
     // A personal token has no OAuth client to bind the delegate to.
-    refusedWith(await w.call("list_activities", [good], undefined), "mandate_client_unbound");
+    refusedWith(await w.call("list_activities", [good], null), "mandate_client_unbound");
     refusedWith(await w.call("list_activities", [good], w.grant({ clientId: "https://other.example/client.json" })), "delegate_mismatch");
     refusedWith(await w.call("list_activities", [good], w.grant({ audience: "https://elsewhere.example/mcp" })), "oauth_mandate_binding_mismatch");
     const otherClass = w.rootMandate({ constraints: { ...w.rootMandate().constraints, resources: ["offering:off_nf-chem-fall-p1"] } });
