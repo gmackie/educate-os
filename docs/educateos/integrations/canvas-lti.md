@@ -99,3 +99,7 @@ endpoint and the AI workspace's School connector share (`packages/educateos-dist
 | `return_grade_to_lms` | Write, always queued for an approver | Publishes one teacher-approved grade version through AGS as the person who approved the request (`SchoolToolContext.approvedBy`), so only the teacher who approved that grade can send it, and with the approved score. |
 
 Each call is decided twice: by the tool runner, then by `LtiAdvantageService` itself.
+
+`return_grade_to_lms` works from the AI workspace only. An outside MCP client's delegation never
+covers official grades (`DelegableKind` in `@educateos/policy`), so `/mcp` refuses it (`not-found`).
+Validated live on 2026-11-22 ([report](../mcp-validation/three-lms.html)).
