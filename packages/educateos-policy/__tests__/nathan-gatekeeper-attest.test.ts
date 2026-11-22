@@ -6,7 +6,10 @@ import {
   ATTEST_VERIFICATION_RESULT_SCHEMA,
   AttestMandateError,
   HashChainedAuditSink,
+  HashChainedAuditTrail,
   InMemoryDecisionLedger,
+  createHttpDecisionRootAnchor,
+  ledgerDecisionIdPrefix,
   InMemoryPolicyAuditSink,
   InMemoryToolApprovalStore,
   LEDGER_GENESIS,
@@ -460,6 +463,103 @@ describe("Gatekeeper GATE-12 hash-chained decision ledger and RFC 6962 Merkle pr
         }),
       ).toEqual({ ok: false, reason: "root_mismatch" });
     }
+  });
+
+  const familyEvent = (correlationId: string, decidedAt: string, resourceKind: "family" | "term" = "family") => ({
+    decidedAt,
+    correlationId,
+    districtId: P.morgan.districtId,
+    principalId: P.morgan.principalId,
+    action: "read" as const,
+    resourceKind,
+    resourceId: `${resourceKind}_x`,
+    channel: "http" as const,
+    effect: "allow" as const,
+    ruleId: "family.read",
+  });
+
+  it("never reuses a decision ID after a restart, so a restarted sink does not fail closed", async () => {
+    // One ledger (the Durable Object's storage) and two sinks over it: the object before and after
+    // a restart. A counter-based ID (`dec_<correlation>_1`) repeated on the second, and the ledger
+    // refuses a repeated ID, which failed the decision.
+    const ledger = new InMemoryDecisionLedger();
+    const before = new HashChainedAuditSink(new InMemoryPolicyAuditSink(), ledger);
+    const after = new HashChainedAuditSink(new InMemoryPolicyAuditSink(), ledger);
+    await before.record(familyEvent("corr-restart", "2026-11-22T12:00:00.000Z"));
+    await after.record(familyEvent("corr-restart", "2026-11-22T12:00:01.000Z"));
+    const ids = ledger.rows().map((r) => r.decisionId);
+    expect(new Set(ids).size).toBe(2);
+    for (const id of ids) expect(id.startsWith(ledgerDecisionIdPrefix("corr-restart"))).toBe(true);
+    expect(await ledger.decisionIdsWithPrefix(ledgerDecisionIdPrefix("corr-restart"), 10)).toEqual(ids);
+    // The ledger itself still refuses a repeated ID.
+    const repeated = JSON.parse(ledger.rows()[0]!.canonical!) as Parameters<InMemoryDecisionLedger["append"]>[0];
+    await expect(ledger.append(repeated)).rejects.toThrow(/ledger_duplicate_decision/);
+  });
+
+  it("appends nothing for an event the audit trail would refuse", async () => {
+    const ledger = new InMemoryDecisionLedger();
+    const sink = new HashChainedAuditSink(new InMemoryPolicyAuditSink(), ledger);
+    await expect(sink.record({ ...familyEvent("corr-bad", "2026-11-22T12:00:00.000Z"), prompt: "content" } as never)).rejects.toThrow();
+    expect(ledger.rows()).toHaveLength(0);
+  });
+
+  it("redacts sealed family leaves past the retention horizon while the chain and every root still verify", async () => {
+    const ledger = new InMemoryDecisionLedger();
+    const trail = new HashChainedAuditTrail(new InMemoryPolicyAuditSink(), ledger);
+    await trail.record(familyEvent("old-family", "2024-01-01T00:00:00.000Z"));
+    await trail.record(familyEvent("old-term", "2024-01-01T00:00:00.000Z", "term"));
+    await trail.record(familyEvent("new-family", "2026-11-01T00:00:00.000Z"));
+    const epoch = (await ledger.sealEpoch())!;
+    await trail.record(familyEvent("old-family-unsealed", "2024-01-02T00:00:00.000Z"));
+    const ids = ledger.rows().map((r) => r.decisionId);
+    const proofsBefore = await Promise.all(ids.slice(0, 3).map((id) => ledger.proofForDecision(id)));
+
+    expect(await trail.deleteFamilyDecisionsBefore("2025-01-01T00:00:00.000Z")).toBe(1);
+    const rows = ledger.rows();
+    // Only the sealed, old, family leaf: the term one is kept, as its audit row is; the unsealed one waits for its seal.
+    expect(rows.map((r) => r.canonical === null)).toEqual([true, false, false, false]);
+    expect(rows[0]!.salt).toBeNull();
+    expect(await verifyDecisionChain(rows, 1, LEDGER_GENESIS)).toEqual({ ok: true, problems: [] });
+    expect(await merkleRoot(rows.slice(0, 3).map((r) => r.leafHash))).toBe(epoch.root);
+    expect(await ledger.proofForDecision(ids[0]!)).toBeUndefined();
+    // The other leaves of the same epoch still prove against the same root, and so do proofs taken before.
+    expect(await verifyDecisionProof((await ledger.proofForDecision(ids[1]!))!, epoch)).toEqual({ ok: true });
+    for (const proof of proofsBefore) expect(await verifyDecisionProof(proof!, epoch)).toEqual({ ok: true });
+    // Half a redaction is tampering.
+    expect((await verifyDecisionChain([{ ...rows[0]!, salt: "0".repeat(64) }], 1, LEDGER_GENESIS)).problems).toEqual([{ seq: 1, kind: "leaf" }]);
+
+    // Once its epoch is sealed, the next purge redacts the leaf that was waiting.
+    await ledger.sealEpoch();
+    await trail.deleteFamilyDecisionsBefore("2025-01-01T00:00:00.000Z");
+    expect(ledger.rows()[3]!.canonical).toBeNull();
+    expect(await verifyDecisionChain(ledger.rows(), 1, LEDGER_GENESIS)).toEqual({ ok: true, problems: [] });
+  });
+
+  it("anchors sealed roots over HTTP, and seals unanchored when the anchor fails", async () => {
+    const posted: unknown[] = [];
+    let status = 200;
+    const anchor = createHttpDecisionRootAnchor({
+      url: "https://anchor.northfield.example/roots",
+      authorization: "Bearer anchor-secret",
+      now: () => 42,
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        expect(String(input)).toBe("https://anchor.northfield.example/roots");
+        expect(init?.redirect).toBe("manual");
+        expect(new Headers(init?.headers).get("authorization")).toBe("Bearer anchor-secret");
+        posted.push(JSON.parse(String(init?.body)));
+        return status === 200 ? Response.json({ ref: "receipt-1" }) : new Response(null, { status });
+      }) as typeof fetch,
+    });
+    expect(() => createHttpDecisionRootAnchor({ url: "http://anchor.example/" })).toThrow(/https/);
+    const ledger = new InMemoryDecisionLedger({ now: () => 7 });
+    const sink = new HashChainedAuditSink(new InMemoryPolicyAuditSink(), ledger);
+    await sink.record(familyEvent("a1", "2026-11-22T12:00:00.000Z"));
+    const first = (await ledger.sealEpoch({ anchor }))!;
+    expect(first.anchor).toEqual({ kind: "http", anchoredAt: 42, ref: "receipt-1" });
+    expect(posted).toEqual([{ schema: "educateos.decision-root/v1", epoch: 1, root: first.root, size: 1, firstSeq: 1, lastSeq: 1, sealedAt: 7 }]);
+    status = 302;
+    await sink.record(familyEvent("a2", "2026-11-22T12:00:00.000Z"));
+    expect((await ledger.sealEpoch({ anchor }))!.anchor).toBeNull();
   });
 
   it("persists chain rows and seals epochs in DurableObjectDecisionLedger", async () => {

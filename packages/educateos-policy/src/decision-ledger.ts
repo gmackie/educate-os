@@ -1,7 +1,15 @@
 // Gatekeeper GATE-12 wire-compatible write-ahead hash-chained decision ledger and RFC 6962 /
 // RFC 9162 Merkle epoch proofs (ADR-0017). Zero PII ever enters commitments, leaves, or roots:
 // only opaque decision identifiers and closed-vocabulary outcomes.
-import type { PolicyAuditEvent, PolicyAuditSink } from "./audit.ts";
+import {
+  PolicyAuditEvent,
+  RETENTION_PURGEABLE_KINDS,
+  type PolicyAuditPage,
+  type PolicyAuditQuery,
+  type PolicyAuditReader,
+  type PolicyAuditRetention,
+  type PolicyAuditSink,
+} from "./audit.ts";
 import { attestCanonicalJson, attestSha256Hex } from "./attest-mandates.ts";
 
 /** Predecessor leaf hash of sequence 1. */
@@ -28,14 +36,19 @@ export interface LedgerDecision {
   readonly channel: string;
 }
 
-/** One persisted hash-chain leaf row. */
+/**
+ * One persisted hash-chain leaf row. `salt` and `canonical` are both null once the row is redacted
+ * (a sealed leaf whose decision aged past the audit retention horizon): its `leafHash` and
+ * `prevHash` stay, so the chain links and every sealed Merkle root still verify, but the decision
+ * it committed to can no longer be opened or proven.
+ */
 export interface LedgerChainRow {
   readonly seq: number;
   readonly decisionId: string;
   readonly prevHash: string;
   readonly leafHash: string;
-  readonly salt: string;
-  readonly canonical: string;
+  readonly salt: string | null;
+  readonly canonical: string | null;
   readonly epoch: number | null;
 }
 
@@ -115,7 +128,12 @@ export const decisionCommitment = (canonical: string, salt: string): Promise<str
 export const ledgerLeafHash = (prev: string, commitment: string): Promise<string> =>
   attestSha256Hex(`gatekeeper.leaf/v1\n${prev}\n${commitment}`);
 
-/** Walks rows in sequence order from `firstSeq` with predecessor `prev`, reporting gaps or tampering. */
+/**
+ * Walks rows in sequence order from `firstSeq` with predecessor `prev`, reporting gaps or tampering.
+ * A redacted row (null `salt` and `canonical`) is checked for its gap and link only: its leaf can no
+ * longer be recomputed, which is what redaction is for. Ledgers redact sealed rows only, so a seal
+ * always recomputes every leaf it commits to.
+ */
 export async function verifyDecisionChain(
   rows: readonly Pick<LedgerChainRow, "seq" | "prevHash" | "leafHash" | "salt" | "canonical">[],
   firstSeq: number,
@@ -127,8 +145,13 @@ export async function verifyDecisionChain(
   for (const row of rows) {
     if (row.seq !== expectSeq) problems.push({ seq: expectSeq, kind: "gap" });
     if (row.prevHash !== expectPrev) problems.push({ seq: row.seq, kind: "link" });
-    const recomputed = await ledgerLeafHash(row.prevHash, await decisionCommitment(row.canonical, row.salt));
-    if (recomputed !== row.leafHash) problems.push({ seq: row.seq, kind: "leaf" });
+    if (row.canonical === null || row.salt === null) {
+      // Half a redaction is tampering: both go together or neither does.
+      if (row.canonical !== row.salt) problems.push({ seq: row.seq, kind: "leaf" });
+    } else {
+      const recomputed = await ledgerLeafHash(row.prevHash, await decisionCommitment(row.canonical, row.salt));
+      if (recomputed !== row.leafHash) problems.push({ seq: row.seq, kind: "leaf" });
+    }
     expectSeq = row.seq + 1;
     expectPrev = row.leafHash;
   }
@@ -307,13 +330,88 @@ function randomSaltHex(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** What {@link DecisionLedger.redact} redacts: sealed leaves of these resource kinds decided before `before`. */
+export interface LedgerRedaction {
+  /** Epoch milliseconds: leaves whose decision `at` is earlier are redacted. */
+  readonly before: number;
+  /** The resource kinds (the part of a leaf's `action` before its first `:`) to redact. */
+  readonly resourceKinds: readonly string[];
+}
+
+/** Options of {@link DecisionLedger.append}. */
+export interface LedgerAppendOptions {
+  /**
+   * A synchronous write committed atomically with the leaf, such as the audit row of the same
+   * decision on the same storage. If it throws, the leaf is not appended either.
+   */
+  readonly alongside?: () => void;
+}
+
 /** Contract implemented by in-memory and Durable Object decision ledgers. */
 export interface DecisionLedger {
-  append(decision: LedgerDecision): Promise<LedgerChainRow>;
+  /** Appends one decision as the next salted, hash-chained leaf. */
+  append(decision: LedgerDecision, options?: LedgerAppendOptions): Promise<LedgerChainRow>;
+  /** Seals the oldest unsealed leaves (up to `maxLeaves`) into the next Merkle epoch, or returns null when none wait. */
   sealEpoch(options?: { maxLeaves?: number; anchor?: DecisionRootAnchor }): Promise<SealedDecisionEpoch | null>;
+  /** The inclusion proof of a sealed, unredacted decision, or undefined (unknown, not yet sealed, or redacted). */
   proofForDecision(decisionId: string): Promise<DecisionProof | undefined>;
+  /** One sealed epoch. */
   epoch(epochNumber: number): Promise<SealedDecisionEpoch | undefined>;
+  /** The most recently sealed epoch. */
   latestEpoch(): Promise<SealedDecisionEpoch | undefined>;
+  /**
+   * Redacts sealed leaves (nulls their salt and canonical decision, keeping their hashes) whose
+   * decision matches `redaction`, so a ledger keeps no identifiers past the audit trail's own
+   * retention. Unsealed leaves are left for a later run, after their epoch is sealed. Returns how
+   * many leaves it redacted now.
+   */
+  redact(redaction: LedgerRedaction): Promise<number>;
+  /** Up to `limit` decision IDs starting with `prefix`, oldest first. */
+  decisionIdsWithPrefix(prefix: string, limit: number): Promise<string[]>;
+}
+
+/** The resource kind a leaf's canonical decision names (its `action` is `<resourceKind>:<action>`). */
+export function leafResourceKind(canonical: string): string {
+  const { action } = JSON.parse(canonical) as { action: string };
+  return action.slice(0, Math.max(0, action.indexOf(":")));
+}
+
+/** What every ledger ID of a decision recorded under `correlationId` starts with. */
+export const ledgerDecisionIdPrefix = (correlationId: string): string => `dec_${correlationId}_`;
+/** The ledger ID of a decision recorded under `correlationId`: unique without any counter, and findable by its correlation. */
+export const ledgerDecisionId = (correlationId: string): string => `${ledgerDecisionIdPrefix(correlationId)}${crypto.randomUUID()}`;
+
+/**
+ * Builds the inclusion proof of `row` in `epoch` from the epoch's leaf rows, after checking they
+ * still hash to its sealed root. Undefined for a redacted row. Shared by both ledgers.
+ */
+export async function decisionProofFromSpan(
+  row: LedgerChainRow,
+  epoch: SealedDecisionEpoch,
+  span: readonly LedgerChainRow[],
+): Promise<DecisionProof | undefined> {
+  if (row.salt === null || row.canonical === null) return undefined;
+  const leaves = span.map((r) => r.leafHash);
+  if ((await merkleRoot(leaves)) !== epoch.root) throw new Error("ledger_damaged");
+  const leafIndex = row.seq - epoch.firstSeq;
+  return {
+    schema: DECISION_PROOF_SCHEMA,
+    decision: JSON.parse(row.canonical) as LedgerDecision,
+    salt: row.salt,
+    seq: row.seq,
+    prevHash: row.prevHash,
+    leafHash: row.leafHash,
+    epoch: {
+      epoch: epoch.epoch,
+      firstSeq: epoch.firstSeq,
+      lastSeq: epoch.lastSeq,
+      size: epoch.size,
+      root: epoch.root,
+      anchor: epoch.anchor,
+    },
+    leafIndex,
+    path: await merkleInclusionProof(leaves, leafIndex),
+  };
 }
 
 /** In-memory GATE-12 decision ledger for tests and embedded runners. */
@@ -326,14 +424,18 @@ export class InMemoryDecisionLedger implements DecisionLedger {
     this.#now = options.now ?? Date.now;
   }
 
-  async append(decision: LedgerDecision): Promise<LedgerChainRow> {
+  async append(decision: LedgerDecision, options: LedgerAppendOptions = {}): Promise<LedgerChainRow> {
+    if (this.#rows.some((r) => r.decisionId === decision.id)) throw new Error("ledger_duplicate_decision");
     const canonical = canonicalDecision(decision);
     const salt = randomSaltHex();
     const prev = this.#rows[this.#rows.length - 1];
     const seq = (prev?.seq ?? 0) + 1;
     const prevHash = prev?.leafHash ?? LEDGER_GENESIS;
     const leafHash = await ledgerLeafHash(prevHash, await decisionCommitment(canonical, salt));
+    // The head may have moved while hashing; start again against it rather than fork the chain.
+    if (this.#rows[this.#rows.length - 1] !== prev) return this.append(decision, options);
     const row: LedgerChainRow = { seq, decisionId: decision.id, prevHash, leafHash, salt, canonical, epoch: null };
+    options.alongside?.();
     this.#rows.push(row);
     return row;
   }
@@ -383,29 +485,7 @@ export class InMemoryDecisionLedger implements DecisionLedger {
     if (row === undefined || row.epoch === null) return undefined;
     const epoch = this.#epochs.find((e) => e.epoch === row.epoch);
     if (epoch === undefined) return undefined;
-    const span = this.#rows.filter((r) => r.seq >= epoch.firstSeq && r.seq <= epoch.lastSeq);
-    const recomputedRoot = await merkleRoot(span.map((r) => r.leafHash));
-    if (recomputedRoot !== epoch.root) throw new Error("ledger_damaged");
-    const leafIndex = row.seq - epoch.firstSeq;
-    const path = await merkleInclusionProof(span.map((r) => r.leafHash), leafIndex);
-    return {
-      schema: DECISION_PROOF_SCHEMA,
-      decision: JSON.parse(row.canonical) as LedgerDecision,
-      salt: row.salt,
-      seq: row.seq,
-      prevHash: row.prevHash,
-      leafHash: row.leafHash,
-      epoch: {
-        epoch: epoch.epoch,
-        firstSeq: epoch.firstSeq,
-        lastSeq: epoch.lastSeq,
-        size: epoch.size,
-        root: epoch.root,
-        anchor: epoch.anchor,
-      },
-      leafIndex,
-      path,
-    };
+    return decisionProofFromSpan(row, epoch, this.#rows.filter((r) => r.seq >= epoch.firstSeq && r.seq <= epoch.lastSeq));
   }
 
   async epoch(epochNumber: number): Promise<SealedDecisionEpoch | undefined> {
@@ -416,21 +496,50 @@ export class InMemoryDecisionLedger implements DecisionLedger {
     return this.#epochs[this.#epochs.length - 1];
   }
 
+  async redact(redaction: LedgerRedaction): Promise<number> {
+    let redacted = 0;
+    for (let i = 0; i < this.#rows.length; i++) {
+      const row = this.#rows[i]!;
+      if (row.epoch === null || row.canonical === null) continue;
+      const { at } = JSON.parse(row.canonical) as { at: number };
+      if (at < redaction.before && redaction.resourceKinds.includes(leafResourceKind(row.canonical))) {
+        this.#rows[i] = { ...row, salt: null, canonical: null };
+        redacted += 1;
+      }
+    }
+    return redacted;
+  }
+
+  async decisionIdsWithPrefix(prefix: string, limit: number): Promise<string[]> {
+    return this.#rows.filter((r) => r.decisionId.startsWith(prefix)).slice(0, limit).map((r) => r.decisionId);
+  }
+
   /** Snapshot of all appended chain rows in sequence order. */
   rows(): readonly LedgerChainRow[] {
     return [...this.#rows];
   }
 }
 
+/** A {@link PolicyAuditSink} that can write an event synchronously, inside a transaction another store opened. */
+export interface SyncPolicyAuditSink extends PolicyAuditSink {
+  /** Validates and writes one event synchronously, throwing if it cannot. */
+  recordSync(event: PolicyAuditEvent): void;
+}
+
+const isSyncSink = (sink: PolicyAuditSink): sink is SyncPolicyAuditSink =>
+  typeof (sink as Partial<SyncPolicyAuditSink>).recordSync === "function";
+
 /**
  * Wraps any {@link PolicyAuditSink} so every recorded policy decision is also appended write-ahead
- * to a {@link DecisionLedger}. If the ledger append fails, `record` rejects and the decision fails closed.
+ * to a {@link DecisionLedger}. If the ledger append fails, `record` rejects and the decision fails
+ * closed. When the inner sink is a {@link SyncPolicyAuditSink} (the Durable Object trail), its audit
+ * row is written in the same commit as the leaf; otherwise the leaf is appended first, once the
+ * event has been validated.
  */
 export class HashChainedAuditSink implements PolicyAuditSink {
   readonly #inner: PolicyAuditSink;
   readonly #ledger: DecisionLedger;
   readonly #releaseId: string | null;
-  #counter = 0;
 
   constructor(inner: PolicyAuditSink, ledger: DecisionLedger, options: { releaseId?: string | null } = {}) {
     this.#inner = inner;
@@ -439,12 +548,114 @@ export class HashChainedAuditSink implements PolicyAuditSink {
   }
 
   async record(event: PolicyAuditEvent): Promise<void> {
-    this.#counter += 1;
-    const decision = ledgerDecisionFromAuditEvent(event, {
-      id: `dec_${event.correlationId}_${this.#counter}`,
-      releaseId: this.#releaseId,
-    });
+    // A malformed event fails the decision before anything is appended, as the inner sink would.
+    const parsed = PolicyAuditEvent.parse(event);
+    // A random ID, never a counter: a Durable Object restarts with its storage but not its memory,
+    // and the ledger refuses a repeated ID, so a counter would fail closed after the first restart.
+    const decision = ledgerDecisionFromAuditEvent(parsed, { id: ledgerDecisionId(parsed.correlationId), releaseId: this.#releaseId });
+    const inner = this.#inner;
+    if (isSyncSink(inner)) {
+      await this.#ledger.append(decision, { alongside: () => inner.recordSync(parsed) });
+      return;
+    }
     await this.#ledger.append(decision);
-    await this.#inner.record(event);
+    await inner.record(parsed);
   }
+}
+
+/**
+ * A {@link HashChainedAuditSink} over a full audit trail, which it still is: searches read the inner
+ * trail, and a retention purge (ADR-0016) both deletes the inner trail's family decisions and
+ * redacts the matching sealed ledger leaves, so neither keeps identifiers past the retention
+ * horizon while every sealed root still verifies.
+ */
+export class HashChainedAuditTrail extends HashChainedAuditSink implements PolicyAuditReader, PolicyAuditRetention {
+  readonly #trail: PolicyAuditSink & PolicyAuditReader & PolicyAuditRetention;
+  /** The ledger every decision is appended to. */
+  readonly ledger: DecisionLedger;
+
+  constructor(trail: PolicyAuditSink & PolicyAuditReader & PolicyAuditRetention, ledger: DecisionLedger, options: { releaseId?: string | null } = {}) {
+    super(trail, ledger, options);
+    this.#trail = trail;
+    this.ledger = ledger;
+  }
+
+  search(query: PolicyAuditQuery): Promise<PolicyAuditPage> {
+    return this.#trail.search(query);
+  }
+
+  async deleteFamilyDecisionsBefore(before: string): Promise<number> {
+    const deleted = await this.#trail.deleteFamilyDecisionsBefore(before);
+    // By age and kind, not by the rows just deleted, so a leaf sealed since an earlier purge is redacted now.
+    await this.ledger.redact({ before: Date.parse(before), resourceKinds: RETENTION_PURGEABLE_KINDS });
+    return deleted;
+  }
+}
+
+/** Schema of the body {@link createHttpDecisionRootAnchor} posts. */
+export const DECISION_ROOT_ANCHOR_SCHEMA = "educateos.decision-root/v1";
+
+/** Settings of {@link createHttpDecisionRootAnchor}. */
+export interface HttpDecisionRootAnchorOptions {
+  /** The district-owned HTTPS endpoint each sealed root is posted to. */
+  readonly url: string;
+  /** The fetch to post with (a same-account service binding's, say). Defaults to the global fetch. */
+  readonly fetch?: typeof fetch;
+  /** An `Authorization` header value to send, such as a bearer secret the endpoint checks. */
+  readonly authorization?: string;
+  /** Per-call timeout in milliseconds. Defaults to 5000. */
+  readonly timeoutMs?: number;
+  /** The receipt's clock. */
+  readonly now?: () => number;
+}
+
+/**
+ * A {@link DecisionRootAnchor} that posts each sealed epoch's root, as `{schema, epoch, root, size,
+ * firstSeq, lastSeq, sealedAt}`, to a district-owned HTTPS endpoint (ATTE-19), and keeps what it
+ * answers as the receipt: its `ref` when the 2xx JSON body names one, else `<origin>#<epoch>:<root>`.
+ * Redirects and any other status reject, which the ledger records as an unanchored epoch
+ * (`anchor: null`): anchoring never blocks a seal.
+ */
+export function createHttpDecisionRootAnchor(options: HttpDecisionRootAnchorOptions): DecisionRootAnchor {
+  const url = new URL(options.url);
+  if (url.protocol !== "https:") throw new Error("decision root anchor URL must be https");
+  const send = options.fetch ?? fetch.bind(globalThis);
+  const now = options.now ?? Date.now;
+  return {
+    async anchor(epoch) {
+      const response = await send(url.href, {
+        method: "POST",
+        redirect: "manual",
+        signal: AbortSignal.timeout(options.timeoutMs ?? 5_000),
+        headers: {
+          "content-type": "application/json",
+          ...(options.authorization === undefined ? {} : { authorization: options.authorization }),
+        },
+        body: JSON.stringify({
+          schema: DECISION_ROOT_ANCHOR_SCHEMA,
+          epoch: epoch.epoch,
+          root: epoch.root,
+          size: epoch.size,
+          firstSeq: epoch.firstSeq,
+          lastSeq: epoch.lastSeq,
+          sealedAt: epoch.sealedAt,
+        }),
+      });
+      if (response.status < 200 || response.status > 299) {
+        await response.body?.cancel();
+        throw new Error(`decision_root_anchor_status:${response.status}`);
+      }
+      let ref: unknown;
+      try {
+        ref = ((await response.json()) as { ref?: unknown } | null)?.ref;
+      } catch {
+        ref = undefined;
+      }
+      return {
+        kind: "http",
+        anchoredAt: now(),
+        ref: typeof ref === "string" && ref.length > 0 && ref.length <= 512 ? ref : `${url.origin}#${epoch.epoch}:${epoch.root}`,
+      };
+    },
+  };
 }
