@@ -27,6 +27,11 @@ export const PLATFORM_TOOL_JWKS_URL = "https://quiz-tool.example/.well-known/jwk
 export const MCP_ISSUER = "https://id.northfield.example";
 /** The district's public origin as the MCP tests deploy it; the resource is `<origin>/mcp`. */
 export const MCP_ORIGIN = "https://district.example";
+/** The origin the district issues Comprehensive Learner Records from in the tests (ADR-0009). */
+export const CLR_ORIGIN = "https://district.example";
+/** The test issuing key's ID. */
+export const CLR_KID = "test-clr-2026";
+
 /** Each staff member's subject at {@link MCP_ISSUER}: a link of its own, beside their Access one. */
 export const mcpSubject = (principalId: string) => `nathan-${principalId}`;
 
@@ -68,6 +73,8 @@ export const TEST_CONFIG: DistrictWorkerConfig = {
   mcp: { origin: MCP_ORIGIN, issuer: MCP_ISSUER, jwksUri: `${MCP_ISSUER}/jwks`, algorithms: ["ES256"] },
   // SCHO-326: the demo showcase, which the test Worker's DEMO_SHOWCASE var names too.
   demo: { showcase: "northfield" },
+  // ADR-0009: Comprehensive Learner Records, signed with the test Worker's CLR_SIGNING_KEY.
+  clr: { origin: CLR_ORIGIN },
 };
 
 /** Where the test district reaches Hall Monitor; the test object answers it with the fake. */

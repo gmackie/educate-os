@@ -9,7 +9,8 @@ import type { PrincipalId } from "@educateos/contracts";
 import { DistrictObject as DeployedDistrictObject } from "../src/district-object.ts";
 import type { SendEmailBinding } from "../src/mail.ts";
 import { fakeHallMonitor } from "@educateos/ai-guard/src/fake-hall-monitor.ts";
-import { DEMO_DISTRICTS } from "@educateos/fixtures";
+import { DEMO_DISTRICTS, NORTHFIELD } from "@educateos/fixtures";
+import { durableDistrictStores } from "@educateos/district-app/durable-stores";
 import { LMS_ISSUER, PLATFORM_TOOL_JWKS_URL } from "./fixtures.ts";
 import { demoDistrictConfig } from "../scripts/demo-district-config.ts";
 import { DEMO_MARKETPLACE_TRUST } from "../../../scripts/production/demo-districts.ts";
@@ -157,6 +158,41 @@ export class DistrictObject extends DeployedDistrictObject {
   }
 
   /**
+   * Seeds what a Comprehensive Learner Record asserts (ADR-0009) for `studentId`: the roster's
+   * `sourcedId` for them, and a teacher-approved official grade in `offeringId`, as a roster import
+   * and a teacher's grade approval would have left them. `approved: false` seeds no grade.
+   */
+  async seedClrRecords(studentId: string, sourcedId: string, offeringId: string, teacherId: string, approved = true): Promise<void> {
+    await this.districtApp();
+    // Neither store caches what it reads, so writing through a second instance is safe here.
+    const stores = durableDistrictStores(this.ctx.storage, NORTHFIELD);
+    const sources = await stores.rosterSources.load();
+    await stores.rosterSources.save({
+      ...sources,
+      principals: { ...sources.principals, [studentId]: { system: "oneroster", sourcedId, lastSeenAt: "2026-06-01T00:00:00Z" } },
+    } as typeof sources);
+    if (!approved) return;
+    const { state, version } = await stores.assessment.load();
+    const at = "2026-06-10T15:00:00.000Z";
+    await stores.assessment.commit({
+      ...state,
+      gradeVersions: [...state.gradeVersions, {
+        format: "educateos.official-grade.v1",
+        districtId: NORTHFIELD.district.id,
+        offeringId,
+        assignmentId: "asg_clr-seed",
+        studentPrincipalId: studentId,
+        submissionId: "sub_clr-seed",
+        submissionDigest: `sha256:${"0".repeat(64)}`,
+        // Each new version is the next for its assignment and student (the store's invariant).
+        version: state.gradeVersions.filter((g) => g.assignmentId === "asg_clr-seed" && g.studentPrincipalId === studentId).length + 1,
+        score: { points: 9, maxPoints: 10 },
+        approval: { approvedBy: teacherId, approvedAt: at, channel: "http" },
+      }],
+    } as typeof state, version);
+  }
+
+  /**
    * Selects, installs and approves the ELA catalog seed as `admin`, so activities can align to it.
    * The catalog has no `/api` route yet; the harness approves its seeds the same way.
    */
@@ -182,6 +218,14 @@ const RIVERBEND_CONFIG = JSON.stringify(demoDistrictConfig(DEMO_DISTRICTS.find((
 export class RiverbendDistrictObject extends DistrictObject {
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, { ...env, CF_ACCESS_ISS: DEMO_ACCESS_ISSUER, DISTRICT_CONFIG: RIVERBEND_CONFIG, MARKETPLACE_TRUST: DEMO_MARKETPLACE_TRUST });
+  }
+}
+
+/** Northfield with no `CLR_SIGNING_KEY` secret: its `DISTRICT_CONFIG.clr` alone issues nothing (ADR-0009). */
+export class WithoutClrKeyDistrictObject extends DistrictObject {
+  constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
+    const { CLR_SIGNING_KEY: _, ...rest } = env;
+    super(ctx, rest);
   }
 }
 
