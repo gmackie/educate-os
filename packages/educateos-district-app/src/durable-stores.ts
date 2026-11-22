@@ -107,7 +107,8 @@ import {
   type ToolApprovalState,
   type ToolApprovalStore,
 } from "@educateos/policy";
-import { DurableObjectPolicyAuditSink } from "@educateos/policy/durable-object-audit-sink";
+import { HashChainedAuditTrail } from "@educateos/policy";
+import { DurableObjectDecisionLedger, DurableObjectPolicyAuditSink } from "@educateos/policy/durable-object-audit-sink";
 import { oneroster } from "@educateos/integrations";
 import { assertWorkshopUserLinkAvailable, WorkshopUserLink } from "@educateos/identity";
 import {
@@ -1192,13 +1193,31 @@ export class DurableObjectGuardianInvitationStore implements GuardianInvitationS
   }
 }
 
+/** What {@link durableDistrictStores} builds beyond the defaults. */
+export interface DurableDistrictStoreOptions {
+  /**
+   * Turns on the GATE-12 hash-chained decision ledger (ADR-0017): every audited decision is also
+   * appended, in the same SQLite transaction as its audit row, to a ledger in the same storage.
+   * `releaseId` is committed into each leaf.
+   */
+  decisionLedger?: { releaseId?: string | null };
+}
+
+/** The district's audit trail, chained into a decision ledger in the same storage when `options` turns it on. */
+function durableAuditTrail(storage: DistrictSqlStorage, options: DurableDistrictStoreOptions): Pick<DistrictAppStores, "audit" | "decisionLedger"> {
+  const audit = new DurableObjectPolicyAuditSink(storage);
+  if (options.decisionLedger === undefined) return { audit };
+  const decisionLedger = new DurableObjectDecisionLedger(storage);
+  return { audit: new HashChainedAuditTrail(audit, decisionLedger, options.decisionLedger), decisionLedger };
+}
+
 /**
  * Every store of one district in one Durable Object's SQLite storage. The directory is seeded with
  * `seed` the first time, and kept thereafter (see `DurableObjectAcademicStore.open`). Create them
  * once per object instance: several stores cache what they read, which stays true only while this
  * object is the one writer.
  */
-export function durableDistrictStores(storage: DistrictSqlStorage, seed: DistrictDirectorySnapshot, runtime?: StudentLearningRuntimePersistence): DistrictAppStores {
+export function durableDistrictStores(storage: DistrictSqlStorage, seed: DistrictDirectorySnapshot, runtime?: StudentLearningRuntimePersistence, options: DurableDistrictStoreOptions = {}): DistrictAppStores {
   const directory = DurableObjectAcademicStore.open(storage, seed);
   return {
     directory,
@@ -1223,7 +1242,7 @@ export function durableDistrictStores(storage: DistrictSqlStorage, seed: Distric
     config: new DurableObjectConfigRevisionStore(storage),
     fundingAllocations: new DurableObjectFundingAllocationStore(storage),
     workshopUserLinks: new DurableObjectWorkshopUserLinkStore(storage),
-    audit: new DurableObjectPolicyAuditSink(storage),
+    ...durableAuditTrail(storage, options),
     // Guardians (ADR-0012, SCHO-188). The identity-link log is named by the seed's district, which
     // the stored directory is checked against when it opens.
     guardianRelationships: new DurableObjectGuardianRelationshipStore(storage),

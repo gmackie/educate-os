@@ -133,6 +133,36 @@ export const DistrictGatekeeperPdpSettings = z.strictObject({
 });
 
 /**
+ * Opt-in GATE-12 hash-chained decision ledger (ADR-0017). When enabled, every policy decision the
+ * district audits is also appended, in the same SQLite transaction as its audit row, as a salted
+ * hash-chain leaf; the hourly district job seals the waiting leaves into RFC 6962 Merkle epochs, and
+ * district administrators read each decision's third-party inclusion proof at
+ * `/api/admin/audit/ledger/proofs/:decisionId`. Leaves of family decisions are redacted (hashes
+ * kept) when the home-learning retention purge deletes their audit rows.
+ */
+export const DistrictDecisionLedgerSettings = z.strictObject({
+  /** Must be `true`: absent settings leave the ledger off. */
+  enabled: z.literal(true),
+  /**
+   * Minutes between seals (60 by default, 60..10080). Sealing runs on the district's hourly Cron
+   * Trigger, which seals when at least this long has passed since the latest epoch, so an interval
+   * shorter than an hour cannot be honoured and is refused.
+   */
+  sealIntervalMinutes: z.int().min(60).max(10_080).default(60),
+  /** The most leaves one epoch seals (10000 by default); a larger backlog seals into several epochs. */
+  maxLeavesPerEpoch: z.int().min(1).max(10_000).optional(),
+  /**
+   * Optional ATTE-19 anchor: a district-owned HTTPS endpoint each sealed root is POSTed to
+   * (`educateos.decision-root/v1`), reached through the `DECISION_ANCHOR` service binding when the
+   * Worker has one, with `DECISION_ANCHOR_TOKEN` as a bearer secret when set. A failed anchor
+   * leaves the epoch sealed with `anchor: null`; it never blocks sealing or a decision.
+   */
+  anchor: z.strictObject({ url: z.url({ protocol: /^https$/ }).max(2048) }).optional(),
+});
+/** The decision ledger settings. */
+export type DistrictDecisionLedgerSettings = z.infer<typeof DistrictDecisionLedgerSettings>;
+
+/**
  * The district's organization MCP endpoint: built-in Cloudflare OAuth 2.1 (zero external IdP),
  * first-class Nathan (`NATH-14`/`NATH-15`), or a generic external OAuth authorization server.
  * Absent, `/mcp` and its metadata answer 404.
@@ -268,6 +298,11 @@ export const DistrictWorkerConfig = z.strictObject({
    * Optional strictly-narrowing Gatekeeper PDP overlay for school/MCP tool calls (ADR-0017).
    */
   gatekeeperPdp: DistrictGatekeeperPdpSettings.optional(),
+  /**
+   * Optional GATE-12 hash-chained decision ledger with scheduled Merkle epoch sealing (ADR-0017).
+   * Absent (the default), no ledger is kept and the ledger routes answer `not-found`.
+   */
+  decisionLedger: DistrictDecisionLedgerSettings.optional(),
   /**
    * Demo districts only (SCHO-326): the showcase an administrator may seed and present
    * (`/api/demo/showcase/*`, see showcase.ts). It takes effect only when the Worker's committed

@@ -50,7 +50,7 @@ import { DeviceId, DevicePlatform, DeviceRevocationReason, DeviceStatus } from "
 import { KeyId } from "@educateos/fleet/ops";
 import { EnrollOpsKeyInput, GrantedOpsScopes, OpsAuditBody, OpsKeyBody } from "./ops.ts";
 // IT review (SCHO-376)
-import { AdminAuditLogQuery, DecisionLogQuery, DecisionPageBody, ScreeningLogBody, SignInSettingsBody } from "./admin-review.ts";
+import { AdminAuditLogQuery, DecisionLedgerBody, DecisionLedgerQuery, DecisionLogQuery, DecisionPageBody, DecisionProofResponseBody, LedgerDecisionId, ScreeningLogBody, SignInSettingsBody } from "./admin-review.ts";
 import {
   AcademicTerm,
   ActivityDefinitionId,
@@ -2666,6 +2666,16 @@ export const ROUTES = {
    * failed validation is listed too.
    */
   "admin.auditLog": route({ method: "GET", path: "/api/admin/audit/admin-actions", surface: "admin", query: AdminAuditLogQuery, response: DecisionPageBody }),
+  /**
+   * The GATE-12 decision ledger's latest sealed epoch (ADR-0017), and the ledger IDs of one
+   * request's decisions. `not-found` unless the district keeps a ledger.
+   */
+  "admin.decisionLedger": route({ method: "GET", path: "/api/admin/audit/ledger", surface: "admin", query: DecisionLedgerQuery, response: DecisionLedgerBody }),
+  /**
+   * One ledger decision's third-party inclusion proof (`gatekeeper.decision-proof/v1`) and the
+   * latest sealed epoch. `not-found` until the decision's epoch is sealed, and once it is redacted.
+   */
+  "admin.decisionProof": route({ method: "GET", path: "/api/admin/audit/ledger/proofs/:decisionId", surface: "admin", params: params({ decisionId: LedgerDecisionId }), response: DecisionProofResponseBody }),
   /** Hall Monitor's decisions on students' discussion posts, across the district's classes. */
   "admin.screeningLog": route({ method: "GET", path: "/api/admin/audit/screening", surface: "admin", response: ScreeningLogBody }),
   /** How the district signs people in, read-only. */

@@ -83,8 +83,8 @@ import { buildDistrictExport } from "./district-export.ts";
 import { DistrictStudentRecordSource, StudentArchiveExporter } from "@educateos/portability";
 // Operations (SCHO-263)
 // IT review (SCHO-376)
-import { decisionEntry, MAX_SCREENING_ENTRIES, OUTCOME_EFFECTS, screeningEntries, signInCoverage, type DecisionPageBody, type SignInDeployment } from "./admin-review.ts";
-import { WRITE_ACTIONS, type PolicyAuditPage } from "@educateos/policy";
+import { decisionEntry, MAX_LEDGER_DECISION_IDS, MAX_SCREENING_ENTRIES, OUTCOME_EFFECTS, screeningEntries, signInCoverage, type DecisionPageBody, type SealedEpochBody, type SignInDeployment } from "./admin-review.ts";
+import { ledgerDecisionIdPrefix, WRITE_ACTIONS, type DecisionLedger, type PolicyAuditPage, type SealedDecisionEpoch } from "@educateos/policy";
 import { DistrictOps, isOpsApiPath, type OpsAiUsage, type OpsAnalyticsSource, type OpsReleaseInfo } from "./ops.ts";
 // From Google Classroom (SCHO-403)
 import { studentClassroomGrades, teacherClassroomGrades, type ClassroomGradeSource, type ClassroomGradesInput } from "./classroom-grades.ts";
@@ -450,6 +450,17 @@ const seedReleasesOnly: VerifyRelease = async (release) => {
 const AUDIT_PAGE = 50;
 /** What the admin audit log counts as a change: every write, and exports. */
 const ADMIN_CHANGES = [...WRITE_ACTIONS, "export"] as const;
+
+/** The district's decision ledger (ADR-0017), or `not-found` when it keeps none. */
+function decisionLedgerOf(stores: DistrictAppStores): DecisionLedger {
+  if (stores.decisionLedger === undefined) throw new EducateOsError("not-found", "This district keeps no decision ledger.");
+  return stores.decisionLedger;
+}
+
+/** A sealed epoch as the ledger routes answer it. */
+function sealedEpochBody(epoch: SealedDecisionEpoch): SealedEpochBody {
+  return { ...epoch, anchor: epoch.anchor === null ? null : { ...epoch.anchor } };
+}
 
 /** A page of the decision trail as the console lists it. */
 function decisionPage(page: PolicyAuditPage, snapshot: DistrictDirectorySnapshot): DecisionPageBody {
@@ -2199,6 +2210,36 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
         ...(query.principalId === undefined ? {} : { principalId: query.principalId }),
         ...(query.resourceKind === undefined ? {} : { resourceKind: query.resourceKind }),
       }), ctx.snapshot);
+    },
+    // The decision ledger (ADR-0017): the decision log's readers, and nobody else, read its proofs.
+    "admin.decisionLedger": async (ctx, { query }) => {
+      await ctx.require("list", { kind: "audit-event", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can read the decision ledger.");
+      const ledger = decisionLedgerOf(stores);
+      const latest = await ledger.latestEpoch();
+      return {
+        latestEpoch: latest === undefined ? null : sealedEpochBody(latest),
+        ...(query.correlationId === undefined ? {} : {
+          decisionIds: await ledger.decisionIdsWithPrefix(ledgerDecisionIdPrefix(query.correlationId), MAX_LEDGER_DECISION_IDS),
+        }),
+      };
+    },
+    "admin.decisionProof": async (ctx, { params }) => {
+      await ctx.require("list", { kind: "audit-event", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can read the decision ledger.");
+      const ledger = decisionLedgerOf(stores);
+      const proof = await ledger.proofForDecision(params.decisionId);
+      const latest = await ledger.latestEpoch();
+      if (proof === undefined || latest === undefined) {
+        throw new EducateOsError("not-found", "No proof for that decision: it is unknown, not sealed into an epoch yet, or redacted after its retention period.");
+      }
+      return {
+        proof: {
+          ...proof,
+          decision: { ...proof.decision, obligations: [...proof.decision.obligations] },
+          epoch: { ...proof.epoch, anchor: proof.epoch.anchor === null ? null : { ...proof.epoch.anchor } },
+          path: [...proof.path],
+        },
+        latestEpoch: sealedEpochBody(latest),
+      };
     },
     "admin.screeningLog": async (ctx) => {
       await ctx.require("list", { kind: "audit-event", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can read Hall Monitor's decisions.");

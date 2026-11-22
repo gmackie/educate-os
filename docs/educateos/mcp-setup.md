@@ -187,6 +187,35 @@ To layer custom **Gatekeeper** Rego tool policies (and optional **Attest** `atte
 }
 ```
 
+To keep a tamper-evident, Gatekeeper GATE-12 compatible **decision ledger** of every policy
+decision (ADR-0017), add `decisionLedger` to `DISTRICT_CONFIG`. It is off unless set:
+
+```json
+"decisionLedger": {
+  "enabled": true,
+  "sealIntervalMinutes": 60,
+  "maxLeavesPerEpoch": 10000,
+  "anchor": { "url": "https://anchor.northfield.example/decision-roots" }
+}
+```
+
+- Every audited decision is appended as a salted hash-chain leaf in the same transaction as its
+  audit row. The leaf holds only identifiers and closed vocabulary, never content.
+- The hourly district job seals waiting leaves into RFC 6962 Merkle epochs once
+  `sealIntervalMinutes` (60 to 10080, default 60) have passed since the last epoch, at most
+  `maxLeavesPerEpoch` (1 to 10000) leaves per epoch.
+- `anchor` (optional): each sealed root is POSTed to this district-owned HTTPS URL, through a
+  `DECISION_ANCHOR` service binding if the Worker has one, with the `DECISION_ANCHOR_TOKEN` Worker
+  secret as a bearer token if set. Anchoring never blocks sealing; a failure leaves the epoch's
+  `anchor` null.
+- District administrators read the latest epoch at `GET /api/admin/audit/ledger` (add
+  `?correlationId=` from the decision log to list that request's ledger decision IDs) and a
+  decision's inclusion proof at `GET /api/admin/audit/ledger/proofs/<decisionId>`. A third party
+  verifies the proof with `verifyDecisionProof` from `@educateos/policy`, against the root read
+  from your anchor.
+- When the home-learning retention purge deletes family decisions, their sealed leaves are redacted
+  (hashes kept, so roots still verify) and their proofs are no longer served.
+
 `allowedOrigins` lists exact browser origins allowed to call `/mcp`; clients that send no `Origin`
 header (desktop apps, editors, and services such as claude.ai and ChatGPT that call from their
 servers) need none.

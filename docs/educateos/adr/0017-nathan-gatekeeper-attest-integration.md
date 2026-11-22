@@ -102,4 +102,39 @@ with — and never weaken — EducateOS's existing guarantees.
   to switch `/mcp` to Nathan (`NATH-14`/`NATH-15`) and automatically trust `<nathanOrigin>/api/auth`.
 - Districts adopting Gatekeeper gain custom Rego tool policies, Attest assurance challenges, and
   tamper-evident Merkle decision receipts inside their own Cloudflare account.
+- The GATE-12 decision ledger is an opt-in district feature, `DISTRICT_CONFIG.decisionLedger`
+  (`{ "enabled": true, "sealIntervalMinutes"?: 60, "maxLeavesPerEpoch"?: 10000, "anchor"?: { "url": "https://…" } }`):
+  - **Write-ahead, same commit.** `HashChainedAuditTrail` wraps the district's
+    `DurableObjectPolicyAuditSink` over a `DurableObjectDecisionLedger` on the same SQLite storage;
+    the leaf and its audit row are written in one `transactionSync`, so neither exists without the
+    other, and a failed append fails the decision closed. It still is the district's
+    `PolicyAuditReader` and `PolicyAuditRetention`.
+  - **Collision-free IDs.** Ledger IDs are `dec_<correlationId>_<uuid>`, never a per-instance
+    counter: a counter restarted with the Durable Object and collided with `decision_id UNIQUE`,
+    which would have failed every decision after a restart closed.
+  - **Sealing** runs on the district's existing hourly Cron Trigger (`runScheduled`), when at least
+    `sealIntervalMinutes` (60..10080) have passed since the latest epoch, up to 10 epochs of
+    `maxLeavesPerEpoch` per run. A failure is logged (`district.cron.decision-ledger.seal.failed`)
+    and never thrown, so no request or other job is affected.
+  - **Retention-compatible redaction.** Ledger rows are append-only at the storage layer: deletes and
+    epoch changes are refused by triggers, and the only updates allowed are sealing (setting an
+    epoch that covers the row, once) and redaction (nulling `salt` and `canonical` together on a
+    sealed row). When the home-learning retention purge (ADR-0016) deletes family decisions from the
+    audit trail, the same sealed leaves are redacted; `leaf_hash`/`prev_hash` stay, so the chain and
+    every sealed Merkle root (and every proof exported earlier) still verify, while
+    `proofForDecision` returns nothing for a redacted leaf. Leaves not yet sealed are redacted by the
+    first purge after their seal. Gatekeeper's reference ledger has no redaction; this is an
+    EducateOS extension that keeps its wire format.
+  - **Proofs.** District administrators (the `admin.district.audit-log` rule, as for the SCHO-376
+    decision log) read `GET /api/admin/audit/ledger[?correlationId=…]` (the latest sealed epoch, and
+    one request's ledger IDs) and `GET /api/admin/audit/ledger/proofs/:decisionId` (a
+    `gatekeeper.decision-proof/v1` bundle plus the latest epoch), which anyone verifies with
+    `verifyDecisionProof`.
+  - **Anchoring (ATTE-19) is optional.** With `anchor.url`, each sealed root is POSTed as
+    `educateos.decision-root/v1` (`{epoch, root, size, firstSeq, lastSeq, sealedAt}`) through the
+    `DECISION_ANCHOR` service binding or HTTPS, with `DECISION_ANCHOR_TOKEN` as a bearer secret when
+    set; a failure leaves the epoch sealed with `anchor: null`. An on-chain Attest anchor remains a
+    `DecisionRootAnchor` port to fill.
+  - The separate external MCP Worker (`@educateos/external-mcp`) keeps its own storage and does not
+    keep a ledger.
 - No changes are required in `packages/workshop-backend` or `packages/workshop-shared`.

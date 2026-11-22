@@ -133,5 +133,9 @@ declare namespace Cloudflare {
     NATHAN?: import("@educateos/external-mcp/nathan-auth").NathanMcpBinding & import("./nathan.ts").NathanGatewayBinding;
     /** Optional same-account service binding to the district's Gatekeeper PDP Worker (ADR-0017). */
     GATEKEEPER?: Fetcher;
+    /** Optional same-account service binding sealed decision roots are anchored through (ATTE-19, ADR-0017). */
+    DECISION_ANCHOR?: Fetcher;
+    /** Optional bearer secret sent with each decision root anchor post (`DISTRICT_CONFIG.decisionLedger.anchor`, ADR-0017). */
+    DECISION_ANCHOR_TOKEN?: string;
   }
 }

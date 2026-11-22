@@ -99,6 +99,103 @@ export const DecisionPageBody = z.strictObject({
 /** A page of decisions. */
 export type DecisionPageBody = z.infer<typeof DecisionPageBody>;
 
+// The decision ledger (ADR-0017): the GATE-12 hash-chained ledger a district may keep beside its
+// decision trail, its sealed Merkle epochs, and one decision's inclusion proof, which a third party
+// checks with `verifyDecisionProof` from `@educateos/policy`. Identifiers and hashes only.
+
+const Hex64 = z.string().regex(/^[0-9a-f]{64}$/);
+
+/** Where a sealed epoch's root was published (ATTE-19), when it was. */
+export const LedgerAnchorBody = z.strictObject({
+  kind: z.string(),
+  /** Epoch milliseconds. */
+  anchoredAt: z.number(),
+  /** The anchor's receipt reference. */
+  ref: z.string(),
+});
+
+/** One sealed RFC 6962 Merkle epoch of the decision ledger. */
+export const SealedEpochBody = z.strictObject({
+  epoch: z.int().positive(),
+  firstSeq: z.int().positive(),
+  lastSeq: z.int().positive(),
+  size: z.int().positive(),
+  firstPrevHash: Hex64,
+  lastLeafHash: Hex64,
+  /** The Merkle root over the epoch's leaf hashes. */
+  root: Hex64,
+  /** Epoch milliseconds. */
+  sealedAt: z.number(),
+  /** Null when no anchor is configured or anchoring failed. */
+  anchor: LedgerAnchorBody.nullable(),
+});
+/** A sealed epoch. */
+export type SealedEpochBody = z.infer<typeof SealedEpochBody>;
+
+/** The filters the decision ledger summary takes. */
+export const DecisionLedgerQuery = z.strictObject({
+  /** A correlation ID from the decision log: the ledger IDs of that request's decisions are listed. */
+  correlationId: z.string().min(1).max(128).optional(),
+});
+
+/** The most ledger decision IDs one summary lists for a correlation ID. */
+export const MAX_LEDGER_DECISION_IDS = 50;
+
+/** The decision ledger's latest sealed epoch, and the ledger IDs of one request's decisions when asked. */
+export const DecisionLedgerBody = z.strictObject({
+  /** Null until the first epoch is sealed. */
+  latestEpoch: SealedEpochBody.nullable(),
+  /** The ledger IDs recorded under the query's `correlationId`, oldest first. */
+  decisionIds: z.array(z.string()).optional(),
+});
+/** A decision ledger summary. */
+export type DecisionLedgerBody = z.infer<typeof DecisionLedgerBody>;
+
+/** A ledger decision ID, as a path parameter. */
+export const LedgerDecisionId = z.string().regex(/^dec_[\x21-\x7e]{1,200}$/, "expected a ledger decision ID");
+
+/** A `gatekeeper.decision-proof/v1` bundle, exactly as `verifyDecisionProof` takes it. */
+export const DecisionProofBody = z.strictObject({
+  schema: z.literal("gatekeeper.decision-proof/v1"),
+  decision: z.strictObject({
+    schema: z.literal("gatekeeper.decision/v1"),
+    id: z.string(),
+    at: z.number(),
+    action: z.string(),
+    outcome: z.string(),
+    reason: z.string(),
+    obligations: z.array(z.string()),
+    principalId: z.string(),
+    resourceId: z.string().nullable(),
+    tenant: z.string().nullable(),
+    releaseId: z.string().nullable(),
+    policyRevision: z.string().nullable(),
+    channel: z.string(),
+  }),
+  salt: Hex64,
+  seq: z.int().positive(),
+  prevHash: Hex64,
+  leafHash: Hex64,
+  epoch: z.strictObject({
+    epoch: z.int().positive(),
+    firstSeq: z.int().positive(),
+    lastSeq: z.int().positive(),
+    size: z.int().positive(),
+    root: Hex64,
+    anchor: LedgerAnchorBody.nullable(),
+  }),
+  leafIndex: z.int().nonnegative(),
+  path: z.array(Hex64),
+});
+
+/** One decision's inclusion proof, with the latest sealed epoch to compare its epoch against. */
+export const DecisionProofResponseBody = z.strictObject({
+  proof: DecisionProofBody,
+  latestEpoch: SealedEpochBody,
+});
+/** A decision proof response. */
+export type DecisionProofResponseBody = z.infer<typeof DecisionProofResponseBody>;
+
 /** What Hall Monitor decided about a student's discussion post. */
 export const ScreeningDecision = z.enum(["refused", "hold", "coach"]);
 

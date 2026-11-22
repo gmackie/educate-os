@@ -34,6 +34,7 @@ import {
   type EmailKeyedUserMatch,
 } from "@educateos/identity";
 import { academicSchoolTools, createGatekeeperHttpOverlay, SchoolToolRunner, type ExternalPolicyOverlay } from "@educateos/policy";
+import { decisionRootAnchor, districtDecisionLedger, type DistrictDecisionLedger } from "./decision-ledger.ts";
 import { analyticsSettings, authorityFor, classroomCourseOf, cloudflareAnalytics, createDistrictApp, PublisherTrust, readProductAnalyticsDeployment, type ClassroomGradeSource, type DistrictApp, type DistrictAppOptions, type RosterSourceFactory } from "@educateos/district-app";
 import { clever, googleclassroom } from "@educateos/integrations";
 import { durableDistrictStores, type DistrictSqlStorage } from "@educateos/district-app/durable-stores";
@@ -74,6 +75,8 @@ export interface District {
   showcase: DistrictShowcase | undefined;
   /** The demo operator's token-authenticated seed routes, on a demo district with `DEMO_OPERATOR_TOKEN` only (SCHO-326, see demo-operator.ts). */
   demoOperator: DemoOperator | undefined;
+  /** The decision ledger's scheduled sealing, when `DISTRICT_CONFIG.decisionLedger` turns the ledger on (ADR-0017). */
+  decisionLedger: DistrictDecisionLedger | undefined;
 }
 
 /** The paths the organization MCP endpoint and its built-in OAuth 2.1 server answer. */
@@ -135,6 +138,8 @@ export interface DistrictSettings {
   classroomServiceAccountKey?: string | undefined;
   /** `DEVICE_TOKEN_SECRET`, the key device access tokens are MACed with (SCHO-261). Without it no device signs in. */
   deviceTokenSecret?: string | undefined;
+  /** `DECISION_ANCHOR_TOKEN`, the bearer secret sealed decision roots are anchored with (ADR-0017), when `decisionLedger.anchor` is set. */
+  decisionAnchorToken?: string | undefined;
   // Operations (SCHO-263)
   /** `CF_ANALYTICS_TOKEN`, the read-only Cloudflare token `/api/ops/analytics` reads with. Without it analytics is 501. */
   analyticsToken?: string | undefined;
@@ -184,6 +189,8 @@ export interface DistrictSeams {
   gatekeeperOverlay?: ExternalPolicyOverlay;
   /** Optional fetch for Gatekeeper PDP HTTP calls (e.g. a same-account `GATEKEEPER` service binding). */
   gatekeeperFetch?: typeof fetch;
+  /** Optional fetch sealed decision roots are anchored with (e.g. a same-account `DECISION_ANCHOR` service binding). */
+  decisionAnchorFetch?: typeof fetch;
   /** The Worker's Cloudflare Email Service binding (`SEND_EMAIL`), if it has one (SCHO-189). */
   sendEmail?: SendEmailBinding;
   /** Told the ID of a configuration revision policy cannot read and passes over (SCHO-232), to log it. */
@@ -385,7 +392,10 @@ const logger = createLogger<{ principalId: string }>({ component: "educateos.dis
 export async function startDistrict(storage: DistrictSqlStorage, settings: DistrictSettings, seams: DistrictSeams): Promise<District> {
   const config = readDistrictWorkerConfig(settings.config);
   const runtimeTable = new DurableObjectRecordTable(storage);
-  const stores = durableDistrictStores(storage, config.directory, plannerRuntimeLifecycle(runtimeTable));
+  // The decision ledger (ADR-0017) is opt-in: each leaf commits the release it was decided under.
+  const stores = durableDistrictStores(storage, config.directory, plannerRuntimeLifecycle(runtimeTable), config.decisionLedger === undefined ? {} : {
+    decisionLedger: { releaseId: settings.releaseVersion ?? null },
+  });
   if (config.additionalTrustedIssuers !== undefined) {
     const { snapshot, version } = await stores.directory.load();
     const trustedIssuers = [...new Set([...snapshot.district.trustedIssuers, ...config.additionalTrustedIssuers])];
@@ -626,6 +636,12 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     tools,
     lti,
     principals,
+    decisionLedger: config.decisionLedger === undefined || stores.decisionLedger === undefined ? undefined : districtDecisionLedger(stores.decisionLedger, config.decisionLedger, {
+      anchor: decisionRootAnchor(config.decisionLedger, {
+        ...(seams.decisionAnchorFetch === undefined ? {} : { fetch: seams.decisionAnchorFetch }),
+        token: settings.decisionAnchorToken,
+      }),
+    }),
     mcp: startDistrictMcp(
       storage,
       config,
