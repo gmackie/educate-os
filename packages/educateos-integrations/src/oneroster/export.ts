@@ -203,22 +203,22 @@ export function directoryToOneRoster(snapshot: DistrictDirectorySnapshot, option
   const byId = <T extends { id: string }>(rows: readonly T[]) => new Map(rows.map((row) => [row.id as string, row]));
 
   const districtOrg = sourcedIdOf(snapshot.district.id);
-  const schools = [...snapshot.schools].sort(bySourcedId);
-  const terms = snapshot.terms.filter((t) => t.state === "planned" || t.state === "active").sort(bySourcedId);
+  const schools = [...snapshot.schools].toSorted(bySourcedId);
+  const terms = snapshot.terms.filter((t) => t.state === "planned" || t.state === "active").toSorted(bySourcedId);
   const termIds = new Set<string>(terms.map((t) => t.id));
   const schoolIds = new Set<string>(schools.map((s) => s.id));
   const courseById = byId(snapshot.courses);
   const offerings = snapshot.offerings
     .filter((o) => o.archivedAt === undefined && termIds.has(o.termId) && schoolIds.has(o.schoolId) && courseById.has(o.courseId))
-    .sort(bySourcedId);
+    .toSorted(bySourcedId);
   const offeringById = byId(offerings);
-  const courses = [...new Set(offerings.map((o) => o.courseId as string))].map((id) => courseById.get(id)!).sort(bySourcedId);
+  const courses = [...new Set(offerings.map((o) => o.courseId as string))].map((id) => courseById.get(id)!).toSorted(bySourcedId);
 
   // People: active students and staff. Enrollments: active ones of those people in exported classes,
   // whose role agrees with the person's kind.
   const people = snapshot.principals
     .filter((p) => p.status === "active" && (p.kind === "student" || p.kind === "staff"))
-    .sort(bySourcedId);
+    .toSorted(bySourcedId);
   const personById = byId(people);
   const enrollments = snapshot.enrollments
     .filter((e) => {
@@ -226,7 +226,7 @@ export function directoryToOneRoster(snapshot: DistrictDirectorySnapshot, option
       return e.status === "active" && offeringById.has(e.offeringId) && person !== undefined
         && (e.role === "student") === (person.kind === "student");
     })
-    .sort(bySourcedId);
+    .toSorted(bySourcedId);
   const enrollmentsOf = group(enrollments, (e) => e.principalId);
 
   const assignments = snapshot.roleAssignments.filter((a) => roleAssignmentInForce(a, options.now));
@@ -245,7 +245,7 @@ export function directoryToOneRoster(snapshot: DistrictDirectorySnapshot, option
       }
     }
     const role: UserRole = principal.kind === "student" ? "student" : own.length === 0 && adminRoles.length > 0 ? "administrator" : "teacher";
-    const orgs = unique(role === "administrator" ? adminRoles.map(([, org]) => org) : classSchools).sort();
+    const orgs = unique(role === "administrator" ? adminRoles.map(([, org]) => org) : classSchools).toSorted();
     if (orgs.length === 0) orgs.push(districtOrg);
 
     const [given, ...family] = principal.displayName.trim().split(/\s+/);

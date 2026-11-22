@@ -142,7 +142,7 @@ describe("directoryToOneRoster for Apple School Manager", () => {
   it("reports missing and shared emails rather than inventing them", () => {
     const exported = exportOf();
     const users = new Map(table(exported.files["users.csv"]).rows.map((r) => [r["sourcedId"], r]));
-    const warned = (code: string) => exported.warnings.filter((w) => w.code === code).map((w) => w.sourcedId).sort();
+    const warned = (code: string) => exported.warnings.filter((w) => w.code === code).map((w) => w.sourcedId).toSorted();
     expect(users.get("prn-nf-student-dmitri")!["email"]).toBe("");
     expect(warned("missing-email")).toContain("prn-nf-student-dmitri");
     // The Okafor siblings share their family's address, which ASM needs to be unique.
@@ -226,15 +226,15 @@ describe("directoryToOneRoster for Apple School Manager", () => {
         return `${school(o.schoolId)} / ${course(o.courseId)} / ${term(o.termId)} / ${o.sectionName}`;
       };
       return {
-        schools: s.schools.map((x) => x.name).sort(),
-        classes: s.offerings.map((o) => offering(o.id)).sort(),
-        enrollments: s.enrollments.filter((e) => e.status === "active").map((e) => `${offering(e.offeringId)} / ${name(e.principalId)} / ${e.role}`).sort(),
+        schools: s.schools.map((x) => x.name).toSorted(),
+        classes: s.offerings.map((o) => offering(o.id)).toSorted(),
+        enrollments: s.enrollments.filter((e) => e.status === "active").map((e) => `${offering(e.offeringId)} / ${name(e.principalId)} / ${e.role}`).toSorted(),
       };
     };
     expect(summary(imported)).toStrictEqual(summary(expected));
     expect(imported.offerings).toHaveLength(12);
     // Each imported record keeps the sourcedId the export gave it.
-    expect(Object.values(result.next.sources.offerings).sort()).toStrictEqual([...fall].map(oneroster.sourcedIdOf).sort());
+    expect(Object.values(result.next.sources.offerings).toSorted()).toStrictEqual([...fall].map(oneroster.sourcedIdOf).toSorted());
   });
 
   it("zips every file at the root of one archive", async () => {
