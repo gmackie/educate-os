@@ -12,7 +12,7 @@ function fakeSql(): TestSql {
     exec<T>(query: string, ...bindings: SQLInputValue[]) {
       const rows = bindings.length > 0
         ? db.prepare(query).all(...bindings)
-        : /^\s*(?:SELECT|INSERT.*RETURNING)/is.test(query)
+        : /^\s*(?:SELECT|PRAGMA|INSERT.*RETURNING)/is.test(query)
           ? db.prepare(query).all()
           : (db.exec(query), []);
       return {
@@ -31,6 +31,23 @@ const log = { debug() {}, info() {}, warn() {}, error() {}, with() { return log;
 const ok = async () => ({ content: [{ type: "text" as const, text: "done" }] });
 
 describe("ActionStore", () => {
+  it("adds the submission columns to a table created before them", async () => {
+    const sql = fakeSql();
+    sql.exec(`CREATE TABLE mcp_actions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, tool_name TEXT NOT NULL, args_json TEXT NOT NULL,
+      state TEXT NOT NULL, submitted_at INTEGER NOT NULL, claimed_at INTEGER, retryable INTEGER,
+      result_json TEXT, error TEXT) STRICT`);
+    sql.exec(`INSERT INTO mcp_actions (tool_name, args_json, state, submitted_at)
+      VALUES ('old', '{}', 'pending', 0)`);
+
+    const store = new ActionStore(sql);
+    // An older record says nothing about how it was submitted, which re-checks read as "unknown".
+    expect(store.get(1)).toMatchObject({ toolName: "old", state: "pending" });
+    expect(store.get(1)?.autoApprovable).toBeUndefined();
+    expect(store.stage("send", {}, WRITE)).toMatchObject({ classification: "write" });
+    expect(new ActionStore(sql).get(2)?.autoApprovable).toBe(false);
+  });
+
   it("keeps a decided action available until the Gadget collects it", async () => {
     const store = new ActionStore(fakeSql());
     const staged = store.stage("send", { to: "a@b.c" }, WRITE);

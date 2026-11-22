@@ -110,7 +110,7 @@ function bounded(value: unknown): string | undefined {
 async function readBoundedJson(response: Response): Promise<unknown> {
   if (!response.body) throw new Error("empty");
   const reader = response.body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
   let size = 0;
   let text = "";
   try {
