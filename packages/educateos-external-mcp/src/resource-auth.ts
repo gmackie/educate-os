@@ -1,7 +1,7 @@
 import { jwtVerify, type JWTVerifyGetKey } from "jose";
 import { EducateOsError, type DelegationId, type VerifiedPrincipal } from "@educateos/contracts";
 import type { PrincipalResolver } from "@educateos/identity";
-import { delegationInForce, type DelegationStore } from "@educateos/policy";
+import { delegationInForce, type DelegationStore, type VerifiedClientGrant } from "@educateos/policy";
 
 // The district `/mcp` as an OAuth protected resource (SCHO-174). The authorization server is the
 // district's configured issuer (Nathan, NATH-6); this module only checks the access tokens it
@@ -83,6 +83,11 @@ export class DelegatedResourceAuthority {
    *   `forbidden` when the principal has no delegation, or more than one, in force to the client.
    */
   async authenticate(token: string): Promise<VerifiedPrincipal & { delegationId: DelegationId }> {
+    return (await this.authenticateWithGrant(token)).principal;
+  }
+
+  /** As {@link authenticate}, with the token's client, scopes and expiry for binding an Attest mandate chain. */
+  async authenticateWithGrant(token: string): Promise<{ principal: VerifiedPrincipal & { delegationId: DelegationId }; grant: VerifiedClientGrant }> {
     const { issuer, resource, now } = this.#options;
     let payload;
     try {
@@ -130,6 +135,9 @@ export class DelegatedResourceAuthority {
       delegationInForce(delegation, at));
     // Two in force would leave the bound to a guess, so neither applies until one is revoked.
     if (matching.length !== 1) throw forbidden();
-    return { districtId: principal.districtId, principalId: principal.principalId, delegationId: matching[0]!.id };
+    return {
+      principal: { districtId: principal.districtId, principalId: principal.principalId, delegationId: matching[0]!.id },
+      grant: { issuer: issuer.issuer, clientId, audience: resource, scopes, expiresAt: exp * 1000 },
+    };
   }
 }
