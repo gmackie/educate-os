@@ -35,7 +35,7 @@ describe('a build with VITE_WORKSHOP_BASE_PATH=/ai/', () => {
     const html = readFileSync(join(outDir, 'index.html'), 'utf8')
     const urls = [...html.matchAll(/\s(?:src|href)="([^"]+)"/g)].map(match => match[1])
     expect(urls).toEqual(expect.arrayContaining([
-      '/ai/favicon.svg', '/ai/manifest.webmanifest', '/ai/icons/apple-touch-icon.png',
+      '/ai/icon.png', '/ai/manifest.webmanifest', '/ai/icons/apple-touch-icon.png',
     ]))
     expect(urls.some(url => /^\/ai\/assets\/index-[^/]+\.js$/.test(url))).toBe(true)
     expect(urls.some(url => /^\/ai\/assets\/index-[^/]+\.css$/.test(url))).toBe(true)

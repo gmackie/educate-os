@@ -14,6 +14,12 @@ export const VARIANTS = {
 } as const;
 export type AppVariant = keyof typeof VARIANTS;
 
+const VARIANT_ICONS: Record<AppVariant, string> = {
+  development: './assets/icon-dev.png',
+  preview: './assets/icon-preview.png',
+  production: './assets/icon.png',
+};
+
 export function appVariant(value = process.env.APP_VARIANT): AppVariant {
   const variant = value || 'development';
   if (!Object.hasOwn(VARIANTS, variant)) throw new Error(`APP_VARIANT must be one of ${Object.keys(VARIANTS).join(', ')}.`);
@@ -41,8 +47,11 @@ export const appConfig = (variant: AppVariant): ExpoConfig => ({
   userInterfaceStyle: 'automatic',
   backgroundColor: '#F6F8FC',
   // The EducateOS mark on its brand blue #0035D3 (SCHO-268). iOS masks the full-bleed square itself.
-  icon: './assets/icon.png',
+  // Dev and preview builds get their own icon so they are easy to tell apart from the store app.
+  icon: VARIANT_ICONS[variant],
   ios: {
+    // Production also gets a dark-appearance icon (iOS 18+); dev and preview keep their single icon.
+    ...(variant === 'production' ? { icon: { light: './assets/icon.png', dark: './assets/icon-dark.png' } } : {}),
     bundleIdentifier: VARIANTS[variant].id,
     supportsTablet: true,
     associatedDomains: ['applinks:mobile.educateos.io', 'webcredentials:mobile.educateos.io'],
