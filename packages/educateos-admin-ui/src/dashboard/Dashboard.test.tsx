@@ -125,6 +125,29 @@ describe("the district export (SCHO-367)", () => {
     renderConsole(fakeDistrict().client, "dashboard");
     await screen.findByRole("heading", { name: "Product analytics" });
     expect(screen.queryByRole("heading", { name: "Export the district" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Export the roster for Apple School Manager" })).toBeNull();
+  });
+});
+
+describe("the OneRoster export for Apple School Manager", () => {
+  it("downloads the OneRoster ZIP, then says what ASM may refuse in it", async () => {
+    const district = fakeDistrict();
+    const download = vi.fn(async () => new Response(new Uint8Array([0x50, 0x4b])));
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:oneroster"), revokeObjectURL: vi.fn() });
+    try {
+      const { user } = renderConsole({ ...district.client, download: download as never }, "dashboard");
+      const card = (await screen.findByRole("heading", { name: "Export the roster for Apple School Manager" })).parentElement!;
+      await user.click(within(card).getByRole("button", { name: "Download OneRoster files" }));
+      await waitFor(() => expect(saved).toStrictEqual(["oneroster-apple-school-manager.zip"]));
+      expect(download).toHaveBeenCalledWith("admin.exportOneRoster");
+      expect(await within(card).findByText("2 people have no email address, so ASM cannot make a Managed Apple Account for them from this file.")).toBeTruthy();
+    } finally {
+      click.mockRestore();
+    }
   });
 });
 

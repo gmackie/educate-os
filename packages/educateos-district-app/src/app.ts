@@ -785,6 +785,12 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     if (!ctx.snapshot.principals.some((p) => p.id === studentId && p.kind === "student" && p.districtId === districtId)) throw new EducateOsError("not-found", "We couldn't find that student in this district.");
   }
 
+  /** The directory as a OneRoster export for Apple School Manager, once the caller may export the district. */
+  async function oneRosterExport(ctx: RequestContext): Promise<oneroster.OneRosterExport> {
+    await ctx.require("export", { kind: "district", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can export the roster.");
+    return oneroster.directoryToOneRoster(ctx.snapshot, { now: now(), ...(options.roster === undefined ? {} : { issuer: options.roster.issuer }) });
+  }
+
   /** Everything one request uses, built around a decider that audits under its correlation ID. */
   class RequestContext {
     readonly correlationId: string;
@@ -2041,6 +2047,17 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
         },
       }));
       return { fileName: `${districtId}-${exportedAt.toISOString().slice(0, 10)}.zip`, body: counted };
+    },
+    // OneRoster export for Apple School Manager: every active student and staff member, so decided
+    // as the district export is (`admin.district.export`), and audited by that decision.
+    "admin.exportOneRoster": async (ctx) => {
+      const exported = await oneRosterExport(ctx);
+      const zip = await oneroster.oneRosterZip(exported);
+      return { fileName: "oneroster-apple-school-manager.zip", body: new Blob([zip]).stream() };
+    },
+    "admin.oneRosterExportSummary": async (ctx) => {
+      const { version, counts, warnings } = await oneRosterExport(ctx);
+      return { version, counts, warnings };
     },
     // Product analytics (SCHO-350): read like the district's health; changed like its name.
     "admin.productAnalytics": async (ctx) => {

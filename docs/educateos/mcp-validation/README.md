@@ -13,6 +13,7 @@ School connection by default) and #459 (one tool catalog, Canvas & LTI tools). S
 
 | File | What it holds |
 | --- | --- |
+| `three-stacks.html` | The full evidence report: EducateOS LMS-lite + its MCP, Google Classroom + Google's Classroom MCP server, and Canvas + the EducateOS LTI connector, with the live evidence, the pending Google run, the Apple ecosystem fit and the verification plan. |
 | `three-lms.html` | The three-LMS report: LMS-lite, Google Classroom and Canvas, each through the AI workspace and through `/mcp`, with the 2026-11-22 evidence. Open it in a browser. |
 | `evidence-harbor-classroom-2026-11-22.jsonl`, `evidence-northfield-canvas-2026-11-22.jsonl`, `evidence-northfield-admin-canvas-2026-11-22.jsonl` | That round's MCP client evidence, tokens redacted. |
 | `workspace-canvas-grade-return-2026-11-22.png` | Hannah's AI workspace agent reporting the School connection checks and the queued Canvas grade return. |

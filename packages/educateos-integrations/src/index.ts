@@ -2,7 +2,7 @@
 // (LTI, Thin Common Cartridge) cannot collide on names such as `parse` or `Config`. What every
 // integration shares, its sync run records and health, is exported at the top level.
 
-/** OneRoster 1.2 roster import: CSV and REST sources, preview and diff, identity linking, safe apply and sync runs. */
+/** OneRoster 1.2 roster import (CSV and REST sources, preview and diff, identity linking, safe apply and sync runs), and a OneRoster 1.1 or 1.2 CSV export of a district directory for Apple School Manager. */
 export * as oneroster from "./oneroster/index.ts";
 /** Clever Data API v3.1 roster sync: a complete read and an events delta, imported by the OneRoster pipeline. */
 export * as clever from "./clever/index.ts";
