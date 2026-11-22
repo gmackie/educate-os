@@ -360,6 +360,8 @@ describe("the district Worker", () => {
   it("answers a school tool's read at once, and declines a write the roster owns once it is confirmed", async () => {
     const tools = await env.TOOLS.listTools();
     expect(tools.map((t) => t.name)).toContain("create_term");
+    // The connector serves the MCP endpoint's whole catalog, the LMS tools as well as the directory's.
+    expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["get_gradebook", "list_assignments", "create_announcement", "get_classroom_grades"]));
 
     const signedIn = new Request("https://district.example/", { headers: { "cf-access-jwt-assertion": await signIn(NF.admin) } });
     const admin = await env.TOOLS.authenticate(signedIn);
