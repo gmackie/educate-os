@@ -20,19 +20,21 @@ import {
 import {
   canonicalDecision,
   decisionCommitment,
-  DECISION_PROOF_SCHEMA,
+  decisionProofFromSpan,
   LEDGER_GENESIS,
   ledgerLeafHash,
-  merkleInclusionProof,
   merkleRoot,
   verifyDecisionChain,
   type DecisionLedger,
   type DecisionProof,
   type DecisionRootAnchor,
   type LedgerAnchorReceipt,
+  type LedgerAppendOptions,
   type LedgerChainRow,
   type LedgerDecision,
+  type LedgerRedaction,
   type SealedDecisionEpoch,
+  type SyncPolicyAuditSink,
 } from "./decision-ledger.ts";
 
 export type { StoredPolicyAuditEvent } from "./audit.ts";
@@ -117,7 +119,7 @@ function parseRow(raw: Record<string, unknown>): StoredPolicyAuditEvent {
  * Reads page through the trail in order, or fetch every decision of one invocation by the
  * correlation ID its error body carries.
  */
-export class DurableObjectPolicyAuditSink implements PolicyAuditSink, PolicyAuditReader, PolicyAuditRetention {
+export class DurableObjectPolicyAuditSink implements PolicyAuditSink, SyncPolicyAuditSink, PolicyAuditReader, PolicyAuditRetention {
   readonly #storage: AuditSqlStorage;
   #ready = false;
 
@@ -126,6 +128,11 @@ export class DurableObjectPolicyAuditSink implements PolicyAuditSink, PolicyAudi
   }
 
   async record(event: PolicyAuditEvent): Promise<void> {
+    this.recordSync(event);
+  }
+
+  /** {@link record}, synchronously: so a decision ledger can commit the row with its leaf (ADR-0017). */
+  recordSync(event: PolicyAuditEvent): void {
     const parsed = PolicyAuditEvent.parse(event);
     this.#exec(
       `INSERT INTO ${POLICY_AUDIT_TABLE} (correlation_id, decided_at, effect, event_json) VALUES (?, ?, ?, ?)`,
@@ -206,15 +213,23 @@ export const DECISION_LEDGER_TABLE = "educateos_decision_ledger";
 /** SQLite table holding sealed RFC 6962 Merkle epochs for the decision ledger. */
 export const DECISION_EPOCHS_TABLE = "educateos_decision_epochs";
 
+// Leaves are append-only at the storage layer: no delete, and only two updates, each of which keeps
+// the hashes. Sealing sets a leaf's epoch once, to a sealed epoch that covers it. Redaction (once
+// sealed, when its decision has aged past the audit trail's retention) nulls the salt and the
+// canonical decision together: the chain links and the sealed Merkle roots still verify, but the
+// identifiers the leaf committed to are gone. Epochs are never changed or removed.
+// `salt` and `canonical` were NOT NULL before redaction existed; that schema was never deployed,
+// as nothing outside the tests opened a ledger before the district wiring (ADR-0017).
 const LEDGER_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS ${DECISION_LEDGER_TABLE} (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     decision_id TEXT NOT NULL UNIQUE,
     prev_hash TEXT NOT NULL UNIQUE,
     leaf_hash TEXT NOT NULL,
-    salt TEXT NOT NULL,
-    canonical TEXT NOT NULL,
-    epoch INTEGER
+    salt TEXT,
+    canonical TEXT,
+    epoch INTEGER,
+    CHECK ((salt IS NULL) = (canonical IS NULL))
   )`,
   `CREATE TABLE IF NOT EXISTS ${DECISION_EPOCHS_TABLE} (
     epoch INTEGER PRIMARY KEY,
@@ -229,7 +244,20 @@ const LEDGER_SCHEMA = [
   )`,
   `CREATE TRIGGER IF NOT EXISTS ${DECISION_LEDGER_TABLE}_no_delete BEFORE DELETE ON ${DECISION_LEDGER_TABLE}
     BEGIN SELECT RAISE(ABORT, 'decision ledger rows are append-only'); END`,
+  `CREATE TRIGGER IF NOT EXISTS ${DECISION_LEDGER_TABLE}_seal_or_redact_only BEFORE UPDATE ON ${DECISION_LEDGER_TABLE}
+    WHEN NOT (
+      NEW.seq IS OLD.seq AND NEW.decision_id IS OLD.decision_id
+      AND NEW.prev_hash IS OLD.prev_hash AND NEW.leaf_hash IS OLD.leaf_hash
+      AND (
+        (OLD.epoch IS NULL AND NEW.salt IS OLD.salt AND NEW.canonical IS OLD.canonical
+          AND EXISTS (SELECT 1 FROM ${DECISION_EPOCHS_TABLE} e WHERE e.epoch = NEW.epoch AND NEW.seq BETWEEN e.first_seq AND e.last_seq))
+        OR (OLD.epoch IS NOT NULL AND NEW.epoch IS OLD.epoch AND NEW.salt IS NULL AND NEW.canonical IS NULL)
+      )
+    )
+    BEGIN SELECT RAISE(ABORT, 'decision ledger rows are append-only'); END`,
   `CREATE TRIGGER IF NOT EXISTS ${DECISION_EPOCHS_TABLE}_no_delete BEFORE DELETE ON ${DECISION_EPOCHS_TABLE}
+    BEGIN SELECT RAISE(ABORT, 'decision epochs are immutable'); END`,
+  `CREATE TRIGGER IF NOT EXISTS ${DECISION_EPOCHS_TABLE}_no_update BEFORE UPDATE ON ${DECISION_EPOCHS_TABLE}
     BEGIN SELECT RAISE(ABORT, 'decision epochs are immutable'); END`,
 ];
 
@@ -244,8 +272,8 @@ function parseLedgerRow(raw: Record<string, unknown>): LedgerChainRow {
     decisionId: String(raw.decision_id),
     prevHash: String(raw.prev_hash),
     leafHash: String(raw.leaf_hash),
-    salt: String(raw.salt),
-    canonical: String(raw.canonical),
+    salt: raw.salt === null || raw.salt === undefined ? null : String(raw.salt),
+    canonical: raw.canonical === null || raw.canonical === undefined ? null : String(raw.canonical),
     epoch: raw.epoch === null || raw.epoch === undefined ? null : Number(raw.epoch),
   };
 }
@@ -287,7 +315,7 @@ export class DurableObjectDecisionLedger implements DecisionLedger {
     this.#ready = true;
   }
 
-  async append(decision: LedgerDecision): Promise<LedgerChainRow> {
+  async append(decision: LedgerDecision, options: LedgerAppendOptions = {}): Promise<LedgerChainRow> {
     this.#ensureReady();
     const canonical = canonicalDecision(decision);
     const salt = randomSaltHex();
@@ -311,6 +339,8 @@ export class DurableObjectDecisionLedger implements DecisionLedger {
             salt,
             canonical,
           );
+          // In the same transaction: if it throws, the leaf is rolled back with it.
+          options.alongside?.();
           const [inserted] = this.#storage.sql.exec(
             `SELECT seq, decision_id, prev_hash, leaf_hash, salt, canonical, epoch FROM ${DECISION_LEDGER_TABLE} WHERE decision_id = ?`,
             decision.id,
@@ -390,7 +420,7 @@ export class DurableObjectDecisionLedger implements DecisionLedger {
     ).toArray();
     if (raw === undefined) return undefined;
     const row = parseLedgerRow(raw);
-    if (row.epoch === null) return undefined;
+    if (row.epoch === null || row.canonical === null) return undefined;
     const epoch = await this.epoch(row.epoch);
     if (epoch === undefined) return undefined;
     const span = this.#storage.sql.exec(
@@ -398,28 +428,35 @@ export class DurableObjectDecisionLedger implements DecisionLedger {
       epoch.firstSeq,
       epoch.lastSeq,
     ).toArray().map(parseLedgerRow);
-    const recomputedRoot = await merkleRoot(span.map((r) => r.leafHash));
-    if (recomputedRoot !== epoch.root) throw new Error("ledger_damaged");
-    const leafIndex = row.seq - epoch.firstSeq;
-    const path = await merkleInclusionProof(span.map((r) => r.leafHash), leafIndex);
-    return {
-      schema: DECISION_PROOF_SCHEMA,
-      decision: JSON.parse(row.canonical) as LedgerDecision,
-      salt: row.salt,
-      seq: row.seq,
-      prevHash: row.prevHash,
-      leafHash: row.leafHash,
-      epoch: {
-        epoch: epoch.epoch,
-        firstSeq: epoch.firstSeq,
-        lastSeq: epoch.lastSeq,
-        size: epoch.size,
-        root: epoch.root,
-        anchor: epoch.anchor,
-      },
-      leafIndex,
-      path,
-    };
+    return decisionProofFromSpan(row, epoch, span);
+  }
+
+  async redact(redaction: LedgerRedaction): Promise<number> {
+    this.#ensureReady();
+    if (redaction.resourceKinds.length === 0) return 0;
+    const before = z.number().int().parse(redaction.before);
+    const kinds = redaction.resourceKinds.map(() => "?").join(", ");
+    // The action is `<resourceKind>:<action>`; the trigger lets only this update through.
+    const where = `epoch IS NOT NULL AND canonical IS NOT NULL
+      AND json_extract(canonical, '$.at') < ?
+      AND substr(json_extract(canonical, '$.action'), 1, instr(json_extract(canonical, '$.action'), ':') - 1) IN (${kinds})`;
+    return this.#storage.transactionSync(() => {
+      const [row] = this.#storage.sql.exec(`SELECT COUNT(*) AS n FROM ${DECISION_LEDGER_TABLE} WHERE ${where}`, before, ...redaction.resourceKinds).toArray();
+      this.#storage.sql.exec(`UPDATE ${DECISION_LEDGER_TABLE} SET salt = NULL, canonical = NULL WHERE ${where}`, before, ...redaction.resourceKinds);
+      return Number(row?.n ?? 0);
+    });
+  }
+
+  async decisionIdsWithPrefix(prefix: string, limit: number): Promise<string[]> {
+    this.#ensureReady();
+    const n = z.number().int().min(1).max(MAX_AUDIT_PAGE).parse(limit);
+    // A range over the unique index rather than LIKE, so an ID's `_` and `%` are never wildcards.
+    return this.#storage.sql.exec(
+      `SELECT decision_id FROM ${DECISION_LEDGER_TABLE} WHERE decision_id >= ? AND decision_id < ? ORDER BY seq LIMIT ?`,
+      prefix,
+      `${prefix}\u{10FFFF}`,
+      n,
+    ).toArray().map((r) => String(r.decision_id));
   }
 
   async epoch(epochNumber: number): Promise<SealedDecisionEpoch | undefined> {

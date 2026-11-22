@@ -1,8 +1,10 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { McpSessionBase, type McpSessionHost, type StoredAction } from "../src/session.js";
 import { MAX_TOOL_NAME_CHARS } from "../src/client.js";
 import { classifyTool } from "../src/tools.js";
+
+const allow = async () => ({ outcome: "allow" as const });
 
 it("reports an execution failure distinctly from a rejected approval", async () => {
   const failed: StoredAction = {
@@ -42,6 +44,7 @@ it("tells an agent to return a pending action so its approval can appear in chat
     endpoint: "https://mcp.example.com",
     scope: { serverId: "jira" },
     findTool: async () => entry,
+    authorizeToolCall: allow,
     stageAction: () => staged,
     discardStagedAction() {},
     actionKindFor: () => ({ tag: "jira:create", label: "Create issue" }),
@@ -96,6 +99,7 @@ it("calls a tool resolved beyond the initial generated catalog", async () => {
     scope: { serverId: "jira" },
     tools: async () => [],
     findTool: async () => expanded,
+    authorizeToolCall: allow,
     call: async (fn: (client: never) => Promise<unknown>) => fn({
       callTool: async () => ({ content: [{ type: "text", text: "PROJ-1" }] }),
     } as never),
@@ -281,6 +285,7 @@ function disclosingHost(
     tools: async () => [],
     searchTools: async () => [],
     findTool: async (name: string) => name === search.tool.name ? search : undefined,
+    authorizeToolCall: allow,
     call: async (fn: (client: never) => Promise<unknown>) =>
       fn({ callTool: async () => ({ content: [] }) } as never),
     lookupAction: (id: number): StoredAction => ({
@@ -335,4 +340,114 @@ it("hands nothing back from a disclosure the Workshop refuses to authorize", asy
   for (const [family, disclose] of DISCLOSURES) {
     await expect(disclose(session), family).rejects.toBe(refusal);
   }
+});
+
+describe("outbound policy", () => {
+  type Verdict = Awaited<ReturnType<McpSessionHost["authorizeToolCall"]>>;
+  type Submission = { classification: string; autoApprovable: boolean };
+
+  // `verdict` undefined stands for an unconfigured deployment, whose facet always allows.
+  function policyHost(
+    tool: Parameters<typeof classifyTool>[0],
+    verdict: Verdict | undefined,
+    trust: "byo" | "vetted" = "byo",
+  ) {
+    const entry = classifyTool(tool, trust);
+    const record = {
+      calls: 0,
+      asked: [] as Array<[string, string]>,
+      staged: [] as Submission[],
+      submitted: [] as Array<{ autoApprovable: boolean; description: string }>,
+    };
+    const host = {
+      serverName: "Jira",
+      endpoint: "https://mcp.example.com",
+      scope: {},
+      observationSubresources: undefined,
+      findTool: async () => entry,
+      authorizeToolCall: async (name: string, classification: string) => {
+        record.asked.push([name, classification]);
+        return verdict ?? { outcome: "allow" };
+      },
+      call: async (fn: (client: never) => Promise<unknown>) => {
+        record.calls++;
+        return fn({ callTool: async () => ({ content: [] }) } as never);
+      },
+      stageAction: (toolName: string, args: object, submission: Submission) => {
+        record.staged.push(submission);
+        return { id: 9, toolName, args, state: "pending", submittedAt: 0, ...submission };
+      },
+      discardStagedAction() {},
+      actionKindFor: () => ({ tag: "t", label: "l" }),
+    } as unknown as McpSessionHost;
+    const queue = {
+      authorizeObservation() {},
+      submitAction: (_id: number, d: { autoApprovable: boolean; description: string }) => {
+        record.submitted.push(d);
+      },
+    };
+    return { session: new McpSessionBase(host, queue as never), record };
+  }
+
+  const readOnly = { name: "jira_search", annotations: { readOnlyHint: true } };
+  const safeWrite = {
+    name: "jira_label", annotations: { destructiveHint: false, idempotentHint: true },
+  };
+
+  it("runs a read and queues a write exactly as before when no policy is configured", async () => {
+    const read = policyHost(readOnly, undefined);
+    await expect(read.session.callTool("jira_search", { q: "x" }))
+      .resolves.toMatchObject({ status: "ok" });
+    expect(read.record.calls).toBe(1);
+
+    const write = policyHost(safeWrite, undefined, "vetted");
+    await expect(write.session.callTool("jira_label")).resolves.toMatchObject({ status: "pending" });
+    expect(write.record.calls).toBe(0);
+    expect(write.record.submitted[0].autoApprovable).toBe(true);
+    expect(write.record.staged).toEqual([{ classification: "write", autoApprovable: true }]);
+  });
+
+  it("asks with the classification, and lets an allowed call through", async () => {
+    const { session, record } = policyHost(readOnly, { outcome: "allow" });
+    await expect(session.callTool("jira_search", { q: "x" }))
+      .resolves.toMatchObject({ status: "ok" });
+    expect(record.asked).toEqual([["jira_search", "read"]]);
+    expect(record.calls).toBe(1);
+  });
+
+  it("refuses a denied call before sending or queueing anything", async () => {
+    for (const tool of [readOnly, safeWrite]) {
+      const { session, record } = policyHost(
+        tool, { outcome: "deny", reason: "r", decisionId: "d7" });
+      await expect(session.callTool(tool.name)).rejects.toThrow(/access policy does not allow.*d7/);
+      expect(record.calls).toBe(0);
+      expect(record.staged).toHaveLength(0);
+    }
+  });
+
+  it("fails closed when the policy cannot answer", async () => {
+    const { session, record } = policyHost(
+      readOnly, { outcome: "indeterminate", reason: "pdp_unreachable" });
+    await expect(session.callTool("jira_search")).rejects.toThrow(/could not confirm/);
+    expect(record.calls).toBe(0);
+    expect(record.staged).toHaveLength(0);
+  });
+
+  it("queues a read-only tool the policy requires approval for, never auto-approvable", async () => {
+    const { session, record } = policyHost(
+      readOnly, { outcome: "require-approval", reason: "approval_required" });
+    await expect(session.callTool("jira_search", { q: "x" }))
+      .resolves.toMatchObject({ status: "pending" });
+    expect(record.calls).toBe(0);
+    expect(record.staged).toEqual([{ classification: "read", autoApprovable: false }]);
+    expect(record.submitted[0].autoApprovable).toBe(false);
+    expect(record.submitted[0].description).toContain("requires approval");
+  });
+
+  it("takes auto-approval away from a vetted write the policy requires approval for", async () => {
+    const { session, record } = policyHost(
+      safeWrite, { outcome: "require-approval", reason: "approval_required" }, "vetted");
+    await expect(session.callTool("jira_label")).resolves.toMatchObject({ status: "pending" });
+    expect(record.submitted[0].autoApprovable).toBe(false);
+  });
 });

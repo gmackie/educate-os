@@ -78,6 +78,19 @@ with — and never weaken — EducateOS's existing guarantees.
   hash-chain format (`gatekeeper.decision/v1` salted commitments, `gatekeeper.leaf/v1` chain,
   RFC 6962 / RFC 9162 Merkle epoch sealing, and third-party `verifyDecisionProof`), with zero PII
   in commitments or roots and an optional `DecisionRootAnchor` port (`ATTE-19`).
+- **Outbound Workshop MCP governance.** The Workshop's MCP connectors (`gatekeeper-mcp`,
+  `gatekeeper-mcp-portal`) can ask the same Gatekeeper about each outbound tool call
+  (`packages/mcp-shared/src/pdp.ts`). Administrator-configured only (`MCP_PDP_*` Worker vars, optional
+  `MCP_PDP` service binding); absent configuration keeps `readOnlyHint` classification exactly as it
+  was. Asked in `callTool` and again in `applyAction` before an approved call is sent. `deny` and
+  every indeterminate, unanswerable-challenge, timeout, non-200, or redirect outcome refuse;
+  `challenge`/`approval_required` queues the call (even a read) with `autoApprovable: false`; nothing
+  widens. Action `workshop.mcp.<tool>` (the reviewed canonical key for Gatekeeper's `mcp-tool`
+  catalog binding `tool:<name>`), resource `mcp:<host><path>`, purpose `mcp.tool.read|write`; tool
+  arguments are never sent. The subject is the Worker's PEP credential, because the Workshop gives a
+  gatekeeper no verified user identity; per-user subjects would need a kernel API change. The
+  protocol client is reimplemented narrowly in `mcp-shared` rather than importing
+  `@educateos/policy`, keeping the generic Workshop library free of EducateOS contracts.
 
 ### 3. Attest `@attest/mandates` for exact approvals + `DistrictClrIssuer` (ADR-0009)
 
@@ -94,6 +107,14 @@ with — and never weaken — EducateOS's existing guarantees.
   salted hashed SIS/OneRoster IDs (L3), W3C Bitstring Status Lists (131,072+ entries), `partial: true`,
   and an `exportAttestEducationAssertions` method for privacy-preserving presentations. Unaudited
   ZK circuits and mainnet blockchain writes remain strictly out of the classroom critical path.
+- The district Worker wires it in as an opt-in (`DISTRICT_CONFIG.clr` plus the `CLR_SIGNING_KEY`
+  and `CLR_RETIRED_KEYS` secrets, `packages/educateos-district-worker/src/clr.ts`): a student takes
+  their CLR with `student.exportClr`, authorized exactly as their archive export is; a district
+  administrator revokes one with `admin.revokeClr`, audited; and the district publishes
+  `/.well-known/did.json`, `/credentials/issuer`, `/credentials/jwks.json` and the signed status
+  list `/credentials/status/1` on its own origin. Credentials are EdDSA VC-JWTs rather than
+  ADR-0009's recommended `eddsa-rdfc-2022` proofs, and only A1 course completions are asserted so
+  far; ADR-0009's "Implementation" section lists what departs from its recommendation.
 
 ## Consequences
 
@@ -102,4 +123,39 @@ with — and never weaken — EducateOS's existing guarantees.
   to switch `/mcp` to Nathan (`NATH-14`/`NATH-15`) and automatically trust `<nathanOrigin>/api/auth`.
 - Districts adopting Gatekeeper gain custom Rego tool policies, Attest assurance challenges, and
   tamper-evident Merkle decision receipts inside their own Cloudflare account.
+- The GATE-12 decision ledger is an opt-in district feature, `DISTRICT_CONFIG.decisionLedger`
+  (`{ "enabled": true, "sealIntervalMinutes"?: 60, "maxLeavesPerEpoch"?: 10000, "anchor"?: { "url": "https://…" } }`):
+  - **Write-ahead, same commit.** `HashChainedAuditTrail` wraps the district's
+    `DurableObjectPolicyAuditSink` over a `DurableObjectDecisionLedger` on the same SQLite storage;
+    the leaf and its audit row are written in one `transactionSync`, so neither exists without the
+    other, and a failed append fails the decision closed. It still is the district's
+    `PolicyAuditReader` and `PolicyAuditRetention`.
+  - **Collision-free IDs.** Ledger IDs are `dec_<correlationId>_<uuid>`, never a per-instance
+    counter: a counter restarted with the Durable Object and collided with `decision_id UNIQUE`,
+    which would have failed every decision after a restart closed.
+  - **Sealing** runs on the district's existing hourly Cron Trigger (`runScheduled`), when at least
+    `sealIntervalMinutes` (60..10080) have passed since the latest epoch, up to 10 epochs of
+    `maxLeavesPerEpoch` per run. A failure is logged (`district.cron.decision-ledger.seal.failed`)
+    and never thrown, so no request or other job is affected.
+  - **Retention-compatible redaction.** Ledger rows are append-only at the storage layer: deletes and
+    epoch changes are refused by triggers, and the only updates allowed are sealing (setting an
+    epoch that covers the row, once) and redaction (nulling `salt` and `canonical` together on a
+    sealed row). When the home-learning retention purge (ADR-0016) deletes family decisions from the
+    audit trail, the same sealed leaves are redacted; `leaf_hash`/`prev_hash` stay, so the chain and
+    every sealed Merkle root (and every proof exported earlier) still verify, while
+    `proofForDecision` returns nothing for a redacted leaf. Leaves not yet sealed are redacted by the
+    first purge after their seal. Gatekeeper's reference ledger has no redaction; this is an
+    EducateOS extension that keeps its wire format.
+  - **Proofs.** District administrators (the `admin.district.audit-log` rule, as for the SCHO-376
+    decision log) read `GET /api/admin/audit/ledger[?correlationId=…]` (the latest sealed epoch, and
+    one request's ledger IDs) and `GET /api/admin/audit/ledger/proofs/:decisionId` (a
+    `gatekeeper.decision-proof/v1` bundle plus the latest epoch), which anyone verifies with
+    `verifyDecisionProof`.
+  - **Anchoring (ATTE-19) is optional.** With `anchor.url`, each sealed root is POSTed as
+    `educateos.decision-root/v1` (`{epoch, root, size, firstSeq, lastSeq, sealedAt}`) through the
+    `DECISION_ANCHOR` service binding or HTTPS, with `DECISION_ANCHOR_TOKEN` as a bearer secret when
+    set; a failure leaves the epoch sealed with `anchor: null`. An on-chain Attest anchor remains a
+    `DecisionRootAnchor` port to fill.
+  - The separate external MCP Worker (`@educateos/external-mcp`) keeps its own storage and does not
+    keep a ledger.
 - No changes are required in `packages/workshop-backend` or `packages/workshop-shared`.

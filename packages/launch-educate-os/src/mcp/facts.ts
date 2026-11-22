@@ -57,6 +57,23 @@ export function mcpAuthorizationServerOf(mcp: McpSettings): string {
   return mcp.authorizationServer ?? mcp.issuer!;
 }
 
+/** `DISTRICT_CONFIG.gatekeeperPdp`: the strictly-narrowing Gatekeeper PDP overlay on tool calls (ADR-0017). */
+const GatekeeperPdpSettings = z.object({
+  origin: z.string(),
+  tenant: z.string(),
+  protocol: z.enum(["tenant-authorize", "authzen"]).optional(),
+  actionPrefix: z.string().optional(),
+  timeoutMs: z.number().optional(),
+});
+/** The Gatekeeper overlay's settings, as far as the launcher reads them. */
+export type GatekeeperPdpSettings = z.infer<typeof GatekeeperPdpSettings>;
+
+/** `DISTRICT_CONFIG.attestMandates`, read only for status: its keys are edited by hand. */
+const AttestMandateView = z.object({
+  trustedIssuers: z.array(z.object({ issuer: z.string(), role: z.string().optional() }).loose()).optional(),
+  require: z.boolean().optional(),
+}).loose();
+
 const ConnectorGrant = z.object({ vendorId: z.string() }).loose();
 
 /** The parts of `DISTRICT_CONFIG` the launcher reads. Everything else is kept as it is. */
@@ -66,6 +83,8 @@ const DistrictConfigView = z.object({
   }).loose().optional(),
   additionalTrustedIssuers: z.array(z.string()).optional(),
   mcp: McpSettings.optional(),
+  gatekeeperPdp: GatekeeperPdpSettings.optional(),
+  attestMandates: AttestMandateView.optional(),
   workshopPolicy: z.object({
     connectors: z.array(ConnectorGrant).optional(),
     teacherConnectors: z.array(ConnectorGrant).optional(),
@@ -81,6 +100,10 @@ export interface DistrictFacts {
   config: DistrictConfigView | undefined;
   /** The organization MCP endpoint's settings, when `DISTRICT_CONFIG.mcp` turns it on. */
   mcp: McpSettings | undefined;
+  /** The Gatekeeper PDP overlay, when `DISTRICT_CONFIG.gatekeeperPdp` turns it on. */
+  gatekeeperPdp: GatekeeperPdpSettings | undefined;
+  /** Attest mandate enforcement: how many trusted keys, and whether a chain is required. */
+  attestMandates: { keys: number; require: boolean } | undefined;
   /** Issuers the district trusts: the directory's, plus `additionalTrustedIssuers`. */
   trustedIssuers: string[];
   /** Whether `DISTRICT_CONFIG.workshopPolicy` is present. Absent, the district refuses every Workshop capability. */
@@ -135,6 +158,10 @@ export function districtFacts(pkg: string, text: string): DistrictFacts {
     pkg,
     config,
     mcp: config?.mcp,
+    gatekeeperPdp: config?.gatekeeperPdp,
+    attestMandates: config?.attestMandates === undefined
+      ? undefined
+      : { keys: config.attestMandates.trustedIssuers?.length ?? 0, require: config.attestMandates.require === true },
     trustedIssuers: [...config?.directory?.district?.trustedIssuers ?? [], ...config?.additionalTrustedIssuers ?? []],
     hasWorkshopPolicy: config?.workshopPolicy !== undefined,
     connectorGrants: grantsByVendor(config?.workshopPolicy?.connectors),

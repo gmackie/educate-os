@@ -11,7 +11,7 @@ import {
   type DistrictDirectorySnapshot,
 } from "@educateos/contracts";
 import { InMemoryAcademicStore, type AcademicStore } from "@educateos/academics";
-import { isRetentionPurgeable, searchAuditEvents, type PolicyAuditEvent, type PolicyAuditPage, type PolicyAuditQuery, type PolicyAuditReader, type PolicyAuditRetention, type PolicyAuditSink } from "@educateos/policy";
+import { isRetentionPurgeable, searchAuditEvents, type DecisionLedger, type PolicyAuditEvent, type PolicyAuditPage, type PolicyAuditQuery, type PolicyAuditReader, type PolicyAuditRetention, type PolicyAuditSink } from "@educateos/policy";
 import { InMemoryWorkspaceStore, type WorkspaceStore } from "@educateos/workspaces";
 import {
   BackendArtifactStore,
@@ -302,6 +302,11 @@ export interface DistrictAppStores {
    * admin console's audit screens search it (SCHO-376).
    */
   audit: PolicyAuditSink & PolicyAuditReader & PolicyAuditRetention;
+  /**
+   * The GATE-12 hash-chained decision ledger `audit` also appends every decision to (ADR-0017),
+   * when the district turns it on. Absent, the ledger routes answer `not-found`.
+   */
+  decisionLedger?: DecisionLedger;
   // Guardians (ADR-0012, SCHO-188)
   /** Guardian relationships and their change history. */
   guardianRelationships: GuardianRelationshipStore;

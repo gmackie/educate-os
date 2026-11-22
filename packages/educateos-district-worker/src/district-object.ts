@@ -33,6 +33,7 @@ import type { AccessSignInResolution, EmailKeyedUserMatch } from "@educateos/ide
 import type { AdmittedSubjectRequest, GuardSubject, GuardSubjectRequest } from "@educateos/district-app/guard-directory";
 import type { SchoolToolListing, SchoolToolOutcome, ToolDecisionOutcome } from "@educateos/policy";
 import { MCP_PATHS, startDistrict, type District } from "./district.ts";
+import type { DistrictDecisionLedger } from "./decision-ledger.ts";
 import { discussionHallMonitor } from "./hall-monitor.ts";
 import type { SendEmailBinding } from "./mail.ts";
 import { jobForCron } from "./schedule.ts";
@@ -44,6 +45,7 @@ import { DEMO_OPERATOR_PREFIX, type DemoOperatorEvent } from "./demo-operator.ts
 import { RECOVERY_PREFIX, serveRecovery, type RecoveryEvent, type RecoveryStorage } from "./recovery.ts";
 import { accessAudiences, accessRequestVerifier } from "./access.ts";
 import { configuredDistrictId } from "./district.ts";
+import { CLR_PATHS } from "./clr.ts";
 
 // Each table recovered from before the rename (SCHO-232), with its counts, so the migration's
 // outcome in production can be read from the logs.
@@ -69,6 +71,9 @@ interface DistrictLogFields {
   withheld?: number;
   /** Which panel a Classroom grade read was for (SCHO-403). */
   surface?: "student" | "teacher";
+  /** Decision ledger epochs sealed, or left unanchored, and the leaves sealed (ADR-0017). */
+  epochs?: number;
+  leaves?: number;
 }
 
 // The demo showcase's routes (SCHO-326): who did what, by counts and IDs.
@@ -227,8 +232,15 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
     // Point-in-time recovery (SCHO-373) runs before the application starts, so a district that no
     // longer starts can still be restored. 404 unless the Worker has a RECOVERY_TOKEN.
     if (new URL(request.url).pathname.startsWith(RECOVERY_PREFIX)) return this.#serveRecovery(request);
-    const { app, lti, mcp, showcase, demoOperator } = await this.#boot();
+    const { app, lti, mcp, showcase, demoOperator, clr } = await this.#boot();
     const { pathname } = new URL(request.url);
+    // The CLR issuer's public verification documents (ADR-0009): 404 unless the district has an issuer.
+    if (CLR_PATHS.includes(pathname)) {
+      const served = await clr?.serve(request);
+      if (served !== undefined) return served;
+      await request.body?.cancel();
+      return Response.json({ code: "not-found", message: "This district issues no credentials." }, { status: 404 });
+    }
     // The demo operator's seed routes (SCHO-326): their own bearer token, no Access sign-in; 404
     // unless the district is a demo one with a DEMO_OPERATOR_TOKEN.
     if (pathname.startsWith(DEMO_OPERATOR_PREFIX)) {
@@ -375,7 +387,7 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
    * schedule runs nothing.
    */
   async runScheduled(cron: string): Promise<void> {
-    const { app } = await this.#boot();
+    const { app, decisionLedger } = await this.#boot();
     const log = logger.with({ districtId: app.districtId });
     const job = jobForCron(cron);
     if (job === undefined) {
@@ -393,8 +405,26 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
       try {
         await this.#runRosterSync(app);
       } finally {
+        // Sealing before the purge, so the purge can redact the family leaves just sealed.
+        await this.#runLedgerSeal(app, decisionLedger);
         await this.#runHomeLearningPurge(app);
       }
+    }
+  }
+
+  /** The hourly decision ledger seal (ADR-0017), when the district keeps a ledger: logged, never thrown. Counts only. */
+  async #runLedgerSeal(app: DistrictApp, ledger: DistrictDecisionLedger | undefined): Promise<void> {
+    if (ledger === undefined) return;
+    const log = logger.with({ districtId: app.districtId });
+    try {
+      const outcome = await ledger.seal();
+      if (!outcome.due) return;
+      log.info("a scheduled district job ran", { event: "district.cron.decision-ledger.seal", epochs: outcome.epochs, leaves: outcome.leaves });
+      if (outcome.unanchored > 0) {
+        log.warn("a sealed decision root was not anchored", { event: "district.cron.decision-ledger.unanchored", epochs: outcome.unanchored });
+      }
+    } catch (error) {
+      log.error("the decision ledger seal failed", { event: "district.cron.decision-ledger.seal.failed", error });
     }
   }
 
@@ -466,6 +496,8 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
         cleverDistrictToken: this.env.CLEVER_DISTRICT_TOKEN,
         classroomServiceAccountKey: this.env.GOOGLE_CLASSROOM_SERVICE_ACCOUNT_KEY,
         deviceTokenSecret: this.env.DEVICE_TOKEN_SECRET,
+        // Decision ledger anchoring (ADR-0017)
+        decisionAnchorToken: this.env.DECISION_ANCHOR_TOKEN,
         // Operations (SCHO-263)
         analyticsToken: this.env.CF_ANALYTICS_TOKEN,
         analyticsAccountId: this.env.CF_ACCOUNT_ID,
@@ -481,6 +513,9 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
         demoOperatorToken: this.env.DEMO_OPERATOR_TOKEN,
         // Product analytics (SCHO-350)
         productAnalytics: this.env.PRODUCT_ANALYTICS,
+        // Comprehensive Learner Record (ADR-0009)
+        clrSigningKey: this.env.CLR_SIGNING_KEY,
+        clrRetiredKeys: this.env.CLR_RETIRED_KEYS,
       },
       {
         plannerRuntime: (policy, table, subject) => districtPlannerRuntime(policy, { model: this.env.PLANNER_AI, guard: this.env.PLANNER_AI_GUARD }, table, subject),
@@ -524,6 +559,7 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
         ...(sendEmail === undefined ? {} : { sendEmail }),
         ...(this.env.NATHAN === undefined ? {} : { nathanBinding: this.env.NATHAN }),
         ...(this.env.GATEKEEPER === undefined ? {} : { gatekeeperFetch: (input: RequestInfo | URL, init?: RequestInit) => this.env.GATEKEEPER!.fetch(new Request(input, init)) }),
+        ...(this.env.DECISION_ANCHOR === undefined ? {} : { decisionAnchorFetch: (input: RequestInfo | URL, init?: RequestInit) => this.env.DECISION_ANCHOR!.fetch(new Request(input, init)) }),
       },
     );
     logger.with({ districtId: district.app.districtId }).info("the district started", { event: "district.started" });

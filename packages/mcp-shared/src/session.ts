@@ -13,6 +13,8 @@ import {
   type McpClient,
 } from "./client.js";
 import type { WithClientOptions } from "./connection.js";
+import type { StagedSubmission } from "./action-store.js";
+import { toolPolicyRefusal, type ToolPolicyVerdict } from "./pdp.js";
 import { isWholeEndpoint, type ToolScope } from "./scope.js";
 import { toolQueryTerms, MAX_QUERY_CHARS, MAX_SEARCH_RESULTS } from "./tool-search.js";
 import {
@@ -59,6 +61,10 @@ export type StoredAction = {
   result?: Extract<McpCallResult, { status: "ok" }>;
   /** Terminal failure reason retained for later collection. */
   error?: string;
+  /** Classification when staged; absent on records written before it was recorded. */
+  classification?: StagedSubmission["classification"];
+  /** The `autoApprovable` verdict it was submitted with; absent on older records. */
+  autoApprovable?: boolean;
 };
 
 /**
@@ -94,7 +100,14 @@ export interface McpSessionHost {
   /** The approval-kind tag for one tool, namespaced so pre-approvals cannot cross servers. */
   actionKindFor(toolName: string): ActionKind;
 
-  stageAction(toolName: string, args: Record<string, unknown>): StoredAction;
+  /**
+   * Asks the deployment's outbound policy (`pdp.ts`) about one call, or allows it when none is
+   * configured. A verdict can only narrow what `tools.ts` decided.
+   */
+  authorizeToolCall(toolName: string, classification: "read" | "write"): Promise<ToolPolicyVerdict>;
+
+  stageAction(
+    toolName: string, args: Record<string, unknown>, submission: StagedSubmission): StoredAction;
   discardStagedAction(id: number): void;
   lookupAction(id: number): StoredAction | undefined;
 }
@@ -210,6 +223,15 @@ export class McpSessionBase extends RpcTarget {
     const entry = await host.findTool(name);
     if (!entry) throw new Error(this.#noSuchToolMessage(name));
 
+    // Before anything is sent or queued, so a refused call is neither performed nor left waiting
+    // on an approval that could not be applied. `applyAction` asks again before sending.
+    const classification = entry.mode === "read" ? "read" : "write";
+    const verdict = await host.authorizeToolCall(name, classification);
+    if (verdict.outcome === "deny" || verdict.outcome === "indeterminate") {
+      throw new Error(toolPolicyRefusal(verdict, name, host.serverName));
+    }
+    const policyRequiresApproval = verdict.outcome === "require-approval";
+
     const { title, description: text, fields, descriptionIsComplete } = describeCall({
       serverName: host.serverName,
       endpoint: host.endpoint,
@@ -217,9 +239,10 @@ export class McpSessionBase extends RpcTarget {
       toolArgs,
       mode: entry.mode,
       classifiedBy: entry.classifiedBy,
+      policyRequiresApproval,
     });
 
-    if (entry.mode === "read") {
+    if (entry.mode === "read" && !policyRequiresApproval) {
       const result = await host.call(client => client.callTool(name, toolArgs));
       // Authorize before the data is handed back, per the gatekeeper contract.
       await this.#authorizeObservation({
@@ -228,7 +251,9 @@ export class McpSessionBase extends RpcTarget {
       return toCallResult(result);
     }
 
-    const staged = host.stageAction(name, toolArgs);
+    // The policy can take auto-approval away, never grant it.
+    const autoApprovable = entry.autoApprovable && !policyRequiresApproval;
+    const staged = host.stageAction(name, toolArgs, { classification, autoApprovable });
     const description: ActionDescription = {
       title,
       description: text,
@@ -240,7 +265,7 @@ export class McpSessionBase extends RpcTarget {
       // Nothing about a queued call is simulated, so later reads would show a world in which it
       // never happened. Wait for the decision instead.
       awaitDecision: true,
-      autoApprovable: entry.autoApprovable,
+      autoApprovable,
       actionKind: host.actionKindFor(name),
     };
 

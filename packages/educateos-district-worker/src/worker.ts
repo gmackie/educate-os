@@ -31,6 +31,7 @@ import { readDistrictWorkerConfig } from "./config.ts";
 import { SCHOOL_MANIFEST_PATH, serveSchoolManifest } from "./school-manifest.ts";
 import { aiDisabledResponse, isAiPath } from "./ai-disabled.ts";
 import { inJurisdiction, readDataJurisdiction } from "./jurisdiction.ts";
+import { CLR_PATHS } from "./clr.ts";
 
 /** The pairing relay's page for a phone with no computer nearby (SCHO-261), behind Access like the LMS. */
 const CONNECT_PHONE_PATH = "/connect-phone";
@@ -248,6 +249,12 @@ export default {
     // their own bearer tokens, so a deployment exempts these paths from Access. Off unless configured.
     if (MCP_PATHS.includes(pathname)) {
       if (readDistrictWorkerConfig(env.DISTRICT_CONFIG).mcp === undefined) return new Response(null, { status: 404 });
+      return districtObject(env, ctx.exports).fetch(request);
+    }
+    // The CLR issuer's public verification documents (ADR-0009): read by any verifier with no
+    // sign-in, so a deployment exempts them from Access too. Off unless configured.
+    if (CLR_PATHS.includes(pathname)) {
+      if (readDistrictWorkerConfig(env.DISTRICT_CONFIG).clr === undefined) return new Response(null, { status: 404 });
       return districtObject(env, ctx.exports).fetch(request);
     }
     if (isAiPath(pathname)) return aiDisabledResponse(request, env.AI_DEMO_URL);

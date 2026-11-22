@@ -315,6 +315,28 @@ export const ACCESS_MCP_BYPASS_PATHS: readonly string[] = [
  * shape; text that isn't JSON turns nothing on.
  */
 export function districtMcpEnabled(text: string | undefined): boolean {
+  return districtConfigHas(text, "mcp");
+}
+
+/**
+ * The district's Comprehensive Learner Record verification documents (ADR-0009): its `did:web`
+ * document, issuer profile, JWK Set and status list, which any verifier reads with no sign-in. A
+ * one-origin install exempts them from Access when the district's `DISTRICT_CONFIG` has `clr`;
+ * without it the district answers them 404, and they stay behind Access.
+ */
+export const ACCESS_CLR_BYPASS_PATHS: readonly string[] = [
+  "/.well-known/did.json",
+  "/credentials/issuer",
+  "/credentials/jwks.json",
+  "/credentials/status/1",
+];
+
+/** Whether a district's `DISTRICT_CONFIG` text turns on CLR issuance: a JSON object with a `clr` object. */
+export function districtClrEnabled(text: string | undefined): boolean {
+  return districtConfigHas(text, "clr");
+}
+
+function districtConfigHas(text: string | undefined, key: string): boolean {
   if (text === undefined) return false;
   let json: unknown;
   try {
@@ -322,8 +344,8 @@ export function districtMcpEnabled(text: string | undefined): boolean {
   } catch {
     return false;
   }
-  const mcp = typeof json === "object" && json !== null ? (json as Record<string, unknown>).mcp : undefined;
-  return typeof mcp === "object" && mcp !== null && !Array.isArray(mcp);
+  const value = typeof json === "object" && json !== null ? (json as Record<string, unknown>)[key] : undefined;
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -645,9 +667,11 @@ export function compileDesiredState(manifest: ReleaseManifest, config: DistrictI
     policyKey: accessPolicy.key,
   };
   // ADR-0014 decision 4: the paths that check their own credential are exempt from Access, and the
-  // MCP endpoint's when the district turns it on.
-  const mcpBypass = oneOrigin && districtMcpEnabled(config.services[districtPkg!]?.vars.DISTRICT_CONFIG);
-  const bypassPaths = [...ACCESS_BYPASS_PATHS, ...mcpBypass ? ACCESS_MCP_BYPASS_PATHS : []];
+  // MCP endpoint's and the CLR issuer's documents when the district turns them on.
+  const districtConfig = config.services[districtPkg!]?.vars.DISTRICT_CONFIG;
+  const mcpBypass = oneOrigin && districtMcpEnabled(districtConfig);
+  const clrBypass = oneOrigin && districtClrEnabled(districtConfig);
+  const bypassPaths = [...ACCESS_BYPASS_PATHS, ...mcpBypass ? ACCESS_MCP_BYPASS_PATHS : [], ...clrBypass ? ACCESS_CLR_BYPASS_PATHS : []];
   const bypassPolicy: DesiredAccessPolicy | undefined = oneOrigin
     ? { kind: "access_policy", key: RESOURCE_KEYS.accessBypassPolicy, dependsOn: [], spec: { name: `${prefix}-bypass`, decision: "bypass", include: [{ everyone: {} }] } }
     : undefined;

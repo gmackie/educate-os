@@ -31,6 +31,7 @@ import {
   subjectFactsFrom,
   type Delegation,
   type DelegationStore,
+  type VerifiedClientGrant,
 } from "@educateos/policy";
 import type { McpAuthenticator } from "./index.ts";
 
@@ -308,6 +309,23 @@ export class NathanMcpAuthority implements McpAuthenticator {
   }
 
   async authenticate(token: string): Promise<VerifiedPrincipal & { delegationId: DelegationId }> {
+    return (await this.#authenticate(token)).principal;
+  }
+
+  /**
+   * As {@link authenticate}, with the live grant's client, scopes and expiry for binding an Attest
+   * mandate chain. Nathan tokens are bearer tokens (`cnf` is refused), so no holder key is proven.
+   */
+  async authenticateWithGrant(token: string): Promise<{ principal: VerifiedPrincipal & { delegationId: DelegationId }; grant?: VerifiedClientGrant }> {
+    const { principal, status } = await this.#authenticate(token);
+    if (status.exp === undefined) return { principal };
+    return {
+      principal,
+      grant: { issuer: this.issuer, clientId: status.clientId!, audience: this.#resource, scopes: [...status.scopes!], expiresAt: status.exp * 1000 },
+    };
+  }
+
+  async #authenticate(token: string): Promise<{ principal: VerifiedPrincipal & { delegationId: DelegationId }; status: NathanGrantStatus }> {
     const nowMs = this.#now();
     const cacheKey = await sha256Hex(token);
     let grant: NathanGrantStatus;
@@ -371,7 +389,7 @@ export class NathanMcpAuthority implements McpAuthenticator {
       const intersectedActions = chosen.ceiling.actions.filter((a) => actions.includes(a));
       if (intersectedActions.length === 0) throw forbidden();
       if (intersectedActions.length === chosen.ceiling.actions.length) {
-        return { districtId: principal.districtId, principalId: principal.principalId, delegationId: chosen.id };
+        return { principal: { districtId: principal.districtId, principalId: principal.principalId, delegationId: chosen.id }, status: grant };
       }
       const narrowedId = DelegationId.parse(`dlg_nathan-${(await sha256Hex(`${chosen.id}:${intersectedActions.join(",")}`)).slice(0, 32)}`);
       const narrowed: Delegation = {
@@ -380,7 +398,7 @@ export class NathanMcpAuthority implements McpAuthenticator {
         ceiling: { ...chosen.ceiling, actions: intersectedActions },
       };
       await this.#delegations.put(narrowed);
-      return { districtId: principal.districtId, principalId: principal.principalId, delegationId: narrowedId };
+      return { principal: { districtId: principal.districtId, principalId: principal.principalId, delegationId: narrowedId }, status: grant };
     }
 
     if (this.#requireExplicitDelegation) throw forbidden();
@@ -411,6 +429,6 @@ export class NathanMcpAuthority implements McpAuthenticator {
       expiresAt: new Date(expiryMs).toISOString(),
     };
     await this.#delegations.put(bridged);
-    return { districtId: principal.districtId, principalId: principal.principalId, delegationId: bridgedId };
+    return { principal: { districtId: principal.districtId, principalId: principal.principalId, delegationId: bridgedId }, status: grant };
   }
 }
