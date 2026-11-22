@@ -817,6 +817,32 @@ export const StudentArchiveBody = z.strictObject({
 /** A student archive. */
 export type StudentArchiveBody = z.infer<typeof StudentArchiveBody>;
 
+// Comprehensive Learner Record (ADR-0009)
+
+/** The media type of a CLR 2.0 credential the district issues: a compact VC-JWT. */
+export const CLR_MEDIA_TYPE = "application/vc+jwt";
+
+/**
+ * A student's CLR 2.0 credential as the route answers it: the compact VC-JWT, signed by the
+ * district, over the teacher-approved achievements of the archive it was issued from.
+ */
+export const StudentClrBody = z.strictObject({
+  fileName: z.string(),
+  mediaType: z.literal(CLR_MEDIA_TYPE),
+  /** The compact VC-JWT. */
+  credential: z.string(),
+});
+/** A student's CLR. */
+export type StudentClrBody = z.infer<typeof StudentClrBody>;
+
+/** A credential the district issued, by the `id` (its VC-JWT `jti`) it carries. */
+export const ClrCredentialRef = z.strictObject({ credentialId: z.string().min(1).max(512) });
+
+/** What revoking a credential did: its status list bit is set, now or already. */
+export const ClrRevocationBody = z.strictObject({ credentialId: z.string(), alreadyRevoked: z.boolean() });
+/** A credential revocation. */
+export type ClrRevocationBody = z.infer<typeof ClrRevocationBody>;
+
 // Guardians (ADR-0012, SCHO-188): shapes
 
 /** One of a guardian's children, through a relationship in force. */
@@ -1613,6 +1639,13 @@ export const ROUTES = {
    * ever the caller's: there is nothing to name another student by.
    */
   "student.exportArchive": route({ method: "GET", path: "/api/student/archive", surface: "student", response: StudentArchiveBody }),
+  /**
+   * The caller's own Comprehensive Learner Record (ADR-0009): their archive is exported exactly as
+   * `student.exportArchive` exports it, as themselves, and the district's configured issuer signs
+   * a CLR 2.0 credential over the teacher-approved achievements of the learner it is about. Only
+   * ever the caller's. `unavailable` when the district has configured no issuer.
+   */
+  "student.exportClr": route({ method: "POST", path: "/api/student/archive/clr", surface: "student", body: z.strictObject({}), response: StudentClrBody, status: 201 }),
 
   // Teacher: classes
   "teacher.listOfferings": route({ method: "GET", path: "/api/teacher/offerings", surface: "teacher", response: z.array(TeachingOfferingBody) }),
@@ -2071,6 +2104,13 @@ export const ROUTES = {
    * replaces, so an old caller is told 404 rather than handed a ZIP it reads as JSON.
    */
   "admin.exportDistrict": route({ method: "GET", path: "/api/admin/district/export.zip", surface: "admin", download: "application/zip", response: FileDownload }),
+  /**
+   * Revokes a Comprehensive Learner Record the district issued (ADR-0009): sets its bit on the
+   * district's published status list, so it and the achievements nested in it stop verifying.
+   * District administrators only; the decision and the revocation are audited by the credential's
+   * ID alone, never anything about the learner. `unavailable` when no issuer is configured.
+   */
+  "admin.revokeClr": route({ method: "POST", path: "/api/admin/credentials/revoke", surface: "admin", body: ClrCredentialRef, response: ClrRevocationBody }),
   // Guardians (ADR-0012, SCHO-188). Guardian routes are read-only; every read is decided by the
   // policy engine with the guardian as subject, and built from the child's own view.
   "guardian.listChildren": route({ method: "GET", path: "/api/guardian/children", surface: "guardian", response: z.array(GuardianChildBody) }),

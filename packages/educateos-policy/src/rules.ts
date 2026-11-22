@@ -711,6 +711,12 @@ export const DEFAULT_POLICY_RULES: readonly PolicyRule[] = PolicyRuleTable.parse
     effect: { effect: "allow" },
   },
   {
+    id: "admin.district.credentials",
+    description: "A district admin, as a person rather than an agent, revokes a Comprehensive Learner Record the district issued by setting its bit on the district's published status list (ADR-0009).",
+    when: { kinds: ["district"], roles: ["district-admin"], classifications: ["restricted"], actions: ["configure"], channels: ["http"] },
+    effect: { effect: "allow" },
+  },
+  {
     id: "admin.school.directory",
     description: "A school admin manages their school's record, offerings and enrollments.",
     when: { kinds: ["school", "offering", "enrollment"], roles: ["school-admin"], actions: ["read", "list", "create", "update"] },
