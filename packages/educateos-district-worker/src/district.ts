@@ -489,9 +489,27 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
   });
 
   const directory = new AcademicDirectory({ store: stores.directory, authority, authorizer: app.engine });
+  const lti = settings.ltiToolOrigin === undefined || settings.ltiToolOrigin === ""
+    ? undefined
+    : startDistrictLti({
+      storage,
+      app,
+      stores,
+      verifyRequest,
+      toolOrigin: settings.ltiToolOrigin,
+      platform: ltiPlatform,
+      platformFetch: seams.platformFetch ?? ((input, init) => fetch(input, init)),
+      // The issuers people sign in with are never an LMS's (SCHO-306).
+      reservedIssuers: [...(settings.accessIssuer ? [settings.accessIssuer] : []), CLEVER_ISSUER],
+      ...withClassroomPassback(workerClassroomWriter(
+        config.classroom === undefined ? undefined : { config: config.classroom, key: settings.classroomServiceAccountKey },
+        seams.rosterFetch ?? ((input, init) => fetch(input, init)),
+      ), stores),
+    });
   // One tool catalog for every agent surface: the EducateOS connector in the AI workspace gets the
-  // same tools as the MCP endpoint, decided by the same runner rules and approval queue.
-  const toolDescriptors = lmsSchoolToolDescriptors(app, stores.directory, directory);
+  // same tools as the MCP endpoint, decided by the same runner rules and approval queue. A district
+  // running the LTI Tool adds its LMS tools (lti-tools.ts).
+  const toolDescriptors = [...lmsSchoolToolDescriptors(app, stores.directory, directory), ...lti?.tools ?? []];
   const runner = new SchoolToolRunner({
     engine: app.engine,
     tools: toolDescriptors.map((d) => d.tool),
@@ -522,23 +540,6 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     gadgetAssessmentRead: (principal, assignmentId) => app.gadgetAssessmentRead(principal, assignmentId),
     gadgetAssessmentSubmit: (principal, assignmentId, request) => app.gadgetAssessmentSubmit(principal, assignmentId, request),
   });
-  const lti = settings.ltiToolOrigin === undefined || settings.ltiToolOrigin === ""
-    ? undefined
-    : startDistrictLti({
-      storage,
-      app,
-      stores,
-      verifyRequest,
-      toolOrigin: settings.ltiToolOrigin,
-      platform: ltiPlatform,
-      platformFetch: seams.platformFetch ?? ((input, init) => fetch(input, init)),
-      // The issuers people sign in with are never an LMS's (SCHO-306).
-      reservedIssuers: [...(settings.accessIssuer ? [settings.accessIssuer] : []), CLEVER_ISSUER],
-      ...withClassroomPassback(workerClassroomWriter(
-        config.classroom === undefined ? undefined : { config: config.classroom, key: settings.classroomServiceAccountKey },
-        seams.rosterFetch ?? ((input, init) => fetch(input, init)),
-      ), stores),
-    });
   // The same issuer and Clever setting the district's own sign-in reads, so the two agree. The
   // seam carries no Clever claims, so a Clever district resolves no Workshop sign-in this way.
   const access = { issuer: settings.accessIssuer ?? "", ...(config.cleverSso === undefined ? {} : { clever: config.cleverSso }) };

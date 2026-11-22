@@ -10,7 +10,7 @@ import { DistrictObject as DeployedDistrictObject } from "../src/district-object
 import type { SendEmailBinding } from "../src/mail.ts";
 import { fakeHallMonitor } from "@educateos/ai-guard/src/fake-hall-monitor.ts";
 import { DEMO_DISTRICTS } from "@educateos/fixtures";
-import { LMS_ISSUER, PLATFORM_TOOL_JWKS_URL } from "./fixtures.ts";
+import { LMS_CONTEXT_ID, LMS_ISSUER, LMS_LINE_ITEMS_URL, LMS_MEMBERS, LMS_MEMBERSHIPS_URL, PLATFORM_TOOL_JWKS_URL } from "./fixtures.ts";
 import { demoDistrictConfig } from "../scripts/demo-district-config.ts";
 import { DEMO_MARKETPLACE_TRUST } from "../../../scripts/production/demo-districts.ts";
 import { DEMO_ACCESS_ISSUER } from "@educateos/harness/demo-district";
@@ -137,7 +137,29 @@ export class DistrictObject extends DeployedDistrictObject {
       return Response.json({ client_id: "lms-client-1", "https://purl.imsglobal.org/spec/lti-tool-configuration": { deployment_id: "lms-deploy-1" } });
     }
     if (request.url === `${LMS_ISSUER}/api/lti/security/jwks` || request.url === PLATFORM_TOOL_JWKS_URL) return Response.json({ keys: [JSON.parse(this.env.TEST_PLATFORM_PUBLIC_JWK) as JWK] });
+    // LTI Advantage services (lti-tools.test.ts): a token for any client assertion, the roster of
+    // its one course, and a score endpoint that records what it is sent.
+    if (request.url === `${LMS_ISSUER}/login/oauth2/token` && request.method === "POST") {
+      await request.body?.cancel();
+      return Response.json({ access_token: "lms-service-token", token_type: "Bearer", expires_in: 3600 });
+    }
+    if (request.headers.get("authorization") !== "Bearer lms-service-token") return new Response("not found", { status: 404 });
+    if (request.url === LMS_MEMBERSHIPS_URL && request.method === "GET") {
+      return Response.json({ context: { id: LMS_CONTEXT_ID }, members: LMS_MEMBERS });
+    }
+    const lineItem = request.url.startsWith(`${LMS_LINE_ITEMS_URL}/`) ? request.url.slice(LMS_LINE_ITEMS_URL.length + 1) : "";
+    if (/^[0-9]+\/scores$/.test(lineItem) && request.method === "POST") {
+      this.#lmsScores.push({ url: request.url, body: await request.json() });
+      return new Response(null, { status: 204 });
+    }
     return new Response("not found", { status: 404 });
+  }
+
+  /** The AGS scores the synthetic LMS was sent, since this instance started. */
+  readonly #lmsScores: { url: string; body: unknown }[] = [];
+
+  async lmsScores(): Promise<{ url: string; body: unknown }[]> {
+    return structuredClone(this.#lmsScores);
   }
 
   protected override async importFetch(url: string): Promise<Response> {

@@ -129,6 +129,8 @@ describe("the tool approval queue", () => {
       .toMatchObject({ principalId: P.morgan.principalId, action: "approve", channel: "http", effect: "allow", ruleId: "grade.official.teacher-direct" });
     expect(ran).toHaveLength(1);
     expect(ran[0]!.context).toMatchObject({ principal: P.morgan, channel: "agent" });
+    // The handler is told who approved it, for an operation that must be the approver's own act.
+    expect(ran[0]!.context.approvedBy).toEqual(P.morgan);
 
     // A retried approval answers already-applied and runs nothing.
     expect(await runner.approve(person(P.morgan), id)).toMatchObject({ status: "already-applied", approvalId: id });
@@ -142,6 +144,7 @@ describe("the tool approval queue", () => {
     expect(ran).toEqual([]);
     expect(await runner.approve(person(P.rivera), id)).toMatchObject({ status: "applied" });
     expect(ran.map((r) => r.context.principal)).toEqual([P.chen]);
+    expect(ran.map((r) => r.context.approvedBy)).toEqual([P.rivera]);
   });
 
   it("is idempotent: the same open call queues once, and a different one queues separately", async () => {
@@ -204,6 +207,8 @@ describe("the tool approval queue", () => {
     expect(await runner.approve(person(P.amara), id)).toMatchObject({ status: "applied" });
     expect(artifacts.get("art_amara-lab")!.text).toBe("v2");
     expect(ran.map((r) => r.tool)).toEqual(["edit_artifact"]);
+    // A requester confirming their own call is not an approver.
+    expect(ran[0]!.context.approvedBy).toBeUndefined();
   });
 
   it("does not queue a refused write: the refusal is answered at once", async () => {
