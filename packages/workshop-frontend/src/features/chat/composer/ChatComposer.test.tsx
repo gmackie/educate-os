@@ -199,6 +199,42 @@ describe("ChatComposer", () => {
     consoleError.mockRestore();
   });
 
+  it("lets the user type but not send while sending is held back", async () => {
+    const onSend = vi.fn<Parameters<typeof ChatComposer>[0]["onSend"]>();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    const renderComposer = (sendBlockedReason?: string) => act(async () => root!.render(
+      <ChatComposer
+        createCapsuleGatekeeper={async () => null}
+        getOverseer={() => ({} as RpcStub<Overseer>)}
+        onSend={onSend}
+        isAgentActive={false}
+        models={[]}
+        selectedModel={null}
+        onModelChange={() => {}}
+        sendBlockedReason={sendBlockedReason}
+      />,
+    ));
+    await renderComposer("Loading AI models…");
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('[role="combobox"]')!;
+    const send = container.querySelector<HTMLButtonElement>('[aria-label="Send message"]')!;
+    await typeText(textarea, "Plan a lesson");
+    expect(textarea.disabled).toBe(false);
+    expect(send.disabled).toBe(true);
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Loading AI models…");
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(onSend).not.toHaveBeenCalled();
+
+    await renderComposer(undefined);
+    expect(send.disabled).toBe(false);
+    expect(container.querySelector('[role="status"]')).toBeNull();
+  });
+
   describe("while the agent works", () => {
     type ComposerProps = Parameters<typeof ChatComposer>[0];
 

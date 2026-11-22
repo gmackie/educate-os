@@ -8,8 +8,14 @@ import { DistrictFrame, type DistrictPrincipal } from '../../features/district-f
 import { clearPendingSchoolContext } from '../../features/school-context/schoolContext'
 import { HomePage } from './HomePage'
 
+type ComposerProps = { seedText?: string; selectedModel: { id: string } | null; sendBlockedReason?: string }
+
 const state = vi.hoisted(() => ({
-  api: { listModels: async () => [], newWorkspace: vi.fn<() => never>() },
+  api: {
+    listModels: vi.fn<() => Promise<{ type: 'agent'; id: string; name: string }[]>>(async () => []),
+    newWorkspace: vi.fn<() => never>(),
+  },
+  composer: undefined as ComposerProps | undefined,
   navigate: vi.fn<(options: unknown) => void>(),
   addToast: vi.fn<(toast: unknown) => void>(),
 }))
@@ -28,7 +34,10 @@ vi.mock('../../AuthContext', () => ({
 }))
 vi.mock('../../ServerConfigContext', () => ({ useServerConfig: () => undefined }))
 vi.mock('../../features/chat/composer/ChatComposer', () => ({
-  ChatComposer: ({ seedText }: { seedText?: string }) => <textarea aria-label="Prompt" value={seedText ?? ''} readOnly />,
+  ChatComposer: (props: ComposerProps) => {
+    state.composer = props
+    return <textarea aria-label="Prompt" value={props.seedText ?? ''} readOnly />
+  },
 }))
 vi.mock('../../features/deployment-updates/UpdateAvailableNotice', () => ({ UpdateAvailableNotice: () => null }))
 vi.mock('../../useDocumentTitle', () => ({ useDocumentTitle: () => {} }))
@@ -47,6 +56,8 @@ let container: HTMLDivElement
 beforeEach(() => {
   clearPendingSchoolContext()
   window.history.replaceState(null, '', '/ai/')
+  localStorage.clear()
+  state.composer = undefined
 })
 
 afterEach(async () => {
@@ -115,5 +126,26 @@ describe('school AI home', () => {
     expect(container.querySelector('h1')?.textContent).toBe('What are we working on?')
     expect(container.querySelector('section[aria-label="Example tasks"] button')).not.toBeNull()
     expect(container.querySelector('#school-starters-heading')).toBeNull()
+  })
+})
+
+describe('home composer model', () => {
+  const MODEL = { type: 'agent' as const, id: 'model-a', name: 'Model A' }
+
+  it('holds back a first message until the default model is known', async () => {
+    let answer!: (models: (typeof MODEL)[]) => void
+    state.api.listModels.mockImplementationOnce(() => new Promise((done) => { answer = done }))
+    await render()
+    expect(state.composer?.selectedModel).toBeNull()
+    expect(state.composer?.sendBlockedReason).toBe('Loading AI models…')
+    await act(async () => answer([MODEL]))
+    expect(state.composer?.selectedModel).toEqual({ id: 'model-a' })
+    expect(state.composer?.sendBlockedReason).toBeUndefined()
+  })
+
+  it('says so when no model is available, rather than sending with no agent', async () => {
+    await render()
+    expect(state.composer?.selectedModel).toBeNull()
+    expect(state.composer?.sendBlockedReason).toBe('No AI model is available. Ask your administrator to set one up.')
   })
 })
