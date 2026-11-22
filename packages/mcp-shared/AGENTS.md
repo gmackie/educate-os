@@ -9,5 +9,10 @@ and the queued-action store. See `README.md` and each connector's README.
   server declares `readOnlyHint: true` runs as an observation, everything else is queued for
   approval, and auto-*applying* a write additionally requires a `vetted` endpoint — which only the
   portal can produce, via `MCP_PORTAL_TRUST_ANNOTATIONS`.
+- `pdp.ts` is the only thing that may narrow that further: an optional, administrator-configured
+  Gatekeeper PDP (`MCP_PDP_*` vars) asked before a call runs and again before an approved call is
+  sent. It may refuse a call or force it into the queue with `autoApprovable: false`, never widen,
+  and every unclear answer refuses. Absent config must stay exactly today's behaviour; never send
+  or log tool arguments.
 - OAuth uses the official `@modelcontextprotocol/client`; always give SDK OAuth operations
   `sdkFetch(...)` so every request and redirect retains endpoint and SSRF checks.

@@ -5,6 +5,13 @@ declare namespace Cloudflare {
     BASE_URL?: string;
     MCP_ALLOW_INSECURE?: string;
     MCP_CLIENT_NAME?: string;
+    MCP_PDP_ORIGIN?: string;
+    MCP_PDP_TENANT?: string;
+    MCP_PDP_TOKEN?: string;
+    MCP_PDP_PROTOCOL?: string;
+    MCP_PDP_AUTHZEN_SUBJECT?: string;
+    MCP_PDP_ACTION_PREFIX?: string;
+    MCP_PDP?: Fetcher;
   }
 
   interface GlobalProps {

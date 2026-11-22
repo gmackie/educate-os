@@ -78,6 +78,19 @@ with — and never weaken — EducateOS's existing guarantees.
   hash-chain format (`gatekeeper.decision/v1` salted commitments, `gatekeeper.leaf/v1` chain,
   RFC 6962 / RFC 9162 Merkle epoch sealing, and third-party `verifyDecisionProof`), with zero PII
   in commitments or roots and an optional `DecisionRootAnchor` port (`ATTE-19`).
+- **Outbound Workshop MCP governance.** The Workshop's MCP connectors (`gatekeeper-mcp`,
+  `gatekeeper-mcp-portal`) can ask the same Gatekeeper about each outbound tool call
+  (`packages/mcp-shared/src/pdp.ts`). Administrator-configured only (`MCP_PDP_*` Worker vars, optional
+  `MCP_PDP` service binding); absent configuration keeps `readOnlyHint` classification exactly as it
+  was. Asked in `callTool` and again in `applyAction` before an approved call is sent. `deny` and
+  every indeterminate, unanswerable-challenge, timeout, non-200, or redirect outcome refuse;
+  `challenge`/`approval_required` queues the call (even a read) with `autoApprovable: false`; nothing
+  widens. Action `workshop.mcp.<tool>` (the reviewed canonical key for Gatekeeper's `mcp-tool`
+  catalog binding `tool:<name>`), resource `mcp:<host><path>`, purpose `mcp.tool.read|write`; tool
+  arguments are never sent. The subject is the Worker's PEP credential, because the Workshop gives a
+  gatekeeper no verified user identity; per-user subjects would need a kernel API change. The
+  protocol client is reimplemented narrowly in `mcp-shared` rather than importing
+  `@educateos/policy`, keeping the generic Workshop library free of EducateOS contracts.
 
 ### 3. Attest `@attest/mandates` for exact approvals + `DistrictClrIssuer` (ADR-0009)
 

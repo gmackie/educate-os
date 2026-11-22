@@ -12,7 +12,7 @@ function fakeSql(): TestSql {
     exec<T>(query: string, ...bindings: SQLInputValue[]) {
       const rows = bindings.length > 0
         ? db.prepare(query).all(...bindings)
-        : /^\s*(?:SELECT|INSERT.*RETURNING)/is.test(query)
+        : /^\s*(?:SELECT|PRAGMA|INSERT.*RETURNING)/is.test(query)
           ? db.prepare(query).all()
           : (db.exec(query), []);
       return {
@@ -26,13 +26,31 @@ function fakeSql(): TestSql {
   } as unknown as TestSql;
 }
 
+const WRITE = { classification: "write", autoApprovable: false } as const;
 const log = { debug() {}, info() {}, warn() {}, error() {}, with() { return log; } };
 const ok = async () => ({ content: [{ type: "text" as const, text: "done" }] });
 
 describe("ActionStore", () => {
+  it("adds the submission columns to a table created before them", async () => {
+    const sql = fakeSql();
+    sql.exec(`CREATE TABLE mcp_actions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, tool_name TEXT NOT NULL, args_json TEXT NOT NULL,
+      state TEXT NOT NULL, submitted_at INTEGER NOT NULL, claimed_at INTEGER, retryable INTEGER,
+      result_json TEXT, error TEXT) STRICT`);
+    sql.exec(`INSERT INTO mcp_actions (tool_name, args_json, state, submitted_at)
+      VALUES ('old', '{}', 'pending', 0)`);
+
+    const store = new ActionStore(sql);
+    // An older record says nothing about how it was submitted, which re-checks read as "unknown".
+    expect(store.get(1)).toMatchObject({ toolName: "old", state: "pending" });
+    expect(store.get(1)?.autoApprovable).toBeUndefined();
+    expect(store.stage("send", {}, WRITE)).toMatchObject({ classification: "write" });
+    expect(new ActionStore(sql).get(2)?.autoApprovable).toBe(false);
+  });
+
   it("keeps a decided action available until the Gadget collects it", async () => {
     const store = new ActionStore(fakeSql());
-    const staged = store.stage("send", { to: "a@b.c" });
+    const staged = store.stage("send", { to: "a@b.c" }, WRITE);
     await store.apply(staged.id, fn => fn({ callTool: ok } as never), log);
     expect(store.get(staged.id)?.state).toBe("applied");
     expect(store.get(staged.id)?.result?.text).toBe("done");
@@ -41,9 +59,9 @@ describe("ActionStore", () => {
   it("retains only recent terminal actions without pruning pending ones", async () => {
     const sql = fakeSql();
     const store = new ActionStore(sql);
-    const pending = store.stage("send", { pending: true });
+    const pending = store.stage("send", { pending: true }, WRITE);
     for (let i = 0; i < 250; i++) {
-      const staged = store.stage("send", { i });
+      const staged = store.stage("send", { i }, WRITE);
       await store.apply(staged.id, fn => fn({ callTool: ok } as never), log);
     }
     const { count } = sql.exec<{ count: number }>("SELECT count(*) AS count FROM mcp_actions").one();
@@ -59,8 +77,8 @@ describe("ActionStore", () => {
     // Pending records cannot be pruned, so without a cap they are an unbounded write primitive: a
     // Gadget that queues calls and never collects them grows the Durable Object forever.
     const store = new ActionStore(fakeSql());
-    for (let i = 0; i < 50; i++) store.stage("send", { i });
-    expect(() => store.stage("send", { overflow: true })).toThrow(/awaiting approval/);
+    for (let i = 0; i < 50; i++) store.stage("send", { i }, WRITE);
+    expect(() => store.stage("send", { overflow: true }, WRITE)).toThrow(/awaiting approval/);
   });
 
   it("rejects arguments that cannot be stored safely", () => {
@@ -68,27 +86,27 @@ describe("ActionStore", () => {
     const circular: Record<string, unknown> = {};
     circular.self = circular;
 
-    expect(() => store.stage("send", circular)).toThrow(/JSON-compatible/);
-    expect(() => store.stage("send", { body: "x".repeat(70_000) })).toThrow(/too large/);
+    expect(() => store.stage("send", circular, WRITE)).toThrow(/JSON-compatible/);
+    expect(() => store.stage("send", { body: "x".repeat(70_000) }, WRITE)).toThrow(/too large/);
   });
 
   it("frees a pending slot however the call was decided", async () => {
     const store = new ActionStore(fakeSql());
-    for (let i = 0; i < 48; i++) store.stage("send", { i });
-    const applied = store.stage("send", { applied: true });
-    const rejected = store.stage("send", { rejected: true });
-    expect(() => store.stage("send", {})).toThrow();
+    for (let i = 0; i < 48; i++) store.stage("send", { i }, WRITE);
+    const applied = store.stage("send", { applied: true }, WRITE);
+    const rejected = store.stage("send", { rejected: true }, WRITE);
+    expect(() => store.stage("send", {}, WRITE)).toThrow();
 
     await store.apply(applied.id, fn => fn({ callTool: ok } as never), log);
     store.reject(rejected.id);
-    expect(() => store.stage("send", {})).not.toThrow();
-    expect(() => store.stage("send", {})).not.toThrow();
+    expect(() => store.stage("send", {}, WRITE)).not.toThrow();
+    expect(() => store.stage("send", {}, WRITE)).not.toThrow();
   });
 
   it("records a declined call as retryable, distinct from a rejection", async () => {
     // The server answered, so the tool did not run and another attempt cannot duplicate anything.
     const store = new ActionStore(fakeSql());
-    const staged = store.stage("send", {});
+    const staged = store.stage("send", {}, WRITE);
     const declined = async () => {
       throw new McpProtocolError("MCP server rejected: unknown tool", -32601, "declined");
     };
@@ -110,7 +128,7 @@ describe("ActionStore", () => {
     // server acted, so the request may already have been carried out. Retrying is how one approval
     // becomes two writes, and MCP has no inverse operation to undo the second.
     const store = new ActionStore(fakeSql());
-    const staged = store.stage("send", {});
+    const staged = store.stage("send", {}, WRITE);
     let calls = 0;
     const dropped = async () => {
       calls++;
@@ -134,7 +152,7 @@ describe("ActionStore", () => {
     // The Workshop keeps a failed approval pending until the user retries or discards it. Refusing
     // the discard stranded it there for good, and an awaited call blocks its chat until it is decided.
     const store = new ActionStore(fakeSql());
-    const staged = store.stage("send", {});
+    const staged = store.stage("send", {}, WRITE);
     const dropped = async () => {
       throw new McpProtocolError("MCP server returned a non-JSON response.");
     };
@@ -153,7 +171,7 @@ describe("ActionStore", () => {
     // A declined call is otherwise retryable, so an approval racing the discard could send a call the
     // user just turned down.
     const store = new ActionStore(fakeSql());
-    const staged = store.stage("send", {});
+    const staged = store.stage("send", {}, WRITE);
     let calls = 0;
     const callTool = async () => {
       calls++;
@@ -172,7 +190,7 @@ describe("ActionStore", () => {
   it("treats an unrecognised failure as possibly performed", async () => {
     // Fails safe. A throw site that has not said what it means is not evidence the tool never ran.
     const store = new ActionStore(fakeSql());
-    const staged = store.stage("send", {});
+    const staged = store.stage("send", {}, WRITE);
     const boom = async () => { throw new Error("upstream exploded"); };
     await expect(store.apply(staged.id, fn => fn({ callTool: boom } as never), log))
       .rejects.toThrow(/may or may not have taken effect/);
@@ -190,7 +208,7 @@ describe("ActionStore", () => {
     };
 
     for (let attempt = 0; attempt < 250; attempt++) {
-      const staged = store.stage("send", { attempt });
+      const staged = store.stage("send", { attempt }, WRITE);
       await expect(store.apply(staged.id, fn => fn({ callTool: declined } as never), log))
         .rejects.toThrow();
     }
@@ -203,7 +221,7 @@ describe("ActionStore", () => {
     // Pruning must not reach the record that just failed: the Gadget learns the outcome by asking
     // for it afterwards.
     const store = new ActionStore(fakeSql());
-    const staged = store.stage("send", {});
+    const staged = store.stage("send", {}, WRITE);
     const declined = async () => {
       throw new McpProtocolError("MCP server rejected: unknown tool", -32601, "declined");
     };
@@ -217,7 +235,7 @@ describe("ActionStore", () => {
     // MCP says a session-bearing 404 means no dispatch, but a fronting proxy can produce the same
     // response after the upstream accepted the write. The two cases are indistinguishable here.
     const store = new ActionStore(fakeSql());
-    const staged = store.stage("send", {});
+    const staged = store.stage("send", {}, WRITE);
     let calls = 0;
     const expired = async () => {
       calls++;
@@ -238,7 +256,7 @@ describe("ActionStore", () => {
     // tool. MCP describes no inverse operation, so the duplicate write cannot be undone -- the
     // claim has to be taken before the first await, not after the call returns.
     const store = new ActionStore(fakeSql());
-    const staged = store.stage("send", { to: "a@b.c" });
+    const staged = store.stage("send", { to: "a@b.c" }, WRITE);
     let calls = 0;
     const slow = async () => {
       calls++;
@@ -260,7 +278,7 @@ describe("ActionStore", () => {
 
   it("does not reject an action after application has started", async () => {
     const store = new ActionStore(fakeSql());
-    const staged = store.stage("send", {});
+    const staged = store.stage("send", {}, WRITE);
     let release!: () => void;
     const blocked = new Promise<void>(resolve => { release = resolve; });
     const applying = store.apply(staged.id, async fn => {
@@ -282,7 +300,7 @@ describe("ActionStore", () => {
     // write permanently. The action is closed as failed and a person decides what to do.
     const sql = fakeSql();
     const store = new ActionStore(sql);
-    const staged = store.stage("send", {});
+    const staged = store.stage("send", {}, WRITE);
     sql.exec(
       "UPDATE mcp_actions SET state = 'applying', claimed_at = ? WHERE id = ?",
       Date.now() - 5 * 60 * 1000,
@@ -304,19 +322,19 @@ describe("ActionStore", () => {
     // Object never makes one. Counting those rows retired the binding one interruption at a time.
     const sql = fakeSql();
     const store = new ActionStore(sql);
-    for (let n = 0; n < 50; n++) store.stage("send", { n });
+    for (let n = 0; n < 50; n++) store.stage("send", { n }, WRITE);
     sql.exec(
       "UPDATE mcp_actions SET state = 'applying', claimed_at = ?",
       Date.now() - 5 * 60 * 1000,
     );
 
-    expect(new ActionStore(sql).stage("send", { n: 50 }).state).toBe("pending");
+    expect(new ActionStore(sql).stage("send", { n: 50 }, WRITE).state).toBe("pending");
   });
 
   it("does not retire a live slow call when another action is staged", async () => {
     const sql = fakeSql();
     const store = new ActionStore(sql);
-    const staged = store.stage("send", {});
+    const staged = store.stage("send", {}, WRITE);
     let release!: () => void;
     const applying = store.apply(staged.id, async fn => {
       await new Promise<void>(resolve => { release = resolve; });
@@ -328,7 +346,7 @@ describe("ActionStore", () => {
       staged.id,
     );
 
-    store.stage("send", { another: true });
+    store.stage("send", { another: true }, WRITE);
     expect(store.get(staged.id)?.state).toBe("applying");
     release();
     await applying;
@@ -338,14 +356,14 @@ describe("ActionStore", () => {
     const sql = fakeSql();
     let store = new ActionStore(sql);
     for (let batch = 0; batch < 3; batch++) {
-      for (let n = 0; n < 50; n++) store.stage("send", { batch, n });
+      for (let n = 0; n < 50; n++) store.stage("send", { batch, n }, WRITE);
       sql.exec(
         "UPDATE mcp_actions SET state = 'applying', claimed_at = ? WHERE state = 'pending'",
         Date.now() - 5 * 60 * 1000,
       );
       store = new ActionStore(sql);
     }
-    store.stage("send", { final: true });
+    store.stage("send", { final: true }, WRITE);
 
     const { applying } = sql.exec<{ applying: number }>(
       "SELECT count(*) AS applying FROM mcp_actions WHERE state = 'applying'").one();
@@ -361,7 +379,7 @@ describe("ActionStore", () => {
     // and the next attempt re-ran a tool call that had already taken effect. Losing the result is
     // recoverable; repeating the write is not.
     const store = new ActionStore(fakeSql());
-    const staged = store.stage("send", {});
+    const staged = store.stage("send", {}, WRITE);
     let calls = 0;
     const poison = async () => {
       calls++;
@@ -381,7 +399,7 @@ describe("ActionStore", () => {
 
   it("bounds retained results by UTF-8 bytes", async () => {
     const store = new ActionStore(fakeSql());
-    const staged = store.stage("send", {});
+    const staged = store.stage("send", {}, WRITE);
     const big = async () => ({ content: [{ type: "text" as const, text: "😀".repeat(40_000) }] });
     await store.apply(staged.id, fn => fn({ callTool: big } as never), log);
     expect(store.get(staged.id)?.state).toBe("applied");
@@ -390,7 +408,7 @@ describe("ActionStore", () => {
 
   it("is idempotent, because the Workshop may retry a call whose result it never saw", async () => {
     const store = new ActionStore(fakeSql());
-    const staged = store.stage("send", {});
+    const staged = store.stage("send", {}, WRITE);
     let calls = 0;
     const counting = async () => { calls++; return { content: [] }; };
     await store.apply(staged.id, fn => fn({ callTool: counting } as never), log);

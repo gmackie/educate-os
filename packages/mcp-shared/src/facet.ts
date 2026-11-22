@@ -10,7 +10,12 @@ import type {
   ResourceDescription,
 } from "@gadgets/workshop-shared/gatekeeper";
 
-import { ActionStore, REVERT_UNSUPPORTED_MESSAGE } from "./action-store.js";
+import {
+  ActionStore,
+  ApplyRefusedError,
+  REVERT_UNSUPPORTED_MESSAGE,
+  type StagedSubmission,
+} from "./action-store.js";
 import {
   CATALOG_TTL_MS,
   HydratedTools,
@@ -26,6 +31,12 @@ import {
 } from "./connection.js";
 import type { McpLog } from "./log.js";
 import { DEFAULT_REQUEST_TIMEOUT_MS } from "./fetch.js";
+import {
+  readToolPolicy,
+  toolPolicyRefusal,
+  type OutboundPolicyEnv,
+  type ToolPolicyVerdict,
+} from "./pdp.js";
 import { formatToolScope, scopeAllows, type ToolScope } from "./scope.js";
 import { matchesToolQuery, toolQueryTerms, MAX_SEARCH_RESULTS } from "./tool-search.js";
 import { McpSessionBase, type McpSessionHost, type StoredAction } from "./session.js";
@@ -53,7 +64,7 @@ const MAX_QUEUED_DISCOVERIES = 32;
 
 /** Common session, catalog, action, and sharing behavior for connector-owned MCP facets. */
 export abstract class McpFacetBase<
-  Env extends ConnectionEnv,
+  Env extends ConnectionEnv & OutboundPolicyEnv,
   Props extends FacetProps,
   Session extends McpSessionBase,
 > extends DurableObject<Env, Props> implements Gatekeeper<Session>, McpSessionHost {
@@ -254,9 +265,38 @@ export abstract class McpFacetBase<
   /** Removes nothing, since no observer state is kept. */
   async removeObserver(_id: string): Promise<void> {}
 
+  /**
+   * Asks the deployment's outbound policy about one call. Read from configuration every time, so
+   * configuring or withdrawing it applies to existing bindings at once. No policy allows.
+   */
+  async authorizeToolCall(
+    toolName: string,
+    classification: "read" | "write",
+  ): Promise<ToolPolicyVerdict> {
+    const policy = readToolPolicy(this.env);
+    if (!policy) return { outcome: "allow" };
+    const verdict = await policy.evaluate({ toolName, endpoint: this.endpoint, classification });
+    if (verdict.outcome !== "allow") {
+      // The reason and decision id are the PDP's own short codes; the call's arguments are never
+      // sent to it, and never logged.
+      const level = verdict.outcome === "indeterminate" ? "warn" : "info";
+      this.log[level]("outbound policy narrowed a tool call", {
+        event: `pdp.tool.${verdict.outcome}`,
+        toolName,
+        pdpReason: verdict.reason,
+        ...(verdict.decisionId === undefined ? {} : { pdpDecisionId: verdict.decisionId }),
+      });
+    }
+    return verdict;
+  }
+
   /** Stages an MCP action for approval. */
-  stageAction(toolName: string, args: Record<string, unknown>): StoredAction {
-    return this.#actions().stage(toolName, args);
+  stageAction(
+    toolName: string,
+    args: Record<string, unknown>,
+    submission: StagedSubmission,
+  ): StoredAction {
+    return this.#actions().stage(toolName, args, submission);
   }
 
   /** Discards an action whose approval submission failed. */
@@ -269,10 +309,32 @@ export abstract class McpFacetBase<
     return this.#actions().get(id);
   }
 
-  /** Applies an approved action without retrying an outcome-unknown write. */
+  /**
+   * Applies an approved action without retrying an outcome-unknown write. The outbound policy is
+   * asked again first, since a decision can change while a call waits for approval.
+   */
   async applyAction(action: number): Promise<void> {
     await this.#actions().apply(
-      action, fn => this.call(fn, { retryOnExpiry: false }), this.log);
+      action, fn => this.call(fn, { retryOnExpiry: false }), this.log,
+      stored => this.#reauthorize(stored));
+  }
+
+  // `require-approval` is met only if the call could not have been auto-approved: it was submitted
+  // with `autoApprovable: false`, so a person approved it. A record from before submissions were
+  // recorded is treated as possibly auto-approved, and as a write.
+  async #reauthorize(stored: StoredAction): Promise<void> {
+    if (!readToolPolicy(this.env)) return;
+    const verdict = await this.authorizeToolCall(
+      stored.toolName, stored.classification ?? "write");
+    if (verdict.outcome === "allow") return;
+    if (verdict.outcome === "require-approval") {
+      if (stored.autoApprovable === false) return;
+      throw new ApplyRefusedError(
+        `This deployment's access policy now requires a person to approve calling ` +
+        `"${stored.toolName}" on ${this.serverName}. Nothing was sent; stage the call again.`);
+    }
+    throw new ApplyRefusedError(
+      `${toolPolicyRefusal(verdict, stored.toolName, this.serverName)} Nothing was sent.`);
   }
 
   /** Rejects a pending action. */
