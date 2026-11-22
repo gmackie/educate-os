@@ -86,3 +86,20 @@ Notes:
   dialogs, whose cross-origin frames the automation browser cannot click. No link-selection or
   editor-button item was placed into a module or page.
 - Course 2 now has both EducateOS installs (tools 2 and 3); assignment 2 still uses tool 2.
+
+## MCP and AI workspace tools (Canvas & LTI)
+
+A district running the LTI Tool adds three tools to its one tool catalog, which its `/mcp`
+endpoint and the AI workspace's School connector share (`packages/educateos-district-worker/src/lti-tools.ts`):
+
+| Tool | Effect | Who may use it |
+| --- | --- | --- |
+| `list_lms_connections` | Read | Staff who may read the offering as teacher-only material: its teachers, co-teachers and administrators. It lists the linked platform course, whether NRPS and AGS can be reached, and whether approved grades return there. |
+| `get_lms_roster` | Read (calls the platform) | As `LtiAdvantageService.readRoster`: `update` on the offering, so district and school administrators, not teachers. Nothing is written. |
+| `return_grade_to_lms` | Write, always queued for an approver | Publishes one teacher-approved grade version through AGS as the person who approved the request (`SchoolToolContext.approvedBy`), so only the teacher who approved that grade can send it, and with the approved score. |
+
+Each call is decided twice: by the tool runner, then by `LtiAdvantageService` itself.
+
+`return_grade_to_lms` works from the AI workspace only. An outside MCP client's delegation never
+covers official grades (`DelegableKind` in `@educateos/policy`), so `/mcp` refuses it (`not-found`).
+Validated live on 2026-11-22 ([report](../mcp-validation/three-lms.html)).
