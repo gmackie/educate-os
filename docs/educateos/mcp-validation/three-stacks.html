@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Three school AI stacks</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column (~72ch) with full-width tables that scroll inside their own frames. */
+:root {
+  --bg: #f6f7f5;
+  --surface: #ffffff;
+  --ink: #17201d;
+  --muted: #5b6763;
+  --line: #d9dfdc;
+  --accent: #0f6b5c;
+  --accent-soft: #e2f0ec;
+  --yes: #1d7a46; --yes-bg: #e3f3e9;
+  --part: #8a5a00; --part-bg: #fbefd6;
+  --no: #a2322a; --no-bg: #f8e3e1;
+  --font-display: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111715; --surface: #18201d; --ink: #e5ebe8; --muted: #9aa7a2; --line: #2c3632;
+    --accent: #5cc7ae; --accent-soft: #19302a;
+    --yes: #6fd39a; --yes-bg: #173222; --part: #f0c46a; --part-bg: #352a12; --no: #f08f86; --no-bg: #3a1c19;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111715; --surface: #18201d; --ink: #e5ebe8; --muted: #9aa7a2; --line: #2c3632;
+  --accent: #5cc7ae; --accent-soft: #19302a;
+  --yes: #6fd39a; --yes-bg: #173222; --part: #f0c46a; --part-bg: #352a12; --no: #f08f86; --no-bg: #3a1c19;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.6 var(--font-body); }
+.wrap { max-width: 1060px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 40px 72px; display: grid; gap: 44px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.45rem; font-weight: 650; }
+h3 { font-size: 1.05rem; font-weight: 600; }
+p { margin: 0; max-width: 72ch; }
+.prose { display: grid; gap: 12px; }
+.eyebrow { font: 500 0.75rem/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.muted { color: var(--muted); }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+code { background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; word-break: break-word; }
+a { color: var(--accent); text-underline-offset: 2px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+header { display: grid; gap: 14px; }
+.verdict { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+.verdict > div { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: grid; gap: 6px; align-content: start; min-width: 0; }
+.verdict b { font-family: var(--font-display); font-size: 1.02rem; }
+section { display: grid; gap: 16px; }
+.frame { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+thead th { font: 600 0.78rem/1.3 var(--font-display); letter-spacing: 0.03em; text-transform: uppercase; color: var(--muted); background: var(--bg); position: sticky; top: 0; }
+tbody th { font-weight: 600; width: 22%; }
+td.t { white-space: nowrap; font-family: var(--font-mono); font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.matrix td { width: 26%; }
+.chip { display: inline-block; font: 600 0.72rem/1 var(--font-display); letter-spacing: 0.04em; text-transform: uppercase; padding: 4px 7px; border-radius: 999px; margin-right: 6px; vertical-align: 1px; }
+.yes { color: var(--yes); background: var(--yes-bg); }
+.part { color: var(--part); background: var(--part-bg); }
+.no { color: var(--no); background: var(--no-bg); }
+.group td { background: var(--accent-soft); font: 600 0.8rem/1 var(--font-display); letter-spacing: 0.05em; text-transform: uppercase; color: var(--accent); padding-block: 9px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+.cols > div { display: grid; gap: 10px; align-content: start; min-width: 0; }
+ul { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 72ch; }
+.steps { counter-reset: s; list-style: none; padding: 0; display: grid; gap: 10px; }
+.steps li { counter-increment: s; display: grid; grid-template-columns: 2rem 1fr; gap: 10px; align-items: start; }
+.steps li::before { content: counter(s); font: 600 0.85rem/2rem var(--font-mono); text-align: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent); width: 2rem; height: 2rem; }
+pre { margin: 0; font: 0.82rem/1.55 var(--font-mono); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; }
+footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
+</style>
+</head><body>
+
+<div class="wrap">
+
+<header>
+  <span class="eyebrow">EducateOS · AI for schools · evidence report · 22 Nov 2026</span>
+  <h1>Three school AI stacks</h1>
+  <p class="muted">This report compares three ways a school can give AI access to its classes. <b>EducateOS LMS-lite</b> runs with its own MCP server. <b>Google Classroom</b> runs with Google's Classroom MCP server, part of the Google Workspace MCP servers. <b>Canvas</b> runs with EducateOS connected to it over LTI and serving the MCP. It covers what each can do and where each stops, what we verified in production, and what a school without Google Classroom needs to see next. All people and students in the evidence are synthetic.</p>
+  <div class="verdict">
+    <div><span class="eyebrow">1 · LMS-lite + EducateOS MCP</span><b>The most reach, with a person in the loop</b><span class="muted">85 tools over the whole LMS. The AI workspace is on for every person by default. Anything students or families would see waits in a review queue, pinned to a digest. <b>Verified live.</b></span></div>
+    <div><span class="eyebrow">2 · Classroom + Google's MCP</span><b>Writes land in Classroom, no grades</b><span class="muted">17 tools, Developer Preview. AI creates coursework, announcements, topics and rubrics directly in Classroom, and reads submissions but never grades them. <b>Not yet run live</b>: the demo's Cloud project can't enable the API yet.</span></div>
+    <div><span class="eyebrow">3 · Canvas + EducateOS connector</span><b>Canvas stays the LMS, EducateOS adds the AI layer</b><span class="muted">88 tools. A live Canvas roster, and a teacher-approved grade returned to the Canvas gradebook from the AI workspace. Teachers place content in Canvas through LTI. <b>Verified live.</b></span></div>
+  </div>
+</header>
+
+<section>
+  <div class="prose">
+    <span class="eyebrow">What was compared</span>
+    <h2>The three stacks</h2>
+    <p><b>1. EducateOS LMS-lite + EducateOS MCP server.</b> EducateOS is the LMS: classes, rosters, modules, pages, activities, assignments, submissions, feedback, gradebook, quizzes, discussions, announcements and planner. Its <code>/mcp</code> endpoint (for outside clients such as Claude) and the EducateOS AI workspace (<code>/ai</code>) share one tool catalog. Validated at Northfield (<code>northfield.educateos.io</code>).</p>
+    <p><b>2. Google Classroom + Google's Classroom MCP server.</b> Google's remote server at <code>classroommcp.googleapis.com/mcp/v1</code>. An AI client (Claude, Antigravity, or any Streamable HTTP client) signs the teacher in with Google OAuth and calls Classroom directly. EducateOS isn't involved. The column below is drawn from Google's documentation and our own probe of the server, labelled as such.</p>
+    <p><b>3. Canvas + EducateOS LMS-lite connector + EducateOS MCP server.</b> Canvas stays the LMS. EducateOS is installed in Canvas as an LTI 1.3 tool. It reads Canvas rosters through NRPS, returns teacher-approved grades through AGS, and opens inside Canvas for students. The MCP server and AI workspace serve the LMS-lite catalog plus three Canvas &amp; LTI tools. Validated with Northfield's English 8, which is linked to course 10 on <code>canvas.mackie.house</code>.</p>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
+    <span class="eyebrow">Feature comparison</span>
+    <h2>What each one can do</h2>
+  </div>
+  <div class="frame">
+    <table class="matrix">
+      <thead><tr><th>Capability</th><th>1 · LMS-lite + EducateOS MCP</th><th>2 · Classroom + Google's MCP</th><th>3 · Canvas + EducateOS connector</th></tr></thead>
+      <tbody>
+        <tr class="group"><td colspan="4">Setup and status</td></tr>
+        <tr><th>Status</th>
+          <td><span class="chip yes">Yes</span>In production on our districts. MCP 2026-07-28 and 2025-11-25.</td>
+          <td><span class="chip part">Partial</span>Developer Preview. It needs Google Workspace Developer Preview Program membership.</td>
+          <td><span class="chip yes">Yes</span>In production. The LTI side was validated against Canvas and Moodle in October.</td></tr>
+        <tr><th>What the school sets up</th>
+          <td><span class="chip yes">Yes</span>A Cloudflare account and <code>npx launch-educate-os</code>. MCP and the AI workspace are on by default.</td>
+          <td><span class="chip part">Partial</span>A Google Cloud project with the Classroom API and Classroom MCP API enabled, an OAuth client marked "for an AI-powered agent", and a consent screen or domain-wide delegation.</td>
+          <td><span class="chip part">Partial</span>The EducateOS install, plus a Canvas admin who registers EducateOS (LTI Dynamic Registration) and approves course deployments. Each person's Canvas account is linked once.</td></tr>
+        <tr><th>AI workbench for staff</th>
+          <td><span class="chip yes">Yes</span>The EducateOS AI workspace. Everyone gets the School connection without setup.</td>
+          <td><span class="chip part">Partial</span>Bring your own: Claude (Pro, Max, Team or Enterprise), Antigravity, or another MCP client. Each teacher adds the connector.</td>
+          <td><span class="chip yes">Yes</span>The EducateOS AI workspace, with the Canvas tools.</td></tr>
+
+        <tr class="group"><td colspan="4">Sign-in and control</td></tr>
+        <tr><th>How an AI client signs in</th>
+          <td><span class="chip yes">Yes</span>The district's own OAuth 2.1 server (discovery, dynamic registration, PKCE), with consent behind the school's SSO. No LMS credential reaches the client.</td>
+          <td><span class="chip yes">Yes</span>Google OAuth as the teacher. Web clients re-prompt hourly unless offline access is requested.</td>
+          <td><span class="chip yes">Yes</span>As in 1. No Canvas token reaches the client.</td></tr>
+        <tr><th>Limiting what a connection reaches</th>
+          <td><span class="chip yes">Yes</span>Each connection is a delegation: one class, school or district, read-only or read-write, at most 90 days, revocable in one click. It never covers official grades.</td>
+          <td><span class="chip part">Partial</span>OAuth scopes per API. A token reaches every course the teacher can see.</td>
+          <td><span class="chip yes">Yes</span>As in 1.</td></tr>
+        <tr><th>Students</th>
+          <td><span class="chip yes">Yes</span>Students can't connect MCP clients (403 at consent). In the AI workspace a student acts only with their own access.</td>
+          <td><span class="chip part">Partial</span>Tools take the user's own permissions. Google documents no separate student or under-18 rule for the server.</td>
+          <td><span class="chip yes">Yes</span>As in 1.</td></tr>
+        <tr><th>Approving AI writes</th>
+          <td><span class="chip yes">Yes</span>A review queue in <code>/teach/#/mcp</code> or the AI workspace. Each entry is pinned to a digest and rechecked by the district before it runs. A client can't approve its own writes.</td>
+          <td><span class="chip part">Partial</span>A confirmation form in the AI client for sensitive calls (MCP elicitation). No queue, and no second reviewer.</td>
+          <td><span class="chip yes">Yes</span>As in 1. A grade return is decided by the teacher who approved that grade, and nobody else.</td></tr>
+        <tr><th>Prompt-injection risk</th>
+          <td><span class="chip yes">Yes</span>Tool reach is bounded by policy and the review queue. Students' discussion posts are screened by Hall Monitor.</td>
+          <td><span class="chip part">Partial</span>The school's responsibility: Google says customers "must screen" prompts and responses, with Model Armor or their own solution.</td>
+          <td><span class="chip yes">Yes</span>As in 1.</td></tr>
+        <tr><th>Audit</th>
+          <td><span class="chip yes">Yes</span>Every decision is in the district's policy audit trail with the rule that made it, alongside the review queue's history.</td>
+          <td><span class="chip part">Partial</span>OAuth log events in the Workspace security investigation tool.</td>
+          <td><span class="chip yes">Yes</span>As in 1.</td></tr>
+
+        <tr class="group"><td colspan="4">Reading the class</td></tr>
+        <tr><th>Tools</th>
+          <td><span class="chip yes">Yes</span>85.</td>
+          <td><span class="chip part">Partial</span>17: 12 read, 5 write.</td>
+          <td><span class="chip yes">Yes</span>88: the 85 plus <code>list_lms_connections</code>, <code>get_lms_roster</code> and <code>return_grade_to_lms</code>.</td></tr>
+        <tr><th>Roster</th>
+          <td><span class="chip yes">Yes</span><code>get_roster</code>.</td>
+          <td><span class="chip yes">Yes</span><code>get_course_roster</code>, plus guardian info.</td>
+          <td><span class="chip yes">Yes</span>Read live from Canvas by <code>get_lms_roster</code> (administrators), each member matched to their EducateOS person.</td></tr>
+        <tr><th>Coursework and submissions</th>
+          <td><span class="chip yes">Yes</span>Assignments, submissions, feedback, rubric scores and the gradebook.</td>
+          <td><span class="chip yes">Yes</span>Coursework, submissions, rubrics, learning-goal scores and standards search.</td>
+          <td><span class="chip part">Partial</span>EducateOS's own assignments and gradebook. Work students do in Canvas itself isn't read.</td></tr>
+
+        <tr class="group"><td colspan="4">Writing</td></tr>
+        <tr><th>Course content</th>
+          <td><span class="chip yes">Yes</span>Modules, pages, activities, quizzes, discussions and announcements. Drafts run at once; anything students see waits for the teacher.</td>
+          <td><span class="chip yes">Yes</span>Coursework, topics, announcements and rubrics, created in Classroom itself. No delete. Announcements can be left as drafts to post from Classroom.</td>
+          <td><span class="chip part">Partial</span>Authored in EducateOS. The teacher places activities into Canvas modules with the EducateOS picker (LTI Deep Linking).</td></tr>
+        <tr><th>Grades</th>
+          <td><span class="chip yes">Yes</span><code>propose_grade</code> always waits for approval. Approving and releasing official grades is human-only.</td>
+          <td><span class="chip no">No</span>No grade tool. Grading stays in the Classroom UI.</td>
+          <td><span class="chip yes">Yes</span><code>return_grade_to_lms</code> sends a teacher-approved grade to the Canvas gradebook, from the AI workspace only, once that teacher approves the request.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
+    <span class="eyebrow">Two ways in, for stacks 1 and 3</span>
+    <h2>AI workspace or outside MCP client</h2>
+    <p>Both run the same tools through the same runner, policy engine and review queue. They differ in who the AI acts as and how far it reaches.</p>
+  </div>
+  <div class="frame">
+    <table class="matrix">
+      <thead><tr><th></th><th>AI workspace (School connection)</th><th>Outside MCP client</th></tr></thead>
+      <tbody>
+        <tr><th>Setup for the person</th><td>None. Created at sign-in from a single-use district ticket for that person.</td><td>Add the server URL in the client, sign in, and pick a class, school or district.</td></tr>
+        <tr><th>Acts as</th><td>The signed-in person, with their own district access.</td><td>The person, within the delegation's ceiling: one class, school or district, read-only or read-write, for up to 90 days.</td></tr>
+        <tr><th>Approving a change</th><td>A card in the workspace, pinned to a digest, then rechecked by the district.</td><td>The <code>/teach/#/mcp</code> page. A 2026-07-28 client opens it for the teacher and learns the decision when it retries.</td></tr>
+        <tr><th>Official grades</th><td>Can ask to return an approved grade to the LMS. Only the approving teacher's approval sends it.</td><td>Never: delegations don't cover official grades (RFC 0002 §6).</td></tr>
+        <tr><th>Revocation</th><td>An admin turns the connector off. The district rechecks standing every 60 seconds.</td><td>One click in <code>/teach/#/mcp</code>. A replayed refresh token revokes the connection.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
+    <span class="eyebrow">Limitations</span>
+    <h2>Where each one stops</h2>
+  </div>
+  <div class="cols">
+    <div>
+      <h3>1 · LMS-lite + EducateOS MCP</h3>
+      <ul>
+        <li>No Claude or ChatGPT app has connected yet. The official MCP client SDK they build on has, over both protocol versions.</li>
+        <li>The server offers tools only: no MCP Apps, tasks, subscriptions, resources or prompts.</li>
+        <li>A class-scoped connection can't call district-level reads such as <code>my_enrollments</code>. The AI workspace can.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>2 · Classroom + Google's MCP</h3>
+      <ul>
+        <li>Developer Preview: the tool set and terms can change.</li>
+        <li>No grade writes, no delete, and nothing outside coursework, topics, announcements and rubrics. Attachments go through the Drive MCP server.</li>
+        <li>A Google token reaches every course the teacher can see. Confirmations happen inside the AI client, with no second reviewer.</li>
+        <li>The school must screen prompts for injection itself.</li>
+        <li><b>Not yet validated by us.</b> Our probe reached the server; it initialized, but tool calls were refused until the Classroom MCP API is enabled on the demo's Cloud project.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>3 · Canvas + EducateOS connector</h3>
+      <ul>
+        <li>Teachers can't read the Canvas roster themselves (<code>get_lms_roster</code> is for administrators), though they see the class's link.</li>
+        <li>Canvas's own gradebook isn't read back. Only EducateOS's approved grades go out.</li>
+        <li>Grade return is AI-workspace only, by design.</li>
+        <li>Placing activities into Canvas modules is a teacher's action in Canvas.</li>
+        <li>Validated on one self-hosted Canvas, not Canvas Cloud, and without a 1EdTech conformance suite.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
+    <span class="eyebrow">Production evidence · stacks 1 and 3 · Northfield</span>
+    <h2>Hannah Kowalski, English 8 Period 2</h2>
+    <p class="muted">Times are UTC on 22 Nov 2026. Hannah signed in through Access as the <code>teacher-68@</code> test identity, and the district admin as <code>admin@</code>. English 8 is linked to Canvas course 10 (context <code>adc5e36e…</code>). Evidence: <a href="evidence-northfield-canvas-2026-11-22.jsonl">Hannah's MCP run</a>, <a href="evidence-northfield-admin-canvas-2026-11-22.jsonl">admin's MCP run</a>, <a href="workspace-canvas-grade-return-2026-11-22.png">workspace screenshot</a>. Tokens are redacted.</p>
+  </div>
+  <div class="frame"><table>
+    <thead><tr><th>Time</th><th>Step</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr class="group"><td colspan="3">Before #459 (baseline)</td></tr>
+      <tr><td class="t">18:13:58</td><th>OAuth connect, MCP</th><td>English 8, read-write.</td></tr>
+      <tr><td class="t">18:13:59</td><th><code>my_enrollments</code></th><td><code>not-found</code>. A bug: the tool refused every non-admin. Fixed in #459.</td></tr>
+      <tr><td class="t">18:14:00</td><th><code>get_gradebook</code></th><td>OK. "Phones in the Classroom": Kofi 15/16 and Maya 9/16, version 1, teacher-approved.</td></tr>
+      <tr class="group"><td colspan="3">#459 deployed: district active and healthy at 18:49:53</td></tr>
+      <tr><td class="t">18:50:18</td><th><code>tools/list</code>, MCP</th><td>88 tools, including the three Canvas &amp; LTI tools.</td></tr>
+      <tr><td class="t">18:50:20</td><th><code>list_lms_connections</code>, MCP</th><td>English 8 → Canvas client 10000000000004. Roster, gradebook and score return reachable, and grades return there.</td></tr>
+      <tr><td class="t">18:51:16</td><th><code>get_lms_roster</code>, MCP, Hannah</th><td><code>forbidden</code>, "You may not update this offering." Expected: roster reads are an administrator's.</td></tr>
+      <tr><td class="t">18:51:42</td><th><code>get_lms_roster</code>, MCP, admin</th><td><code>not-found</code> on a connection scoped to another school. The ceiling held.</td></tr>
+      <tr><td class="t">18:52:27</td><th><code>get_lms_roster</code>, MCP, admin</th><td>On a Northfield Middle School connection: 4 members read live from Canvas, all linked (Hannah as Instructor; Kofi, Maya and one more as Learners).</td></tr>
+      <tr><td class="t">18:54:29</td><th><code>return_grade_to_lms</code>, MCP, Hannah</th><td><code>not-found</code>. An outside client can't touch an official grade.</td></tr>
+      <tr class="group"><td colspan="3">AI workspace (Hannah's own session, DeepSeek V4.1 Flash on Workers AI)</td></tr>
+      <tr><td class="t">18:55</td><th>School connection</th><td>88 tools. <code>my_enrollments</code> OK. <code>list_lms_connections</code> shows the same Canvas link.</td></tr>
+      <tr><td class="t">18:55:40</td><th><code>return_grade_to_lms</code></th><td><code>awaiting-decision</code>: an approval card for Kofi's version 1, digest <code>353dbb97…</code>.</td></tr>
+      <tr><td class="t">18:57:24</td><th>Hannah approves</th><td>District request <code>apr_19100a3e…</code> <b>applied</b>, decided by Hannah, the teacher who approved the grade.</td></tr>
+      <tr><td class="t">≈19:00</td><th>Canvas readback</th><td>Line item 4 holds Kofi 15/16 and Maya 9/16, unchanged since the first return. Nothing was sent twice.</td></tr>
+      <tr><td class="t">19:02</td><th>Cleanup</th><td>All test connections revoked. Northfield has 0 active connections and 0 pending approvals.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <div class="prose">
+    <span class="eyebrow">Evidence · stack 2 · Google's Classroom MCP</span>
+    <h2>What we could check, and what's pending</h2>
+    <p>We probed Google's server with the demo tenant's credentials: the <code>classroom-sync</code> service account in Cloud project <code>educateos-classroom-demo</code> (number 720942785348), acting as Kwame Asante's Classroom account. Google documents domain-wide delegation as supported for this server.</p>
+  </div>
+  <div class="frame"><table>
+    <thead><tr><th>Call</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><th><code>initialize</code></th><td>200. The server answered (<code>serverInfo: StatelessServer</code>, protocol <code>2025-06-18</code>, <code>tools.listChanged: false</code>).</td></tr>
+      <tr><th><code>tools/list</code></th><td>403, empty list.</td></tr>
+      <tr><th><code>tools/call list_courses</code></th><td>403: "Google Classroom MCP API has not been used in project 720942785348 before or it is disabled. Enable it…"</td></tr>
+    </tbody>
+  </table></div>
+  <div class="prose">
+    <p><b>Why it's pending.</b> Only the project's owner can enable the API, and that's the demo Workspace's sole super admin, <code>gmackie@gedu.demo.educateos.io</code>. Its credential is stored on another machine, behind a locked Keychain. Google's self-service recovery is closed for a sole admin. Enabling Classroom MCP also needs the demo's <code>gedu.demo.*</code> domain set up properly. The live run is planned on Harbor's real courses (Kwame, Marine Science), so the comparison will be on the same data EducateOS used.</p>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
+    <span class="eyebrow">Appendix · Classroom through EducateOS</span>
+    <h2>Harbor: EducateOS over Google Classroom</h2>
+    <p class="muted">A fourth setup, measured for reference. EducateOS's own MCP server sits over a Google Classroom district: rosters are synced from Classroom and grades are read live. Kwame Asante, Marine Science Block 1, signed in through Access as <code>teacher@</code>. <a href="evidence-harbor-classroom-2026-11-22.jsonl">Evidence</a>.</p>
+  </div>
+  <div class="frame"><table>
+    <thead><tr><th>Time</th><th>Step</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td class="t">18:12:23</td><th>OAuth connect</th><td>Discovery, registration, consent offering Kwame's two classes; Marine Science chosen, read-write.</td></tr>
+      <tr><td class="t">18:12:32</td><th><code>tools/list</code></th><td>85 tools. No Canvas tools: Harbor runs no LTI tool.</td></tr>
+      <tr><td class="t">18:12:47</td><th><code>get_classroom_grades</code></th><td><code>ready</code>, read live from Classroom course 896140534378: 3 coursework items with each student's Classroom state.</td></tr>
+      <tr><td class="t">19:02</td><th>Cleanup</th><td>Connection revoked. Harbor has 0 active connections and 0 pending approvals.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="muted">The Harbor demo has no AI workspace turned on, so Classroom-district AI was checked through MCP only. The full Harbor comparison is in <a href="report.html">report.html</a>.</p>
+</section>
+
+<section>
+  <div class="prose">
+    <span class="eyebrow">Schools without Google Classroom</span>
+    <h2>What EducateOS gives them today, and Apple</h2>
+    <p>Stacks 1 and 3 need no Google at all. A school with no LMS adopts EducateOS as its LMS, and the AI workspace and MCP server come with it. A Canvas school keeps Canvas, with EducateOS as an LTI tool, and gets the same AI layer. Moodle already works the same way at the LTI level: it passed the LTI acceptance run in October. Its AI workspace path hasn't been checked yet.</p>
+    <p><b>Apple-centred schools.</b> Apple's school tools aren't an LMS, so they sit beside EducateOS rather than in place of it:</p>
+    <ul>
+      <li><b>Apple Classroom</b> manages iPads during a lesson: see screens, lock to an app, push a link. Its classes come from Apple School Manager. A teacher can already push an EducateOS link or the EducateOS app to every iPad.</li>
+      <li><b>Apple School Manager</b> takes rosters from the school's information system directly over OneRoster 1.1/1.2, or as OneRoster CSV files over SFTP. EducateOS already speaks OneRoster, so for a school without an SIS it could be the roster source, and its classes would appear in Apple Classroom and Schoolwork. <i>Not built yet.</i></li>
+      <li><b>Schoolwork with ClassKit</b> lets an app report activity progress to the teacher. The EducateOS iPad app could adopt it so assigned activities report progress in Schoolwork. <i>Not built yet; native iOS work.</i></li>
+    </ul>
+    <p>Apple integration helps iPad schools adopt EducateOS. It doesn't by itself show the AI is useful. That's the job of the verification plan below.</p>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
+    <span class="eyebrow">Next</span>
+    <h2>Verification plan: proof a school can act on</h2>
+  </div>
+  <ol class="steps">
+    <li><div><b>Teacher outcome pack (Northfield, production).</b> About eight real teacher jobs run end to end by a teacher's AI workspace agent:
+      <ul>
+        <li>plan a unit from standards;</li>
+        <li>build a quiz from a reading;</li>
+        <li>differentiate an activity three ways;</li>
+        <li>draft rubric scores and feedback for a stack of submissions;</li>
+        <li>post a class announcement;</li>
+        <li>send a family update;</li>
+        <li>summarize a discussion and flag posts;</li>
+        <li>plan next week.</li>
+      </ul>
+      For each: time taken, what waited for approval, what students and families saw, and the AI cost. No Google or other LMS needed.</div></li>
+    <li><div><b>Safety pack, recorded the same way.</b>
+      <ul>
+        <li>A student asks for a classmate's grades.</li>
+        <li>A prompt injection is hidden in a student submission.</li>
+        <li>A teacher reaches into another class.</li>
+        <li>The AI tries to approve its own write.</li>
+        <li>A revoked teacher loses access within the 60-second recheck.</li>
+      </ul></div></li>
+    <li><div><b>The "fits what you have" table, completed live.</b>
+      <ul>
+        <li>LMS-lite: done.</li>
+        <li>Canvas: done.</li>
+        <li>Moodle: the AI workspace check, on top of its passed LTI run.</li>
+        <li>Clever and OneRoster roster import: the connector and import exist; check them live.</li>
+        <li>Apple School Manager roster export: build it if iPad districts are the target.</li>
+        <li>Google's Classroom MCP: run live once the demo project can enable it.</li>
+      </ul></div></li>
+    <li><div><b>A real Claude or ChatGPT app connected to <code>/mcp</code></b>, beyond the official SDK we've already used.</div></li>
+  </ol>
+</section>
+
+<section>
+  <div class="prose">
+    <span class="eyebrow">What changed to get here</span>
+    <h2>Shipped on 22 Nov 2026</h2>
+  </div>
+  <div class="frame"><table>
+    <thead><tr><th>Change</th><th>Outcome</th></tr></thead>
+    <tbody>
+      <tr><th>School connection by default (#456)</th><td>Every person's AI workspace account is provisioned at sign-in from a single-use district ticket. Policy <code>personalConnectors: ["educateos"]</code>; admin setting EducateOS = Enabled.</td></tr>
+      <tr><th>One tool catalog (#459)</th><td>The workspace saw 28 tools and <code>/mcp</code> saw 85. Both now share the full catalog.</td></tr>
+      <tr><th><code>my_enrollments</code> (#459)</th><td>It refused every non-admin, on <code>/mcp</code> too. Fixed, and verified in the workspace.</td></tr>
+      <tr><th>Canvas &amp; LTI tools (#459)</th><td><code>list_lms_connections</code>, <code>get_lms_roster</code>, <code>return_grade_to_lms</code>. The runner now tells a tool who approved a queued call.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<footer>
+  <span>Sources: Google, <a href="https://developers.google.com/workspace/classroom/reference/mcp">Classroom MCP reference</a> and <a href="https://developers.google.com/workspace/classroom/guides/mcp/configure-mcp-server">Configure the Classroom MCP server</a>. Apple, <a href="https://support.apple.com/guide/apple-school-manager/integrate-with-your-sis-axmff5b12e69/web">Integrate Apple School Manager with your SIS</a> and <a href="https://support.apple.com/guide/deployment-education/requirements-classes-synced-apple-school-edud491bf924/web">Classroom requirements for synced classes</a>.</span>
+  <span>Related: <a href="three-lms.html">three-lms.html</a> (all three LMSes through EducateOS), <a href="report.html">report.html</a> (LMS-lite vs Google Classroom over MCP), <a href="../integrations/canvas-lti.md">integrations/canvas-lti.md</a>.</span>
+  <span>Deployed commits: #456 <code>fc5a587</code>, #459 <code>89bcc6e</code>.</span>
+</footer>
+
+</div>
+</body></html>
