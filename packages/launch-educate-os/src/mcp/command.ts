@@ -671,7 +671,7 @@ async function enableGatekeeper(context: Context): Promise<number> {
   const steps = [
     ...(result.saved ? [applyStep(context)] : []),
     `Deploy Gatekeeper in this district's own Cloudflare account and create tenant ${tenant} there; bind it to the district Worker as GATEKEEPER to skip the public hop.`,
-    "Write its policies for action keys " + `${actionPrefix ?? "educateos.mcp"}.<tool name>: Gatekeeper can only deny, hold for approval or challenge; EducateOS's own policy still decides first.`,
+    `Write its policies for action keys ${actionPrefix ?? "educateos.mcp"}.<tool name>: Gatekeeper can only deny, hold for approval or challenge; EducateOS's own policy still decides first.`,
     "Check: npx launch-educate-os gatekeeper status",
   ];
   steps.forEach((step, index) => out.line(`  ${index + 1}. ${step}`));
