@@ -262,6 +262,40 @@ describe("the school tool runner", () => {
     expect(seen[0]!.principal).toBe(person.principal);
     expect(seen[0]!.channel).toBe("mcp-tool");
   });
+
+  it("tells only the queuing client, under its own delegation, where its request stands", async () => {
+    const { engine } = engineFor();
+    const publish = defineSchoolTool({
+      name: "publish_note",
+      description: "Publish a note.",
+      inputSchema: z.strictObject({ text: z.string() }),
+      action: "update",
+      effect: "publish",
+      resource: async () => courseResource("off_nf-bio-fall-p2", "artifact", "course", { id: "art_amara-lab", owner: P.amara.principalId }),
+      handler: async ({ text }) => ({ published: text }),
+    });
+    let now = new Date("2026-11-22T00:00:00Z");
+    const runner = new SchoolToolRunner({ tools: [publish], engine, approvals: { store: new InMemoryToolApprovalStore(), now: () => now } });
+    const queued = await runner.invoke(mcp(P.amara), "publish_note", { text: "v1" }, { confirmWrites: true });
+    const { approvalId, digest } = queued as { approvalId: string; digest: string };
+    expect(await runner.requestStatus(P.amara, approvalId)).toMatchObject({ approvalId, tool: "publish_note", state: "pending", needs: "confirmation" });
+    // Someone else, or the same person through another delegation, learns nothing.
+    expect(await runner.requestStatus(P.elena, approvalId)).toBeUndefined();
+    expect(await runner.requestStatus({ ...P.amara, delegationId: "dlg_other" as never }, approvalId)).toBeUndefined();
+    expect(await runner.requestStatus(P.amara, "apr_never-issued")).toBeUndefined();
+    expect(await runner.requestStatus(P.amara, "not an id")).toBeUndefined();
+
+    await runner.approve({ principal: P.amara, channel: "http" }, approvalId, { digest });
+    expect(await runner.requestStatus(P.amara, approvalId)).toMatchObject({ state: "applied" });
+
+    const second = await runner.invoke(mcp(P.amara), "publish_note", { text: "v2" }, { confirmWrites: true }) as { approvalId: string };
+    await runner.decline({ principal: P.amara, channel: "http" }, second.approvalId, "Not this week.");
+    expect(await runner.requestStatus(P.amara, second.approvalId)).toMatchObject({ state: "declined", declineReason: "Not this week." });
+
+    const third = await runner.invoke(mcp(P.amara), "publish_note", { text: "v3" }, { confirmWrites: true }) as { approvalId: string };
+    now = new Date("2026-12-22T00:00:00Z");
+    expect(await runner.requestStatus(P.amara, third.approvalId)).toMatchObject({ state: "expired" });
+  });
 });
 
 describe("defineSchoolTool", () => {

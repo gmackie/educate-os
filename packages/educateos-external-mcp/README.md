@@ -45,13 +45,41 @@ POST `/mcp` serves two protocol revisions through the pinned official SDK
 - **2025-11-25 (legacy), stateless.** It supports initialize, notifications/initialized, ping,
   tools/list and tools/call. Responses are JSON (`enableJsonResponse`), with no session ID.
 
+### Approval prompts (2026-07-28 multi-round-trip requests)
+
+A write that queues for a person answers a 2026-07-28 client that declares URL-mode elicitation
+(`clientCapabilities.elicitation.url`) with an `input_required` result instead of a plain
+`approval-required` outcome. Its one input request is a URL-mode `elicitation/create` naming the
+page where the person decides it (`approvalUrl(approvalId)`; the district Worker uses
+`/teach/#/mcp/<approval ID>`), and its `requestState` names the queued action.
+
+- The client opens the page and the person approves or declines there, over http, as for any queued
+  call. MCP still cannot decide anything.
+- The client's retry carries the `inputResponses` and `requestState` back. The retry never runs the
+  tool; it reads `SchoolToolRunner.requestStatus` and answers `applied`, `declined` (with the
+  reason), an expired-request error, or, if it is still waiting, the queued outcome with its
+  `decideAt` link. A person who dismissed the page is not prompted again.
+- `requestState` is sealed with HMAC-SHA256 (`createRequestStateCodec`, 30-minute expiry) and bound
+  to the method, district, principal and delegation. It holds the approval ID, the tool name and a
+  digest of the arguments, so it is refused (`-32602`) when forged, expired, replayed by another
+  delegation or replayed on different arguments. The status lookup itself only answers the
+  principal and delegation that queued the call.
+- The key comes from `requestStateKey()`. The built-in OAuth server derives it with HKDF-SHA256
+  from the district's persisted signing key, so a district configures nothing new.
+- Clients that don't declare URL elicitation, and 2025-11-25 clients, get the queued outcome with
+  a `decideAt` link and no prompt. With no `approvalUrl` or key configured, no prompt is sent.
+
+Every tool result also carries the outcome as `structuredContent`.
+
 The server pins exactly these two revisions with `supportedProtocolVersions`. GET/SSE and DELETE
 answer 405. Bodies are bounded to 64 KiB (413). Requests with an unapproved Origin are refused,
 and only exact allowed origins get CORS headers.
 
 Authorization happens per request, before the SDK reads the body, and covers listings too.
 `tools/list` carries `ttlMs: 0` and `cacheScope: private`, so a listing a client obtained earlier
-never stands in for a token, link or delegation that has since been revoked. The tests drive the
+never stands in for a token, link or delegation that has since been revoked. A token that is no
+longer valid, including one whose delegation was revoked, gets 401 with `error="invalid_token"` so
+the client signs in again. The tests drive the
 API with the official client (`@modelcontextprotocol/client` 2.4.0) in both modes, on Node and on
 workerd.
 

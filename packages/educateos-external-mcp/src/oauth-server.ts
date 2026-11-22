@@ -280,10 +280,19 @@ export interface BuiltInMcpOAuth extends McpAuthenticator {
   fetch(request: Request): Promise<Response>;
   /** Lists registered OAuth clients for the Admin Management UI. */
   listClients(): Promise<McpRegisteredClientView[]>;
+  /** A stable 32-byte secret for sealing MCP multi-round-trip `requestState`. */
+  requestStateKey(): Promise<Uint8Array>;
+}
+
+function base64UrlBytes(value: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(value.replaceAll("-", "+").replaceAll("_", "/"));
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
 }
 
 const RegistrationBody = z.object({
   client_name: z.string().trim().min(1).max(120).optional(),
+  /** OIDC Registration `application_type`, which MCP 2026-07-28 clients send (SEP-837). */
+  application_type: z.enum(["web", "native"]).optional(),
   redirect_uris: z.array(z.string().min(1).max(2048)).min(1).max(20),
   grant_types: z.array(z.string()).optional(),
   response_types: z.array(z.string()).optional(),
@@ -292,7 +301,6 @@ const RegistrationBody = z.object({
 });
 
 const unauthenticated = () => new EducateOsError("unauthenticated", "The access token was not accepted.");
-const forbidden = () => new EducateOsError("forbidden", "No delegation from this person to this client is in force.");
 
 /** Whether `raw` is a safe OAuth redirect URI: HTTPS or loopback HTTP (for local editors/CLI), never fragments/userinfo. */
 export function isAllowedRedirectUri(raw: string): boolean {
@@ -806,6 +814,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       response_types: ["code"],
       token_endpoint_auth_method: "none",
       scope: MCP_SCOPE,
+      ...(parsed.data.application_type === undefined ? {} : { application_type: parsed.data.application_type }),
     }, 201);
   }
 
@@ -973,7 +982,8 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
         delegation.grantorPrincipalId !== record.principalId ||
         !delegationInForce(delegation, at)
       ) {
-        throw forbidden();
+        // A token whose delegation is revoked or lapsed is no longer valid: 401, so the client signs in again.
+        throw unauthenticated();
       }
       // Best-effort last-used timestamp update for the Management UI.
       await options.mcpTokens.touch(record.id, at.toISOString()).catch(() => undefined);
@@ -1028,12 +1038,38 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       delegationInForce(delegation, at),
     );
     // The token names the delegation it was issued under; a re-consent's new delegation is not it.
-    if (matching.length !== 1 || matching[0]!.id !== delegationId) throw forbidden();
+    // A revoked delegation invalidates its tokens (401); a re-consent's new delegation is not this one.
+    if (matching.length !== 1 || matching[0]!.id !== delegationId) throw unauthenticated();
     return { districtId: options.districtId, principalId: person.id, delegationId: matching[0]!.id };
+  }
+
+  /**
+   * A 32-byte key for sealing MCP `requestState`, derived (HKDF-SHA256) from this district's
+   * persisted signing key, so it survives restarts and needs no configuration of its own.
+   */
+  let stateKey: Promise<Uint8Array> | undefined;
+  function requestStateKey(): Promise<Uint8Array> {
+    stateKey ??= (async () => {
+      await signingKey();
+      const stored = await options.storage.getSigningKey();
+      if (stored?.privateJwk.d === undefined) throw new Error("No signing key");
+      const material = await crypto.subtle.importKey("raw", base64UrlBytes(stored.privateJwk.d), "HKDF", false, ["deriveBits"]);
+      const bits = await crypto.subtle.deriveBits(
+        { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: new TextEncoder().encode("educateos-mcp-request-state-v1") },
+        material,
+        256,
+      );
+      return new Uint8Array(bits);
+    })().catch((error: unknown) => {
+      stateKey = undefined;
+      throw error;
+    });
+    return stateKey;
   }
 
   return {
     authenticate,
+    requestStateKey,
     async listClients(): Promise<McpRegisteredClientView[]> {
       return await options.storage.listClients();
     },
@@ -1068,6 +1104,8 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
           scopes_supported: [MCP_SCOPE],
           token_endpoint_auth_methods_supported: ["none"],
           client_id_metadata_document_supported: true,
+          // RFC 9207: every authorization response, errors included, carries `iss`.
+          authorization_response_iss_parameter_supported: true,
         }));
       }
       if (url.pathname === "/.well-known/jwks.json") {

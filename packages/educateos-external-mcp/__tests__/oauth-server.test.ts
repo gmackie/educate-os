@@ -264,7 +264,8 @@ describe("built-in Cloudflare OAuth 2.1 server and scoped bearer tokens", () => 
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
     }));
-    expect(afterRevoke.status).toBe(403);
+    expect(afterRevoke.status).toBe(401);
+    expect(afterRevoke.headers.get("www-authenticate")).toContain(`error="invalid_token"`);
   });
 
   it("holds Client ID Metadata Document clients to the redirect URIs their document lists", async () => {

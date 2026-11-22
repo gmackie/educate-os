@@ -235,6 +235,33 @@ describe("the organization MCP endpoint (SCHO-174)", () => {
       const approved = await built.app.callForTool("teacher.approveToolAction", { params: { approvalId: queued.approvalId }, body: { digest: queued.digest } }, asMorgan);
       expect(approved).toMatchObject({ status: "applied" });
 
+      // 4b. A 2026-07-28 client that opens URLs is sent to the teacher's approval page instead, and
+      // its retry, carrying the state sealed with the district's derived key, reports the decision.
+      const modernCall = async (params: Record<string, unknown>) => (await mcp.fetch(new Request(RESOURCE, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${minted.token}`,
+          "mcp-protocol-version": "2026-07-28",
+          "mcp-method": "tools/call",
+          "mcp-name": String(params.name),
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: crypto.randomUUID(), method: "tools/call", params: {
+          ...params,
+          _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": { elicitation: { url: {} } } },
+        } }),
+      }))).json() as Promise<{ result: { resultType: string; requestState?: string; structuredContent?: unknown; inputRequests?: Record<string, { params: { url: string } }> } }>;
+      const promptArgs = { offeringId: BIO.id, title: "Field trip", body: "Permission slips by Friday." };
+      const prompted = await modernCall({ name: "create_announcement", arguments: promptArgs });
+      expect(prompted.result.resultType).toBe("input_required");
+      const [key, request] = Object.entries(prompted.result.inputRequests!)[0]!;
+      expect(request.params.url).toMatch(new RegExp(`^${MCP_ORIGIN.replaceAll(".", "\\.")}/teach/#/mcp/apr_`));
+      const promptedId = request.params.url.slice(request.params.url.lastIndexOf("/") + 1);
+      expect(await built.app.callForTool("teacher.approveToolAction", { params: { approvalId: promptedId } }, asMorgan)).toMatchObject({ status: "applied" });
+      const retried = await modernCall({ name: "create_announcement", arguments: promptArgs, inputResponses: { [key]: { action: "accept" } }, requestState: prompted.result.requestState });
+      expect(retried.result).toMatchObject({ resultType: "complete", structuredContent: { status: "applied", approvalId: promptedId } });
+
       // 5. Revoking the token stops the next call
       await built.app.callForTool("teacher.revokeMcpToken", { params: { tokenId: minted.record.id } }, asMorgan);
       const afterRevoke = await mcp.fetch(new Request(RESOURCE, {

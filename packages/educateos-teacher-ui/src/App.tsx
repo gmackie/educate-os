@@ -55,7 +55,7 @@ export const App = ({ shell }: AppProps = {}) => {
     : route.screen === "classes"
       ? <MyClassesPage />
       : route.screen === "mcp"
-        ? <TeacherMcpPage />
+        ? <TeacherMcpPage approvalId={route.approvalId} />
         : <ClassPage route={route} />;
   if (shell !== undefined) {
     return (
