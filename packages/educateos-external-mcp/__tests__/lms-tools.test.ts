@@ -65,6 +65,7 @@ describe("full LMS-lite MCP tool catalog", () => {
       "create_activity",
       "list_assignments",
       "list_submissions",
+      "get_submitted_work",
       "add_feedback_comment",
       "propose_grade",
       "get_gradebook",
@@ -82,6 +83,9 @@ describe("full LMS-lite MCP tool catalog", () => {
       "get_class_planner",
       "get_class_guidance",
     ]));
+    // Reading what a student submitted is a read: it answers at once and never waits for approval.
+    const submitted = describeMcpCatalog(descriptors, false).find((entry) => entry.name === "get_submitted_work");
+    expect(submitted).toMatchObject({ effect: "read", action: "read", requiresApproval: false });
     // Human-only operations must never appear in MCP listings.
     for (const forbidden of [
       "approve_grade",
