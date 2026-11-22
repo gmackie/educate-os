@@ -122,6 +122,30 @@ being given it again, and `mcp status` fails a token portal whose Worker has non
 hidden-server settings are set by hand in `gatekeeperInputs`. Each grant names one upstream server:
 the connector offers no grant over the whole portal.
 
+### Checking outbound calls with Gatekeeper (optional)
+
+A district running a Gatekeeper Worker (ADR-0017) can have it check every tool call either MCP
+connector makes, before the call runs and again before an approved call is sent. It can only
+narrow: refuse a call, or make a person approve one (even a read-only one) that would otherwise
+run at once or be auto-approved. If Gatekeeper is down, times out, or gives any unclear answer, the
+call is refused. Nothing changes until you set it up.
+
+Set these on the `gatekeeper-mcp` and/or `gatekeeper-mcp-portal` Worker (deployment configuration,
+not `cloudflare.config.ts`; they are not wizard inputs yet):
+
+| Setting | Value |
+| --- | --- |
+| `MCP_PDP_ORIGIN` | Gatekeeper origin, e.g. `https://gatekeeper.northfield.example` |
+| `MCP_PDP_TENANT` | Gatekeeper tenant for the district |
+| `MCP_PDP_TOKEN` (secret) | Credential of the Workshop's PEP principal at Gatekeeper |
+| `MCP_PDP_PROTOCOL` | `tenant-authorize` (default) or `authzen` (then also `MCP_PDP_AUTHZEN_SUBJECT`) |
+| `MCP_PDP` (optional) | Service binding to the Gatekeeper Worker in the same account |
+
+Write policies for actions `workshop.mcp.<tool name>` on resource `mcp:<host><path>`, with purpose
+`mcp.tool.read` or `mcp.tool.write`; return `challenge` / `approval_required` to require a person's
+approval. Tool arguments are never sent. Calls are evaluated as the Workshop's PEP principal, not
+the individual user.
+
 ## 2. Connect AI clients to your district
 
 ```sh

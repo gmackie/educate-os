@@ -46,6 +46,20 @@ export default defineGadgetsWorker({
   //   MCP_PORTAL_HIDDEN_SERVER_IDS
   //     Comma-separated upstream server IDs to omit from the resource configurator and reject if a
   //     caller supplies one directly in a resource URL.
+  // Outbound tool-call policy (optional; see mcp-shared `pdp.ts` and README). Deployment
+  // configuration only, so none is set here: with no `MCP_PDP_*` var set, calls behave exactly as
+  // without it. Set any of them and every tool call is first checked with a Gatekeeper PDP, whose
+  // verdict can only narrow (deny, or force approval); a partial or invalid configuration, an
+  // outage, or any unclear answer refuses the call.
+  //
+  //   MCP_PDP_ORIGIN           Bare https:// origin of the Gatekeeper Worker.
+  //   MCP_PDP_TENANT           Gatekeeper tenant the calls are evaluated in.
+  //   MCP_PDP_TOKEN (secret)   Bearer credential of this Worker's own PEP principal at Gatekeeper.
+  //   MCP_PDP_PROTOCOL         "tenant-authorize" (default) or "authzen".
+  //   MCP_PDP_AUTHZEN_SUBJECT  AuthZEN only: the verified subject id the PEP credential represents.
+  //   MCP_PDP_ACTION_PREFIX    Action key prefix; default "workshop.mcp".
+  //   MCP_PDP (service)        Optional service binding to the Gatekeeper Worker; requests still
+  //                            name MCP_PDP_ORIGIN.
   env: {
     // Set to "true" to permit http:// and private-network endpoints. Local development only.
     MCP_ALLOW_INSECURE: bindings.text("false"),

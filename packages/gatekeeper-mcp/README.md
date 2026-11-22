@@ -74,6 +74,7 @@ See `src/types.d.ts` in `@gadgets/mcp-shared` for the base session API.
 | `BASE_URL` | Public base URL of this Worker, for OAuth redirects. |
 | `MCP_CLIENT_NAME` | Client name sent in `initialize` and dynamic client registration. |
 | `MCP_ALLOW_INSECURE` | `"true"` to disable the endpoint checks entirely: permits `http://` **and** private, loopback, link-local, and cloud-metadata hosts, on the endpoint and on every OAuth URL discovered from it. Local dev only. |
+| `MCP_PDP_*`, `MCP_PDP` | Optional outbound Gatekeeper policy check on every tool call; can only refuse or force approval. Unset means no check. See [mcp-shared](../mcp-shared/README.md#outbound-policy-optional). |
 
 There is nothing to configure per server: users supply endpoints, and an administrator's only lever
 is whether this connector is offered at all, in the Gatekeepers admin panel. There is no server
