@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge, Banner, Button, Input, LayerCard, Table, Text } from "@cloudflare/kumo";
 import { Check, Copy, Key, PlugsConnected, ShieldCheck, Warning } from "@phosphor-icons/react";
 import type { RouteResponse } from "@educateos/api-client";
@@ -24,8 +24,10 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
 /**
  * Teacher Studio MCP & AI access screen: connect Claude / ChatGPT / editors to your classes,
  * review and approve or decline queued MCP writes, and mint or revoke personal scoped tokens.
+ * `approvalId` is the request an AI client sent the teacher here to decide (MCP 2026-07-28 URL
+ * elicitation): it is listed first and scrolled to, or reported as no longer waiting.
  */
-export const TeacherMcpPage = () => {
+export const TeacherMcpPage = ({ approvalId }: { approvalId?: string }) => {
   const client = useDistrictApi();
   const announce = useAnnounce();
   const overview = useLoad("teacher-mcp", (c) => c.call("teacher.mcpOverview"));
@@ -37,6 +39,12 @@ export const TeacherMcpPage = () => {
   const [declineReasons, setDeclineReasons] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string>();
   const [error, setError] = useState<string>();
+  const requested = useRef<HTMLDivElement>(null);
+  const loaded = overview.status === "ready";
+  // Bring the request the AI client linked to into view once the queue has loaded.
+  useEffect(() => {
+    if (loaded && approvalId !== undefined) requested.current?.scrollIntoView({ block: "start" });
+  }, [loaded, approvalId]);
 
   const copy = async (value: string, what: string) => {
     try {
@@ -175,15 +183,26 @@ export const TeacherMcpPage = () => {
                 <ShieldCheck size={20} aria-hidden />
                 <Text as="h2" variant="heading" id="teacher-mcp-approvals">Pending approvals ({data.pendingApprovals.length})</Text>
               </div>
+              {approvalId !== undefined && (data.pendingApprovals.some((item) => item.id === approvalId)
+                ? <Banner variant="default" icon={<ShieldCheck weight="fill" />} title="Your AI client is waiting on the request marked below" description="Review what it would change, then approve or decline it. The client finds out when it asks again." />
+                : <Banner variant="default" title="That request is no longer waiting" description="It was already approved, declined or expired, or it belongs to someone else." />)}
               {data.pendingApprovals.length === 0 ? (
                 <LayerCard className="p-4">
                   <Text variant="secondary">No queued AI tool actions are waiting for your confirmation.</Text>
                 </LayerCard>
               ) : (
-                data.pendingApprovals.map((item) => (
-                  <LayerCard key={item.id} className="flex flex-col gap-3 p-4">
+                data.pendingApprovals.toSorted((a, b) => Number(b.id === approvalId) - Number(a.id === approvalId)).map((item) => (
+                  <LayerCard
+                    key={item.id}
+                    ref={item.id === approvalId ? requested : undefined}
+                    aria-current={item.id === approvalId ? "true" : undefined}
+                    className={`flex flex-col gap-3 p-4 ${item.id === approvalId ? "ring-2 ring-kumo-brand" : ""}`}
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono font-semibold">{item.tool}</span>
+                      <span className="flex items-center gap-2">
+                        <span className="font-mono font-semibold">{item.tool}</span>
+                        {item.id === approvalId && <Badge variant="primary">Requested just now</Badge>}
+                      </span>
                       <Text variant="secondary" size="sm">{when(item.createdAt)}</Text>
                     </div>
                     <pre className="overflow-x-auto rounded border border-kumo-line bg-kumo-tint p-2.5 font-mono text-xs">{JSON.stringify(item.input, null, 2)}</pre>

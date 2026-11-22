@@ -1,16 +1,25 @@
 import { z } from "zod";
 import {
+  CLIENT_CAPABILITIES_META_KEY,
   createMcpHandler,
+  createRequestStateCodec,
+  inputRequired,
+  inputResponse,
   isLegacyRequest,
+  PROTOCOL_VERSION_META_KEY,
   ProtocolError,
   ProtocolErrorCode,
   Server,
   WebStandardStreamableHTTPServerTransport,
   type AuthInfo,
+  type CallToolResult,
+  type InputRequiredResult,
   type ListToolsResult,
+  type RequestStateCodec,
+  type ServerContext,
 } from "@modelcontextprotocol/server";
 import { EducateOsError, type DistrictId, type VerifiedPrincipal } from "@educateos/contracts";
-import type { SchoolToolRunner } from "@educateos/policy";
+import type { SchoolToolOutcome, SchoolToolRunner } from "@educateos/policy";
 export * from "./auth.ts";
 
 /** The protocol revisions served: 2026-07-28 (modern, stateless), and 2025-11-25 as the legacy profile. */
@@ -26,6 +35,25 @@ const Exchange = z.strictObject({
   subject_token_type: z.literal("urn:ietf:params:oauth:token-type:jwt"),
   subject_token: z.string().min(1).max(16384),
 });
+/** How long an approval prompt's `requestState` stays valid: long enough for a person to decide. */
+const APPROVAL_STATE_TTL_SECONDS = 30 * 60;
+
+/**
+ * What an approval prompt's `requestState` carries: the queued action, and the call it was minted
+ * for. It is HMAC-sealed and bound to the method, principal and delegation, so it cannot be replayed
+ * by anyone else or on another request.
+ */
+interface ApprovalState {
+  approvalId: string;
+  tool: string;
+  argumentsDigest: string;
+}
+
+async function digestOf(value: unknown): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(value ?? {}));
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
@@ -61,7 +89,67 @@ export function createSchoolMcpApi(options: {
   allowDrafts?: boolean;
   /** Canonical public origin and trusted authorization servers for RFC 9728 discovery. */
   resource?: { origin: string; authorizationServers: readonly string[]; scopes: readonly string[] };
+  /**
+   * The page where a person decides a queued call, by approval ID. Given with `requestStateKey`, a
+   * 2026-07-28 client that declares URL-mode elicitation is sent there as a multi-round-trip
+   * `input_required` result, and its retry reports what the person decided. Every queued outcome
+   * also names it as `decideAt`, so any client can show the link.
+   */
+  approvalUrl?: (approvalId: string) => string;
+  /** At least 32 bytes of secret for sealing `requestState`; absent, no approval prompt is sent. */
+  requestStateKey?: () => Promise<Uint8Array>;
 }) {
+  let codec: Promise<RequestStateCodec<ApprovalState>> | undefined;
+  /** The `requestState` codec, bound to the method and to who the bearer token acts for. */
+  const stateCodec = () => {
+    if (options.requestStateKey === undefined) throw new Error("No requestState key");
+    codec ??= options.requestStateKey().then((key) => createRequestStateCodec<ApprovalState>({
+      key,
+      ttlSeconds: APPROVAL_STATE_TTL_SECONDS,
+      bind: (ctx) => {
+        const principal = (ctx.http?.authInfo?.extra as { principal?: VerifiedPrincipal } | undefined)?.principal;
+        if (principal === undefined) throw new Error("Unauthenticated MCP request");
+        return [ctx.mcpReq.method, principal.districtId, principal.principalId, principal.delegationId ?? ""].join("\0");
+      },
+    })).catch((error: unknown) => {
+      codec = undefined;
+      throw error;
+    });
+    return codec;
+  };
+  const prompts = options.approvalUrl !== undefined && options.requestStateKey !== undefined;
+
+  /** The tool result for an outcome: its JSON as text, and as structured content. */
+  const toolResult = (outcome: SchoolToolOutcome | Record<string, unknown>): CallToolResult => ({
+    content: [{ type: "text", text: JSON.stringify(outcome) }],
+    structuredContent: outcome as Record<string, unknown>,
+    isError: outcome.status === "error",
+  });
+  /** A queued outcome, naming where a person decides it. */
+  const withDecideAt = (outcome: SchoolToolOutcome): SchoolToolOutcome | Record<string, unknown> =>
+    outcome.status === "approval-required" && outcome.approvalId !== undefined && options.approvalUrl !== undefined
+      ? { ...outcome, decideAt: options.approvalUrl(outcome.approvalId) }
+      : outcome;
+  /** Whether this request may carry a URL-mode elicitation: 2026-07-28, and the client declared it. */
+  const mayPrompt = (ctx: ServerContext): boolean => {
+    const envelope = (ctx.mcpReq.envelope ?? {}) as Record<string, unknown>;
+    const capabilities = envelope[CLIENT_CAPABILITIES_META_KEY] as { elicitation?: { url?: unknown } } | undefined;
+    return prompts && envelope[PROTOCOL_VERSION_META_KEY] === "2026-07-28" && capabilities?.elicitation?.url !== undefined;
+  };
+  /** Sends the person to decide the queued action; the retry carries the sealed state back. */
+  const approvalPrompt = async (ctx: ServerContext, state: ApprovalState, needs: string | undefined): Promise<InputRequiredResult> =>
+    inputRequired({
+      inputRequests: {
+        [`decide-${state.approvalId}`]: inputRequired.elicitUrl({
+          message: needs === "approval"
+            ? `This change needs approval in EducateOS before it runs. Open the page to review it (${state.tool}).`
+            : `Confirm this change in EducateOS before it runs. Open the page to review it (${state.tool}).`,
+          url: options.approvalUrl!(state.approvalId),
+        }),
+      },
+      requestState: await (await stateCodec()).mint(state, ctx),
+    });
+
   /** One request's server, acting for the subject the bearer token was verified as. */
   function serverFor(principal: VerifiedPrincipal): Server {
     const server = new Server(
@@ -71,13 +159,23 @@ export function createSchoolMcpApi(options: {
         supportedProtocolVersions: [...MCP_PROTOCOL_VERSIONS],
         // A listing is private to its caller and never cached: each request is authorized again.
         cacheHints: { "tools/list": { ttlMs: 0, cacheScope: "private" } },
+        ...(prompts ? { requestState: { verify: async (wire: string, ctx: ServerContext) => (await stateCodec()).verify(wire, ctx) } } : {}),
       },
     );
     server.setRequestHandler("tools/list", () => ({ tools: options.runner.list() }) as ListToolsResult);
-    server.setRequestHandler("tools/call", async (request) => {
+    server.setRequestHandler("tools/call", async (request, ctx) => {
       const call = Call.safeParse(request.params);
       if (!call.success) throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Invalid parameters");
-      let outcome;
+      const argumentsDigest = await digestOf(call.data.arguments);
+      const state = ctx.mcpReq.requestState<ApprovalState | string>();
+      if (state !== undefined) {
+        // Only state this server sealed reaches here (the codec verified it); anything else is refused.
+        if (typeof state === "string" || state.tool !== call.data.name || state.argumentsDigest !== argumentsDigest) {
+          throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Invalid or expired requestState");
+        }
+        return await followUp(ctx, state);
+      }
+      let outcome: SchoolToolOutcome;
       try {
         outcome = await options.runner.invoke(
           { principal, channel: "mcp-tool" },
@@ -88,8 +186,47 @@ export function createSchoolMcpApi(options: {
       } catch {
         throw new ProtocolError(ProtocolErrorCode.InternalError, "Tool service unavailable");
       }
-      return { content: [{ type: "text", text: JSON.stringify(outcome) }], isError: outcome.status === "error" };
+      if (outcome.status === "approval-required" && outcome.approvalId !== undefined && mayPrompt(ctx)) {
+        return await approvalPrompt(ctx, { approvalId: outcome.approvalId, tool: call.data.name, argumentsDigest }, outcome.needs);
+      }
+      return toolResult(withDecideAt(outcome));
     });
+    /**
+     * The retry of a prompted call: reports what the person decided. It never runs the tool; an
+     * approval over http already did. Still waiting after the person dismissed or finished with the
+     * page, it answers that the call is queued rather than prompting again.
+     */
+    async function followUp(ctx: ServerContext, state: ApprovalState): Promise<CallToolResult | InputRequiredResult> {
+      let status;
+      try {
+        status = await options.runner.requestStatus(principal, state.approvalId);
+      } catch {
+        throw new ProtocolError(ProtocolErrorCode.InternalError, "Tool service unavailable");
+      }
+      const correlationId = crypto.randomUUID();
+      if (status === undefined || status.tool !== state.tool) {
+        return toolResult({ status: "error", error: { code: "not-found", message: "There is no such request.", correlationId } });
+      }
+      switch (status.state) {
+        case "applied":
+          return toolResult({ status: "applied", approvalId: status.approvalId, correlationId });
+        case "declined":
+          return toolResult({
+            status: "declined",
+            approvalId: status.approvalId,
+            correlationId,
+            ...(status.declineReason === undefined ? {} : { reason: status.declineReason }),
+          });
+        case "expired":
+          return toolResult({ status: "error", error: { code: "conflict", message: "This request has expired.", correlationId } });
+        case "pending":
+        case "claimed": {
+          const answered = inputResponse(ctx.mcpReq.inputResponses, `decide-${state.approvalId}`);
+          if (answered.kind === "missing" && mayPrompt(ctx)) return await approvalPrompt(ctx, state, status.needs);
+          return toolResult(withDecideAt({ status: "approval-required", correlationId, approvalId: status.approvalId, needs: status.needs }));
+        }
+      }
+    }
     return server;
   }
   const principalOf = (authInfo: AuthInfo | undefined): VerifiedPrincipal => {
@@ -175,8 +312,8 @@ export function createSchoolMcpApi(options: {
         }
       }
       let principal: VerifiedPrincipal;
+      const bearer = /^Bearer ([^\s]+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
       try {
-        const bearer = /^Bearer ([^\s]+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
         if (!bearer || bearer.length > 16384) throw new Error("Missing bearer");
         principal = await options.tokens.authenticate(bearer);
         if (principal.districtId !== options.districtId) throw new Error("Wrong district");
@@ -186,8 +323,8 @@ export function createSchoolMcpApi(options: {
         return new Response(null, {
           status: 401,
           headers: { "www-authenticate": options.resource
-            ? `Bearer resource_metadata="${options.resource.origin}/.well-known/oauth-protected-resource/mcp", scope="${options.resource.scopes.join(" ")}"`
-            : "Bearer", "cache-control": "no-store" },
+            ? `Bearer ${bearer === undefined ? "" : 'error="invalid_token", '}resource_metadata="${options.resource.origin}/.well-known/oauth-protected-resource/mcp", scope="${options.resource.scopes.join(" ")}"`
+            : bearer === undefined ? "Bearer" : 'Bearer error="invalid_token"', "cache-control": "no-store" },
         });
       }
       // The SDK never derives authInfo from headers: it carries only the subject verified above.

@@ -677,6 +677,9 @@ function startDistrictMcp(
     allowedOrigins: settings.allowedOrigins ?? [],
     allowDrafts,
     resource: { origin: settings.origin, authorizationServers: [authorizationServer], scopes: [MCP_SCOPE] },
+    // 2026-07-28 clients that can open a URL are sent to the teacher's approval page for a queued write.
+    approvalUrl: (approvalId) => `${settings.origin}/teach/#/mcp/${encodeURIComponent(approvalId)}`,
+    requestStateKey: () => builtInOAuth.requestStateKey(),
   });
 
   const oauthPaths = new Set([...BUILTIN_OAUTH_BYPASS_PATHS, BUILTIN_OAUTH_AUTHORIZE_PATH]);

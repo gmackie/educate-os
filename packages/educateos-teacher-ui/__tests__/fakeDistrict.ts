@@ -127,6 +127,8 @@ export interface FakeDistrictOptions {
    * repeated. Defaults to `not-connected`, as for a district with no Classroom.
    */
   classroomGrades?: unknown[];
+  /** The MCP calls waiting for the teacher on the AI & MCP access page. Defaults to none. */
+  mcpPending?: { id: string; tool: string; input: unknown }[];
 }
 
 /** A fake district and the client the app talks to it through. */
@@ -577,6 +579,16 @@ export const fakeDistrict = (options: FakeDistrictOptions = {}) => {
       const answers = options.classroomGrades ?? [{ status: "not-connected" }];
       return answers[Math.min(calls.filter((c) => c.name === "teacher.classroomGrades").length - 1, answers.length - 1)];
     },
+    "teacher.mcpOverview": () => ({
+      status: { enabled: true, endpoint: "https://learn.northfield.example/mcp", authMode: "builtin", issuer: "https://learn.northfield.example", allowDrafts: true, allowedOrigins: [], toolCount: 85 },
+      delegations: [],
+      tokens: [],
+      pendingApprovals: (options.mcpPending ?? []).map((item) => ({ ...item, needs: "confirmation", createdAt: "2026-11-22T09:00:00.000Z", expiresAt: "2026-11-29T09:00:00.000Z", state: "pending" })),
+      recentApprovals: [],
+      registeredClients: [],
+      scopes: [],
+      tools: [],
+    }),
     "teacher.exportGradebookCsv": () => ({
       fileName: "english-9-period-3-gradebook.csv",
       mediaType: "text/csv",

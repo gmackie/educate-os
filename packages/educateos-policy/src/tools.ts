@@ -19,6 +19,7 @@ import {
   type PendingToolAction,
   type PinnedToolTarget,
   type ToolApprovalNeed,
+  type ToolApprovalState,
   type ToolApprovalStore,
 } from "./approvals.ts";
 import type { PolicyDecider } from "./engine.ts";
@@ -230,6 +231,25 @@ export type ToolDecisionOutcome =
   | { status: "declined"; approvalId: ToolApprovalId; correlationId: string }
   | { status: "error"; error: EducateOsErrorBody };
 
+/**
+ * A queued action as its requester may see it from a tool channel: what it is and where it stands,
+ * never who decided it. `declineReason` is written to be shown to the requester.
+ */
+export interface ToolRequestStatus {
+  /** The queued action. */
+  approvalId: ToolApprovalId;
+  /** The tool it calls. */
+  tool: string;
+  /** Where it is in its life; a pending action past its expiry reads `expired`. */
+  state: ToolApprovalState;
+  /** Why it waits. */
+  needs: ToolApprovalNeed;
+  /** When it stops being approvable. */
+  expiresAt: string;
+  /** Why it was declined, when it was. */
+  declineReason?: string;
+}
+
 /** Actions a refusal of which answers `not-found`: the caller may not know the resource exists. */
 const READ_LIKE: ReadonlySet<Action> = new Set<Action>(["read", "list", "export"]);
 
@@ -426,6 +446,35 @@ export class SchoolToolRunner {
       return await this.#settled(action.id, correlationId);
     }
     return { status: "declined", approvalId: action.id, correlationId };
+  }
+
+  /**
+   * Where a queued action stands, for the caller that queued it and no one else: the same principal,
+   * acting under the same delegation. Anyone else, or an ID that was never issued, gets `undefined`.
+   * It reads only; deciding stays with {@link approve} and {@link decline} over http. A pending
+   * action past its expiry reads as `expired`.
+   */
+  async requestStatus(principal: VerifiedPrincipal, approvalId: unknown): Promise<ToolRequestStatus | undefined> {
+    const id = ToolApprovalId.safeParse(approvalId);
+    if (!id.success) return undefined;
+    const action = await this.#queue().store.get(id.data);
+    if (
+      action === undefined ||
+      action.subject.districtId !== principal.districtId ||
+      action.subject.principalId !== principal.principalId ||
+      action.subject.delegationId !== principal.delegationId
+    ) {
+      return undefined;
+    }
+    const state = action.state === "pending" && this.#isExpired(action) ? "expired" : action.state;
+    return {
+      approvalId: action.id,
+      tool: action.tool,
+      state,
+      needs: action.needs,
+      expiresAt: action.expiresAt,
+      ...(action.declineReason === undefined ? {} : { declineReason: action.declineReason }),
+    };
   }
 
   /**

@@ -188,7 +188,9 @@ standing and active delegation ceiling:
   pages, editing quizzes, publishing modules, activities, quizzes or feedback, discussion topics,
   announcements and weekly family notes, moderating posts, proposing grades) always
   wait in the Management UI approval queue (`/admin/#/mcp` or `/teach/#/mcp`). MCP can never approve
-  its own requests.
+  its own requests. A client on MCP 2026-07-28 that can open links sends the teacher straight to the
+  request on that page (`/teach/#/mcp/<request ID>`) and, once they decide, reports whether the change
+  was applied or declined. Other clients get the same link in the tool result.
 - **Human-only operations** (official grade approval/release, identity links, district-admin grants,
   delegation management, IEP/504 accommodations, audit logs, bulk exports) are never exposed over MCP.
 
@@ -204,5 +206,8 @@ your URL. None has been run against an EducateOS district.
 - **Claude Code**: `claude mcp add --transport http educateos <url>`, then `/mcp` to sign in.
 - **VS Code**: `.vscode/mcp.json` with `{"servers": {"educateos": {"type": "http", "url": "<url>"}}}`.
 - **Cursor**: `~/.cursor/mcp.json` with `{"mcpServers": {"educateos": {"url": "<url>"}}}`.
-- **Anything else**: Streamable HTTP, `POST` only (no SSE; GET and DELETE are 405), MCP 2026-07-28 or
-  2025-11-25, JSON responses, a bearer token as above.
+- **Anything else**: Streamable HTTP, `POST` only (no SSE; GET and DELETE are 405), MCP 2026-07-28
+  (stateless: `server/discover`, the `_meta` envelope, `Mcp-Method`/`Mcp-Name` headers, URL-mode
+  elicitation for approvals) or 2025-11-25 through `initialize`, JSON responses, a bearer token as
+  above. The authorization server prefers Client ID Metadata Documents, still accepts dynamic client
+  registration (send `application_type`), and returns `iss` on every authorization response.

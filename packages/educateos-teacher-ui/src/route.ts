@@ -4,7 +4,8 @@ import { assignHash, readHash, subscribeToHash } from "@gadgets/ui/hash-location
 /** A Teacher Studio screen and the identifiers it shows. */
 export type Route =
   | { screen: "classes" }
-  | { screen: "mcp" }
+  /** AI & MCP access; `approvalId` is the queued request an AI client sent the teacher to decide. */
+  | { screen: "mcp"; approvalId?: string }
   | { screen: "setup"; offeringId: string }
   | { screen: "roster"; offeringId: string }
   | { screen: "modules"; offeringId: string }
@@ -50,7 +51,7 @@ export const routeHref = (route: Route): string => {
     case "classes":
       return "#/";
     case "mcp":
-      return "#/mcp";
+      return route.approvalId === undefined ? "#/mcp" : `#/mcp/${encodeURIComponent(route.approvalId)}`;
     case "setup":
     case "roster":
     case "modules":
@@ -82,7 +83,7 @@ export const routeHref = (route: Route): string => {
 /** The route a hash names. Anything unrecognized is the class list. */
 export const parseRoute = (hash: string): Route => {
   const parts = hash.replace(/^#\/?/, "").split("/").filter((part) => part !== "").map(decodeURIComponent);
-  if (parts[0] === "mcp") return { screen: "mcp" };
+  if (parts[0] === "mcp") return parts[1]?.startsWith("apr_") ? { screen: "mcp", approvalId: parts[1] } : { screen: "mcp" };
   if (parts[0] !== "classes" || parts[1] === undefined) return { screen: "classes" };
   const offeringId = parts[1];
   const [section, id, child, childId] = parts.slice(2);
