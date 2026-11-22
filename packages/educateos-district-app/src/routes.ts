@@ -2071,6 +2071,25 @@ export const ROUTES = {
    * replaces, so an old caller is told 404 rather than handed a ZIP it reads as JSON.
    */
   "admin.exportDistrict": route({ method: "GET", path: "/api/admin/district/export.zip", surface: "admin", download: "application/zip", response: FileDownload }),
+  /**
+   * The directory as a OneRoster 1.1 bulk CSV export for Apple School Manager: one ZIP, named
+   * `oneroster-apple-school-manager.zip`, of `manifest.csv`, `orgs.csv`, `academicSessions.csv`,
+   * `courses.csv`, `classes.csv`, `users.csv` and `enrollments.csv` at its root
+   * (`oneroster.directoryToOneRoster`), for a school with no SIS to upload to ASM over SFTP. It
+   * names every active student and staff member, so it is decided exactly as the district export
+   * is: `export` on the district as a `restricted` resource, which only `admin.district.export`
+   * allows, to a district administrator over HTTP, and audited. It is never an agent or MCP tool.
+   */
+  "admin.exportOneRoster": route({ method: "GET", path: "/api/admin/roster-export/oneroster", surface: "admin", download: "application/zip", response: FileDownload }),
+  /**
+   * What `admin.exportOneRoster` would hold, without its rows: how many records of each kind, and
+   * what ASM may refuse or an administrator should fix first, such as a person with no email
+   * address. Decided as the export is.
+   */
+  "admin.oneRosterExportSummary": route({
+    method: "GET", path: "/api/admin/roster-export/oneroster/summary", surface: "admin",
+    response: declared<Pick<oneroster.OneRosterExport, "version" | "counts" | "warnings">>(),
+  }),
   // Guardians (ADR-0012, SCHO-188). Guardian routes are read-only; every read is decided by the
   // policy engine with the guardian as subject, and built from the child's own view.
   "guardian.listChildren": route({ method: "GET", path: "/api/guardian/children", surface: "guardian", response: z.array(GuardianChildBody) }),

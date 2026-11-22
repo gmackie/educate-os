@@ -638,6 +638,14 @@ export function fakeDistrict(options: FakeDistrictOptions = {}): FakeDistrict {
     ...(fakeAuthoring(options.authority ?? "oneroster") as object),
     "me.get": () => ({ principalId: "prn_fk-admin", districtId: "dst_fake", kind: "staff", displayName: "Avery Admin", roles: [], enrollments: [] }) as never,
     "admin.productAnalytics": () => ({ configured: productAnalyticsConfigured, ...productAnalytics }) as never,
+    "admin.oneRosterExportSummary": () => ({
+      version: "1.1",
+      counts: { schools: 2, terms: 1, courses: 3, classes: 3, students: 12, teachers: 3, administrators: 1, enrollments: 15 },
+      warnings: [
+        { code: "missing-email", file: "users.csv", sourcedId: "prn-fk-student-1", message: "no email" },
+        { code: "missing-email", file: "users.csv", sourcedId: "prn-fk-student-2", message: "no email" },
+      ],
+    }) as never,
     "admin.setProductAnalytics": (input: Record<string, unknown>) => {
       const { enabled } = input.body as { enabled: boolean };
       if (enabled && !productAnalyticsConfigured) {
