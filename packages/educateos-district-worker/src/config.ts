@@ -132,6 +132,42 @@ export const DistrictGatekeeperPdpSettings = z.strictObject({
   timeoutMs: z.int().min(100).max(10_000).optional(),
 });
 
+const Base64UrlCoordinate = z.string().regex(/^[A-Za-z0-9_-]{43}$/, "expected a base64url P-256 coordinate");
+
+/**
+ * Optional Attest agent mandate enforcement on `/mcp` tool calls (ADR-0017). A client may send a
+ * root-first chain of `attest.agent-mandate/v1` JWS in `_meta["attest.mandates"]`; it is verified
+ * against these keys and can only narrow what the caller's token and delegation already allow.
+ * There is no live status service: a mandate is active until its `validUntil` unless its payload
+ * digest is in `revokedDigests`.
+ */
+export const DistrictAttestMandateSettings = z.strictObject({
+  /** Public ES256 (P-256) keys trusted to sign mandates. */
+  trustedIssuers: z.array(z.strictObject({
+    /** The mandate `issuer` (for a delegate agent, its HTTPS client ID). */
+    issuer: z.url({ protocol: /^https$/ }).max(2048),
+    /** The JWS `kid`. */
+    kid: z.string().min(1).max(256),
+    /** The public key. A private component is refused. */
+    jwk: z.strictObject({
+      kty: z.literal("EC"),
+      crv: z.literal("P-256"),
+      x: Base64UrlCoordinate,
+      y: Base64UrlCoordinate,
+      kid: z.string().max(256).optional(),
+      alg: z.literal("ES256").optional(),
+      use: z.literal("sig").optional(),
+    }),
+    /** `root` (default) may issue a chain's first mandate; `delegate` only verifies child links. */
+    role: z.enum(["root", "delegate"]).optional(),
+  })).min(1).max(50)
+    .refine((keys) => new Set(keys.map((k) => `${k.issuer} ${k.kid}`)).size === keys.length, "issuer and kid pairs repeat"),
+  /** When true, every `/mcp` tool call must carry a valid chain. Either way, a chain sent is enforced. */
+  require: z.boolean().default(false),
+  /** Payload digests (lowercase SHA-256 hex) of revoked mandates. */
+  revokedDigests: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(1000).optional(),
+});
+
 /**
  * Opt-in GATE-12 hash-chained decision ledger (ADR-0017). When enabled, every policy decision the
  * district audits is also appended, in the same SQLite transaction as its audit row, as a salted
@@ -303,6 +339,11 @@ export const DistrictWorkerConfig = z.strictObject({
    * Absent (the default), no ledger is kept and the ledger routes answer `not-found`.
    */
   decisionLedger: DistrictDecisionLedgerSettings.optional(),
+  /**
+   * Optional Attest agent mandate enforcement on `/mcp` tool calls (ADR-0017). Only narrows; has
+   * no effect without `mcp`.
+   */
+  attestMandates: DistrictAttestMandateSettings.optional(),
   /**
    * Demo districts only (SCHO-326): the showcase an administrator may seed and present
    * (`/api/demo/showcase/*`, see showcase.ts). It takes effect only when the Worker's committed

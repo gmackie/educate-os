@@ -33,7 +33,14 @@ import {
   type AccessSignInResolution,
   type EmailKeyedUserMatch,
 } from "@educateos/identity";
-import { academicSchoolTools, createGatekeeperHttpOverlay, SchoolToolRunner, type ExternalPolicyOverlay } from "@educateos/policy";
+import {
+  academicSchoolTools,
+  AttestMandateGate,
+  createGatekeeperHttpOverlay,
+  SchoolToolRunner,
+  staticMandateTrust,
+  type ExternalPolicyOverlay,
+} from "@educateos/policy";
 import { decisionRootAnchor, districtDecisionLedger, type DistrictDecisionLedger } from "./decision-ledger.ts";
 import { analyticsSettings, authorityFor, classroomCourseOf, cloudflareAnalytics, createDistrictApp, PublisherTrust, readProductAnalyticsDeployment, type ClassroomGradeSource, type DistrictApp, type DistrictAppOptions, type RosterSourceFactory } from "@educateos/district-app";
 import { clever, googleclassroom } from "@educateos/integrations";
@@ -692,11 +699,27 @@ function startDistrictMcp(
   const descriptors = lmsSchoolToolDescriptors(app, stores.directory, directory);
   const settings = config.mcp;
   const allowDrafts = settings?.allowDrafts === true;
+  // Attest agent mandates (ADR-0017): the OAuth scopes a mandated call must also hold. Nathan's
+  // scopes name the effect; the built-in and external issuers grant `mcp:tools` alone.
+  const mandateGate = settings === undefined || config.attestMandates === undefined
+    ? undefined
+    : new AttestMandateGate({
+      audience: `${settings.origin}/mcp`,
+      require: config.attestMandates.require,
+      ports: staticMandateTrust({
+        trustedIssuers: config.attestMandates.trustedIssuers,
+        ...(config.attestMandates.revokedDigests === undefined ? {} : { revokedDigests: config.attestMandates.revokedDigests }),
+      }),
+      requiredScopes: settings.mode === "nathan"
+        ? (effect) => [effect === "read" ? "lms:read" : effect === "draft" ? "lms:draft" : "lms:write"]
+        : () => [MCP_SCOPE],
+    });
   const mcpRunner = new SchoolToolRunner({
     engine: app.engine,
     tools: descriptors.map((d) => d.tool),
     approvals: { store: stores.toolApprovals },
     ...(gatekeeperOverlay === undefined ? {} : { overlay: gatekeeperOverlay }),
+    ...(mandateGate === undefined ? {} : { mandates: mandateGate, audit: stores.audit }),
   });
   const catalogEntries = describeMcpCatalog(descriptors, allowDrafts);
 
@@ -778,6 +801,13 @@ function startDistrictMcp(
         // Scoped personal bearer tokens (`edum_*`) still work alongside Nathan or external OAuth issuers.
         if (token.startsWith("edum_")) return builtInOAuth.authenticate(token);
         return upstreamAuth.authenticate(token);
+      },
+      // The same, with the token's verified OAuth client for binding Attest mandate chains.
+      authenticateWithGrant: async (token: string) => {
+        if (token.startsWith("edum_")) return builtInOAuth.authenticateWithGrant(token);
+        return upstreamAuth.authenticateWithGrant !== undefined
+          ? upstreamAuth.authenticateWithGrant(token)
+          : { principal: await upstreamAuth.authenticate(token) };
       },
     }
     : builtInOAuth;
