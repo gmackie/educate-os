@@ -1,3 +1,4 @@
+import type { AccountOwnerTicket } from "./account-owner.ts";
 import type { GadgetAssessmentResponse } from "@educateos/district-app";
 // The EducateOS district Worker (SCHO-171): the district application (`@educateos/district-app`)
 // deployed over Durable Object storage. It serves the district's `/api` surface, and two service
@@ -104,6 +105,11 @@ export class DistrictSchoolTools extends WorkerEntrypoint<Cloudflare.Env> implem
     return districtObject(this.env, this.ctx.exports).listTools();
   }
 
+  /** Whom a new School account acts as: the principal a live owner ticket names, consumed, or `null`. */
+  async redeemAccountOwnerTicket(ticket: string, vendorId: string): Promise<VerifiedPrincipal | null> {
+    return districtObject(this.env, this.ctx.exports).redeemAccountOwnerTicket(ticket, vendorId);
+  }
+
   /** Runs one tool call for `subject` as an agent's: reads answer at once, writes are queued. */
   async callTool(subject: VerifiedPrincipal, name: string, args: unknown): Promise<SchoolToolOutcome> {
     return districtObject(this.env, this.ctx.exports).callTool(subject, name, args);
@@ -180,6 +186,15 @@ export class DistrictPrincipalResolver extends WorkerEntrypoint<Cloudflare.Env> 
    */
   async principalStanding(principalId: string): Promise<{ outcome: "active" | "inactive" }> {
     return districtObject(this.env, this.ctx.exports).principalStanding(principalId);
+  }
+
+  /**
+   * A single-use ticket naming `principalId` the owner of one new account of connector `vendorId`,
+   * which the Workshop passes to that connector's `createAccount` (`account-owner.ts`); `refused`
+   * unless the principal is an active person of the district now.
+   */
+  async issueAccountOwnerTicket(principalId: string, vendorId: string): Promise<AccountOwnerTicket> {
+    return districtObject(this.env, this.ctx.exports).issueAccountOwnerTicket(principalId, vendorId);
   }
 
   /** Matches existing email-keyed Workshop users to the district's people. Links nothing. */

@@ -49,6 +49,14 @@ export const WorkshopPolicySettings = z.strictObject({
     resourceUrlPatterns: z.array(z.string().min(1).max(2048)).min(1),
   })).optional(),
   /**
+   * Connectors whose every account acts only as the person who holds it, with their own district
+   * access and nothing more: the EducateOS connector, whose School account is bound to the principal
+   * the district resolved from that person's own sign-in. Any active staff member or student may
+   * connect one for themself, naming no resource patterns, as the Workshop does when it provisions
+   * the account by default. List no connector whose account reaches anything else.
+   */
+  personalConnectors: z.array(identifier).optional(),
+  /**
    * Which active kinds may perform which workspace actions. Absent or empty denies them all, so
    * every Gadget, agent turn and share is refused (SCHO-309). Executing grants are only safe because
    * the Workshop restarts whatever a principal holds once they leave this list or lose standing.
@@ -104,6 +112,10 @@ export async function authorizeWorkshopCapability(
     const action = request.action;
     const granted = (settings.workspaceActions ?? []).some((g) => g.kind === principal.kind && g.actions.includes(action));
     return granted ? { outcome: "allow" as const } : denied;
+  }
+  if (request.action === "gatekeeper.connect" && (request.resourceUrlPatterns ?? []).length === 0 &&
+    (settings.personalConnectors ?? []).includes(request.vendorId)) {
+    return { outcome: "allow" as const };
   }
   if ((request.action === "gatekeeper.connect" || request.action === "resource.acquire") &&
     teacherMayUseConnector(settings, request, principal.kind === "staff" &&

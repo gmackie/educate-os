@@ -1,8 +1,9 @@
 # EducateOS gatekeeper
 
 `gatekeeper-educateos` (package `@educateos/gatekeeper`, roadmap A02b, SCHO-57) gives a Workshop
-agent the district's school tools. A person connects their school account once. Their agents then
-get a `SCHOOL` binding (`SchoolToolsSession` in `src/types.d.ts`) with two methods: `listTools()`
+agent the district's school tools. A person gets their school account by default where the Workshop
+signs people in as district principals, and connects it once elsewhere (see "How a person gets an
+account"). Their agents then get a `SCHOOL` binding (`SchoolToolsSession` in `src/types.d.ts`) with two methods: `listTools()`
 and `callTool(name, args)`. Every call acts as the district principal the account was verified
 as, and is decided by the same `@educateos/policy` engine and `SchoolToolRunner` as the district's
 HTTP routes.
@@ -38,13 +39,45 @@ HTTP routes.
   strategy A). A read reveals what the account's principal may see. The gatekeeper has no way to
   show that a collaborator is entitled to the same student records.
 
-## Why accounts are connected, not auto-provisioned
+## How a person gets an account
 
-`autoProvisionsAccount` is not set. `createAccount()` takes no user identity by design: an
-auto-provisioned account cannot know which person it is for. A school account must act as one
-district principal, and the only trustworthy source of that principal is the district's own
-sign-in. The Workshop's user identity is not enough, because it is keyed by email address, and
-ADR-0003 rules email out as an identity. So the account is connected:
+A school account must act as one district principal, and the only trustworthy source of that
+principal is the district itself. The Workshop's own user identity is not enough where it is keyed by
+email address, because ADR-0003 rules email out as an identity. So there are two ways in, and both
+end with the district naming the principal.
+
+### By default, where the Workshop signs people in as principals
+
+On a school deployment the Workshop binds the district's principal resolver (`PRINCIPAL_RESOLVER`),
+so each user *is* a district principal, resolved from their own Access sign-in. There the vendor
+declares `autoProvisionsAccount` with `accountOwner: "principal"`, and every person gets their
+School account with nothing to connect:
+
+1. The Workshop asks the district's resolver for a single-use **owner ticket** for the user's
+   principal, read from the user's own storage (`PrincipalResolver.issueAccountOwnerTicket`). The
+   district refuses unless that person is active now.
+2. It passes the ticket, opaque to it, to `GatekeeperVendor.createAccount(ownerTicket)`.
+3. The gatekeeper redeems it through its own `EDUCATEOS_DISTRICT` binding
+   (`SchoolToolService.redeemAccountOwnerTicket`). The district consumes it, checks it was issued
+   for this connector and is under two minutes old, checks the person is still active, and names
+   the principal. The new account is bound to that principal (`EducateOsAccountObject.bindOwner`).
+
+Nothing a person, page or agent sends names the principal: the resolver issues tickets only to the
+Workshop backend, for the principal that backend signed in, and only the gatekeeper's district
+binding can redeem them. A ticket the district does not recognize creates no account. The
+district's tickets are covered by the district Worker's `account-owner.test.ts`.
+
+Whether everyone gets the account is the deployment administrator's choice, as for any
+auto-provisioned connector (`/admin` → Gatekeepers): **Enabled** gives it to every user and keeps it
+in every chat, **Optional** (the default) offers it in onboarding, switched on, and on the
+Connectors page. Under a capability policy the district must also allow it, with
+`workshopPolicy.personalConnectors: ["educateos"]` (see
+`docs/educateos/security/district-workshop-capability-policy.md`).
+
+### By connecting, everywhere else
+
+Where no principal resolver is bound, the Workshop treats the connector as an ordinary one and
+offers its connect flow:
 
 1. `connectAccount` creates a `EducateOsAccountObject` with a single-use nonce. It returns
    `<BASE_URL>/connect/<account>/<nonce>`.
@@ -135,7 +168,8 @@ until a district deployment binds `EDUCATEOS_DISTRICT`.
   cross-district calls, school pages included, are denied. `DistrictApp.serveAs` itself is
   covered by the district application's `serve-as.test.ts` and over a real binding by the district
   Worker's suite.
-- `__tests__/workerd/` runs the Worker itself: the connect flow, and the facet installed through
+- `__tests__/workerd/` runs the Worker itself: the connect flow, accounts created from owner
+  tickets (once, only for this connector, only as the ticket's person), and the facet installed through
   `ctx.facets` as the overseer installs it. The district sits behind a real `EDUCATEOS_DISTRICT`
   service binding.
 - The pilot gate's `s14.tool-identity/mcp-surface` check drives the session over the district

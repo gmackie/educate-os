@@ -182,6 +182,34 @@ describe("district policy domain adapter", () => {
     });
   });
 
+  it("lets every active person connect their own account of a personal connector, and nothing more", async () => {
+    await runInDurableObject(env.DISTRICT.getByName("policy-personal-connectors"), async (instance) => {
+      const app = await instance.districtApp();
+      const settings = { ...TEST_CONFIG.workshopPolicy!, personalConnectors: ["educateos"] };
+      const check = async (request: WorkshopCapabilityDescriptor) => (await authorizeWorkshopCapability(app, settings, request)).outcome;
+      const own = { action: "gatekeeper.connect", vendorId: "educateos" } as const;
+      for (const userId of [student, teacher, admin, "principal:prn_nf-principal-high"]) {
+        expect(await check({ ...own, userId })).toBe("allow");
+        expect(await check({ ...own, resourceUrlPatterns: [], userId })).toBe("allow");
+      }
+      // Patterns, another connector, or a resource are not personal; a student or teacher is refused them.
+      for (const request of [
+        { ...own, resourceUrlPatterns: ["school://approved"] }, { ...own, vendorId: "google" }, { ...own, vendorId: "EducateOS" },
+        { action: "resource.acquire", vendorId: "educateos", resource: "SchoolTools" },
+      ] as const) {
+        for (const userId of [student, teacher]) expect(await check({ ...request, userId })).toBe("deny");
+      }
+      // Without the grant, connecting it stays a district administration power.
+      expect((await authorizeWorkshopCapability(app, TEST_CONFIG.workshopPolicy, { ...own, userId: teacher })).outcome).toBe("deny");
+      // A person who is no longer active gets nothing.
+      const { snapshot, version } = await app.stores.directory.load();
+      await app.stores.directory.commit({ ...snapshot,
+        principals: snapshot.principals.map((p) => p.id === "prn_nf-student-amara" ? { ...p, status: "graduated" as const } : p),
+      }, version);
+      expect(await check({ ...own, userId: student })).toBe("deny");
+    });
+  });
+
   it("keeps an exact grant exact when a vendor-wide grant covers another connector", async () => {
     await runInDurableObject(env.DISTRICT.getByName("policy-mixed-connectors"), async (instance) => {
       const app = await instance.districtApp();
@@ -195,6 +223,9 @@ describe("district policy domain adapter", () => {
 
   it("validates connector grants strictly", () => {
     const base = TEST_CONFIG.workshopPolicy!;
+    expect(WorkshopPolicySettings.safeParse({ ...base, personalConnectors: ["educateos"] }).success).toBe(true);
+    expect(WorkshopPolicySettings.safeParse({ ...base, personalConnectors: [""] }).success).toBe(false);
+    expect(WorkshopPolicySettings.safeParse({ ...base, personalConnectors: "educateos" }).success).toBe(false);
     expect(WorkshopPolicySettings.safeParse({ ...base, connectors: [{ vendorId: "google", access: "all" }] }).success).toBe(true);
     for (const grant of [
       { vendorId: "google", access: "some" }, { vendorId: "", access: "all" }, { access: "all" },
