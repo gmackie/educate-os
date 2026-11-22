@@ -233,7 +233,16 @@ export function lmsSchoolToolDescriptors(
             case "set_offering_archived":
               return ids.offeringId ? offeringTarget(store, ids.offeringId, "offering", "district-internal", ids.offeringId) : undefined;
             case "my_enrollments":
-              return districtRead("enrollment", context.principal.principalId);
+              // A person's own enrollments are course records: `course.owner.read-own` allows them
+              // to their owner, which a district-internal target would never match.
+              return {
+                resource: {
+                  kind: "enrollment",
+                  classification: "course",
+                  scope: districtScope,
+                  ownerPrincipalId: context.principal.principalId,
+                },
+              };
             case "get_roster":
             case "create_enrollment":
               return ids.offeringId ? offeringTarget(store, ids.offeringId, "enrollment", "course") : undefined;

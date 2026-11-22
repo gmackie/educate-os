@@ -5,7 +5,7 @@ import { plannerRuntimeLifecycle } from "./planner-runtime-lifecycle.ts";
 // Durable Object shell around it.
 import { createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
 import { createSchoolMcpApi, type McpAuthenticator } from "@educateos/external-mcp";
-import { describeMcpCatalog, lmsSchoolToolDescriptors } from "@educateos/external-mcp/lms-tools";
+import { describeMcpCatalog, lmsSchoolToolDescriptors, type LmsToolDescriptor } from "@educateos/external-mcp/lms-tools";
 import {
   BUILTIN_OAUTH_AUTHORIZE_PATH,
   BUILTIN_OAUTH_BYPASS_PATHS,
@@ -28,7 +28,7 @@ import {
   type AccessSignInResolution,
   type EmailKeyedUserMatch,
 } from "@educateos/identity";
-import { academicSchoolTools, SchoolToolRunner } from "@educateos/policy";
+import { SchoolToolRunner } from "@educateos/policy";
 import { analyticsSettings, authorityFor, classroomCourseOf, cloudflareAnalytics, createDistrictApp, PublisherTrust, readProductAnalyticsDeployment, type ClassroomGradeSource, type DistrictApp, type DistrictAppOptions, type RosterSourceFactory } from "@educateos/district-app";
 import { clever, googleclassroom } from "@educateos/integrations";
 import { durableDistrictStores, type DistrictSqlStorage } from "@educateos/district-app/durable-stores";
@@ -489,9 +489,12 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
   });
 
   const directory = new AcademicDirectory({ store: stores.directory, authority, authorizer: app.engine });
+  // One tool catalog for every agent surface: the EducateOS connector in the AI workspace gets the
+  // same tools as the MCP endpoint, decided by the same runner rules and approval queue.
+  const toolDescriptors = lmsSchoolToolDescriptors(app, stores.directory, directory);
   const runner = new SchoolToolRunner({
     engine: app.engine,
-    tools: academicSchoolTools(stores.directory, directory),
+    tools: toolDescriptors.map((d) => d.tool),
     approvals: { store: stores.toolApprovals },
   });
   const authenticateBrowser = async (request: Request) => {
@@ -580,7 +583,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     tools,
     lti,
     principals,
-    mcp: startDistrictMcp(storage, config, stores, app, directory, authenticateBrowser, seams.mcpKeys),
+    mcp: startDistrictMcp(storage, config, stores, app, toolDescriptors, authenticateBrowser, seams.mcpKeys),
     showcase: showcase === undefined ? undefined : startDistrictShowcase({
       app,
       verifyRequest,
@@ -609,11 +612,10 @@ function startDistrictMcp(
   config: DistrictWorkerConfig,
   stores: ReturnType<typeof durableDistrictStores>,
   app: DistrictApp,
-  directory: AcademicDirectory,
+  descriptors: readonly LmsToolDescriptor[],
   authenticateBrowser: (request: Request) => Promise<{ principalId: import("@educateos/contracts").PrincipalId; districtId: import("@educateos/contracts").DistrictId } | null>,
   keys: JWTVerifyGetKey | undefined,
 ): District["mcp"] {
-  const descriptors = lmsSchoolToolDescriptors(app, stores.directory, directory);
   const settings = config.mcp;
   const allowDrafts = settings?.allowDrafts === true;
   const mcpRunner = new SchoolToolRunner({
