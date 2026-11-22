@@ -31,7 +31,7 @@ import { Output } from "../output.ts";
 import { type Prompter, PromptCancelled, streamPrompter } from "../prompter.ts";
 import { secretEnvName } from "../run.ts";
 import { CLIENT_GUIDES, withUrl } from "./clients.ts";
-import { isBuiltInMcp, isNathanMcp, MCP_GATEKEEPERS, type McpFacts, mcpAuthorizationServerOf, mcpFacts, mcpIssuerOf, mcpResource } from "./facts.ts";
+import { type DistrictFacts, isBuiltInMcp, isNathanMcp, MCP_GATEKEEPERS, type McpFacts, mcpAuthorizationServerOf, mcpFacts, mcpIssuerOf, mcpResource } from "./facts.ts";
 import { endpointProblem, type EndpointProbe, probeAuthorizationServer, probeDistrictEndpoint, probeMcpServer } from "./probe.ts";
 
 declare const __LAUNCH_VERSION__: string | undefined;
@@ -108,6 +108,11 @@ function parse(argv: string[]) {
       "portal-url": { type: "string" },
       "portal-name": { type: "string" },
       "portal-auth": { type: "string" },
+      origin: { type: "string" },
+      tenant: { type: "string" },
+      protocol: { type: "string" },
+      "action-prefix": { type: "string" },
+      "timeout-ms": { type: "string" },
       yes: { type: "boolean", short: "y" },
       offline: { type: "boolean" },
       json: { type: "boolean" },
@@ -176,6 +181,11 @@ export async function mcpMain(io: CliIo, argv: string[]): Promise<number> {
   }
   if (values["portal-auth"] !== undefined && !(PORTAL_AUTH_MODES as readonly string[]).includes(values["portal-auth"])) {
     io.stderr.write(`unknown --portal-auth ${values["portal-auth"]}: one of ${PORTAL_AUTH_MODES.join(", ")}\n`);
+    return 2;
+  }
+  const gatekeeperFlag = GATEKEEPER_FLAGS.find((name) => values[name] !== undefined);
+  if (gatekeeperFlag !== undefined) {
+    io.stderr.write(`--${gatekeeperFlag} is for launch-educate-os gatekeeper enable\n`);
     return 2;
   }
   const portalFlag = ["portal-url", "portal-name", "portal-auth"].find((name) => values[name as keyof Values] !== undefined);
@@ -307,6 +317,7 @@ async function status(context: Context): Promise<number> {
 
   report.heading("District MCP endpoint: outside AI clients call your district");
   reportEndpointConfig(report, facts);
+  reportPolicyLayers(report, facts);
   const resource = mcpResource(facts);
   if (values.offline) report.check("live", "info", "skipped (--offline)");
   else if (facts.district !== undefined) reportEndpointProbe(report, facts, await probeDistrictEndpoint(context.fetch, resource), resource);
@@ -481,6 +492,208 @@ async function clients(context: Context): Promise<number> {
   out.line("Built-in Cloudflare OAuth 2.1 requires no external authorization server: apply your answers and");
   out.line("open /admin/#/mcp (or /teach/#/mcp) to manage tokens, delegations, and pending write approvals.");
   return report.failed === 0 ? 0 : 1;
+}
+
+// ---- the Gatekeeper PDP overlay ----------------------------------------------------------------
+
+/** The flags only `gatekeeper enable` takes. */
+const GATEKEEPER_FLAGS = ["origin", "tenant", "protocol", "action-prefix", "timeout-ms"] as const;
+/** Gatekeeper wire protocols, as `DISTRICT_CONFIG.gatekeeperPdp.protocol` names them. */
+const GATEKEEPER_PROTOCOLS = ["tenant-authorize", "authzen"] as const;
+const GATEKEEPER_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+
+export const GATEKEEPER_USAGE = `launch-educate-os gatekeeper: the Gatekeeper policy overlay on your district's tool calls
+
+Usage:
+  npx launch-educate-os gatekeeper status    what DISTRICT_CONFIG says about the Gatekeeper overlay and
+                                             Attest agent mandates (answers file only)
+  npx launch-educate-os gatekeeper enable    ask a district-owned Gatekeeper PDP about every school and
+                                             MCP tool call, after EducateOS's own policy allows it
+  npx launch-educate-os gatekeeper disable   turn the overlay off in your answers file
+
+Options:
+  --config <file>        the answers file (default ./${ANSWERS_FILE})
+  --origin <url>         enable: the Gatekeeper Worker's bare https:// origin
+  --tenant <id>          enable: the Gatekeeper tenant mapped to this district
+  --protocol <p>         enable: ${GATEKEEPER_PROTOCOLS.join(" (default) or ")} (OpenID AuthZEN)
+  --action-prefix <p>    enable: prefix of the action keys sent (default educateos.mcp)
+  --timeout-ms <n>       enable: per-call timeout, 100 to 10000 (default 2500)
+  --yes                  enable/disable: save without asking (needed without a terminal)
+  --json                 one JSON event per line on stdout; human text goes to stderr
+  -h, --help             this help
+
+The overlay can only narrow: it can deny a call, hold it for approval or ask for an Attest
+presentation, never allow what EducateOS refuses, and an unreachable Gatekeeper refuses the call.
+Nothing here changes Cloudflare: apply the answers with npx launch-educate-os --config <file>.`;
+
+/** Reports the narrowing policy layers DISTRICT_CONFIG turns on: the Gatekeeper overlay and Attest mandates. */
+function reportPolicyLayers(report: Report, facts: McpFacts): void {
+  const district = facts.district;
+  if (district?.config === undefined) return;
+  const pdp = district.gatekeeperPdp;
+  report.check("gatekeeper", pdp ? "ok" : "info", pdp
+    ? `Gatekeeper overlay on: tenant ${pdp.tenant} at ${pdp.origin} (${pdp.protocol ?? "tenant-authorize"}); it can only narrow, and fails closed`
+    : "off: no Gatekeeper overlay (npx launch-educate-os gatekeeper enable turns it on)");
+  const mandates = district.attestMandates;
+  report.check("mandates", mandates === undefined ? "info" : mandates.keys > 0 ? "ok" : "fail", mandates === undefined
+    ? "off: a tool call that carries an Attest mandate chain is refused, since none can be verified"
+    : mandates.keys === 0
+      ? "attestMandates has no trustedIssuers, which the district refuses to start with"
+      : `Attest agent mandates enforced with ${mandates.keys} trusted key(s); ${mandates.require ? "every /mcp tool call must carry a chain" : "a chain is checked when a client sends one"}`);
+}
+
+/** Runs `launch-educate-os gatekeeper ...` (`argv` after `gatekeeper`) and resolves to its exit code. Never throws. */
+export async function gatekeeperMain(io: CliIo, argv: string[]): Promise<number> {
+  let values: Values;
+  let positionals: string[];
+  try {
+    ({ values, positionals } = parse(argv));
+  } catch (error) {
+    io.stderr.write(`${error instanceof Error ? error.message : "bad arguments"}\n\n${GATEKEEPER_USAGE}\n`);
+    return 2;
+  }
+  const sub = positionals[0];
+  if (values.help || sub === undefined || sub === "help") {
+    (sub === undefined && !values.help ? io.stderr : io.stdout).write(`${GATEKEEPER_USAGE}\n`);
+    return sub === undefined && !values.help ? 2 : 0;
+  }
+  if (!["status", "enable", "disable"].includes(sub) || positionals.length > 1) {
+    io.stderr.write(`unknown command: gatekeeper ${positionals.join(" ")}\n\n${GATEKEEPER_USAGE}\n`);
+    return 2;
+  }
+  const out = new Output({ json: values.json === true, out: io.stdout, err: io.stderr });
+  const interactive = io.stdin.isTTY === true && io.stdout.isTTY === true && !values.json;
+  const prompter = interactive ? streamPrompter({ input: io.stdin, output: io.stdout }) : undefined;
+  const context: Context = {
+    io, values, out, prompter,
+    fetch: io.fetch ?? fetch.bind(globalThis),
+    answersPath: resolve(io.cwd, values.config ?? ANSWERS_FILE),
+  };
+  try {
+    if (sub === "status") {
+      const facts = mcpFacts(await loadAnswers(context, "gatekeeper status"));
+      const report = new Report(out);
+      out.line(`EducateOS at ${facts.origin} (from ${context.answersPath})`);
+      report.heading("Policy layers on school and MCP tool calls");
+      if (facts.district === undefined) report.check("gatekeeper", "info", "this install has no district service (the LMS), so there are no school tool calls");
+      else if (facts.district.config === undefined) report.check("config", "fail", "the district service's DISTRICT_CONFIG in the answers is not JSON");
+      else reportPolicyLayers(report, facts);
+      return report.failed === 0 ? 0 : 1;
+    }
+    return sub === "enable" ? await enableGatekeeper(context) : await disableGatekeeper(context);
+  } catch (error) {
+    if (error instanceof PromptCancelled) {
+      out.line();
+      out.line("Stopped. Nothing was changed.");
+      return 130;
+    }
+    out.error(error);
+    return 1;
+  } finally {
+    prompter?.close();
+  }
+}
+
+/** The district service with a readable DISTRICT_CONFIG, or why not. */
+function readableDistrict(facts: McpFacts): DistrictFacts {
+  if (facts.district === undefined) {
+    throw new EducateOsError("validation-failed", "This install has no district LMS service enabled; install the district LMS first.");
+  }
+  if (facts.district.config === undefined) {
+    throw new EducateOsError("validation-failed", "the district service's DISTRICT_CONFIG in the answers is not JSON");
+  }
+  return facts.district;
+}
+
+/** A change that sets (or, with `undefined`, removes) one top-level DISTRICT_CONFIG field. */
+function districtConfigChange(district: DistrictFacts, field: string, value: unknown, description: string): Change {
+  return {
+    description,
+    apply: (install) => {
+      const services = install.services as Record<string, { vars: Record<string, string> }>;
+      const vars = services[district.pkg]!.vars;
+      const text = vars.DISTRICT_CONFIG!;
+      const json = JSON.parse(text) as Record<string, unknown>;
+      if (value === undefined) delete json[field];
+      else json[field] = value;
+      vars.DISTRICT_CONFIG = JSON.stringify(json, null, text.includes("\n") ? 2 : undefined);
+    },
+  };
+}
+
+async function enableGatekeeper(context: Context): Promise<number> {
+  const { values, out } = context;
+  const report = new Report(out);
+  const answers = await loadAnswers(context, "gatekeeper enable");
+  const facts = mcpFacts(answers);
+  const district = readableDistrict(facts);
+  const rawOrigin = values.origin;
+  if (rawOrigin === undefined) {
+    throw new EducateOsError("validation-failed", "gatekeeper enable requires --origin https://gatekeeper.<your-domain>");
+  }
+  const problem = endpointProblem(rawOrigin);
+  if (problem !== undefined) throw new EducateOsError("validation-failed", `--origin ${rawOrigin}: ${problem}`);
+  const origin = new URL(rawOrigin.trim()).origin;
+  if (new URL(rawOrigin.trim()).pathname !== "/" || new URL(rawOrigin.trim()).search !== "") {
+    throw new EducateOsError("validation-failed", `--origin ${rawOrigin}: give the bare origin (${origin}), with no path`);
+  }
+  const tenant = values.tenant;
+  if (tenant === undefined || !GATEKEEPER_ID.test(tenant)) {
+    throw new EducateOsError("validation-failed", "gatekeeper enable requires --tenant <id>: letters, digits, '.', '_' or '-', up to 64 characters");
+  }
+  const protocol = values.protocol ?? "tenant-authorize";
+  if (!(GATEKEEPER_PROTOCOLS as readonly string[]).includes(protocol)) {
+    throw new EducateOsError("validation-failed", `unknown --protocol ${protocol}: ${GATEKEEPER_PROTOCOLS.map((p) => `"${p}"`).join(" or ")}`);
+  }
+  const actionPrefix = values["action-prefix"];
+  if (actionPrefix !== undefined && !GATEKEEPER_ID.test(actionPrefix)) {
+    throw new EducateOsError("validation-failed", `--action-prefix ${actionPrefix}: letters, digits, '.', '_' or '-', up to 64 characters`);
+  }
+  const rawTimeout = values["timeout-ms"];
+  const timeoutMs = rawTimeout === undefined ? undefined : Number(rawTimeout);
+  if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 10_000)) {
+    throw new EducateOsError("validation-failed", `--timeout-ms ${rawTimeout}: a whole number of milliseconds from 100 to 10000`);
+  }
+  const desired = {
+    origin,
+    tenant,
+    protocol,
+    ...(actionPrefix === undefined ? {} : { actionPrefix }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  };
+  const changes: Change[] = JSON.stringify(district.gatekeeperPdp) === JSON.stringify(desired)
+    ? []
+    : [districtConfigChange(district, "gatekeeperPdp", desired, `DISTRICT_CONFIG.gatekeeperPdp: ask Gatekeeper tenant ${tenant} at ${origin} (${protocol}) about every tool call EducateOS allows`)];
+  report.heading(`Changes to ${context.answersPath}`);
+  const result = await saveChanges(context, answers, changes, "the answers already turn on this Gatekeeper overlay.");
+  if ("code" in result) return result.code;
+  report.heading("Next steps");
+  const steps = [
+    ...(result.saved ? [applyStep(context)] : []),
+    `Deploy Gatekeeper in this district's own Cloudflare account and create tenant ${tenant} there; bind it to the district Worker as GATEKEEPER to skip the public hop.`,
+    "Write its policies for action keys " + `${actionPrefix ?? "educateos.mcp"}.<tool name>: Gatekeeper can only deny, hold for approval or challenge; EducateOS's own policy still decides first.`,
+    "Check: npx launch-educate-os gatekeeper status",
+  ];
+  steps.forEach((step, index) => out.line(`  ${index + 1}. ${step}`));
+  return 0;
+}
+
+async function disableGatekeeper(context: Context): Promise<number> {
+  const { out } = context;
+  const report = new Report(out);
+  const answers = await loadAnswers(context, "gatekeeper disable");
+  const district = readableDistrict(mcpFacts(answers));
+  const changes = district.gatekeeperPdp === undefined
+    ? []
+    : [districtConfigChange(district, "gatekeeperPdp", undefined, "DISTRICT_CONFIG.gatekeeperPdp: remove (tool calls are decided by EducateOS's own policy alone)")];
+  report.heading(`Changes to ${context.answersPath}`);
+  const result = await saveChanges(context, answers, changes, "the Gatekeeper overlay is already off.");
+  if ("code" in result) return result.code;
+  if (result.saved) {
+    report.heading("Next steps");
+    out.line(`  1. ${applyStep(context)}`);
+  }
+  return 0;
 }
 
 // ---- enable / disable district MCP -------------------------------------------------------------
