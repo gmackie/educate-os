@@ -21,6 +21,10 @@ export type McpLogFields = {
   trust: ServerTrust;
   /** Who chose the endpoint. Distinguishes a user-supplied server from a deployment's own gateway. */
   provenance: "user" | "deployment";
+  /** The outbound policy's short reason code for a verdict other than allow (`pdp.ts`). */
+  pdpReason: string;
+  /** The outbound policy's decision id, for finding the decision in its own ledger. */
+  pdpDecisionId: string;
 };
 
 /** The logger this package expects to be handed. */
