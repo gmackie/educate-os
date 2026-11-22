@@ -123,6 +123,30 @@ being given it again, and `mcp status` fails a token portal whose Worker has non
 hidden-server settings are set by hand in `gatekeeperInputs`. Each grant names one upstream server:
 the connector offers no grant over the whole portal.
 
+### Checking outbound calls with Gatekeeper (optional)
+
+A district running a Gatekeeper Worker (ADR-0017) can have it check every tool call either MCP
+connector makes, before the call runs and again before an approved call is sent. It can only
+narrow: refuse a call, or make a person approve one (even a read-only one) that would otherwise
+run at once or be auto-approved. If Gatekeeper is down, times out, or gives any unclear answer, the
+call is refused. Nothing changes until you set it up.
+
+Set these on the `gatekeeper-mcp` and/or `gatekeeper-mcp-portal` Worker (deployment configuration,
+not `cloudflare.config.ts`; they are not wizard inputs yet):
+
+| Setting | Value |
+| --- | --- |
+| `MCP_PDP_ORIGIN` | Gatekeeper origin, e.g. `https://gatekeeper.northfield.example` |
+| `MCP_PDP_TENANT` | Gatekeeper tenant for the district |
+| `MCP_PDP_TOKEN` (secret) | Credential of the Workshop's PEP principal at Gatekeeper |
+| `MCP_PDP_PROTOCOL` | `tenant-authorize` (default) or `authzen` (then also `MCP_PDP_AUTHZEN_SUBJECT`) |
+| `MCP_PDP` (optional) | Service binding to the Gatekeeper Worker in the same account |
+
+Write policies for actions `workshop.mcp.<tool name>` on resource `mcp:<host><path>`, with purpose
+`mcp.tool.read` or `mcp.tool.write`; return `challenge` / `approval_required` to require a person's
+approval. Tool arguments are never sent. Calls are evaluated as the Workshop's PEP principal, not
+the individual user.
+
 ## 2. Connect AI clients to your district
 
 ```sh
@@ -178,7 +202,18 @@ If you prefer a generic external OAuth authorization server, supply `issuer`, `j
 }
 ```
 
-To layer custom **Gatekeeper** Rego tool policies (and optional **Attest** `attest_presentation` challenges) on top of EducateOS's built-in FERPA/academic floor, add `gatekeeperPdp` to `DISTRICT_CONFIG`:
+To layer custom **Gatekeeper** Rego tool policies (and optional **Attest** `attest_presentation` challenges) on top of EducateOS's built-in FERPA/academic floor, turn on the Gatekeeper overlay:
+
+```sh
+npx launch-educate-os gatekeeper enable --origin https://gatekeeper.northfield.example --tenant northfield
+npx launch-educate-os gatekeeper status     # also shown by mcp status
+npx launch-educate-os gatekeeper disable
+```
+
+`enable` takes `--protocol tenant-authorize|authzen` (default `tenant-authorize`; `authzen` is
+OpenID AuthZEN `/api/access/v1/evaluation`), `--action-prefix` (default `educateos.mcp`, so
+Gatekeeper sees `educateos.mcp.<tool name>`) and `--timeout-ms` (100 to 10000). It writes
+`gatekeeperPdp` to `DISTRICT_CONFIG` in the answers file, like `mcp enable`:
 
 ```json
 "gatekeeperPdp": {
@@ -187,6 +222,50 @@ To layer custom **Gatekeeper** Rego tool policies (and optional **Attest** `atte
   "protocol": "tenant-authorize"
 }
 ```
+
+Gatekeeper runs only after EducateOS's own policy allows a call, and can only deny it, hold it for
+approval or challenge it; an unreachable Gatekeeper refuses the call.
+
+#### Attest agent mandates (optional)
+
+An agent (or a sub-agent it delegates to) acting for a teacher may send an Attest
+`attest.agent-mandate/v1` chain with a tool call: compact ES256 JWS strings, root first, in
+`params._meta["attest.mandates"]` (the same list `@attest/mandates` `verifyPresentation` takes).
+With `attestMandates` in `DISTRICT_CONFIG`, every chain is verified against the listed keys and
+then intersected with the caller's verified OAuth token:
+
+```json
+"attestMandates": {
+  "trustedIssuers": [
+    { "issuer": "https://consent.northfield.example", "kid": "consent-1",
+      "jwk": { "kty": "EC", "crv": "P-256", "x": "…", "y": "…" } },
+    { "issuer": "https://assistant.example/client.json", "kid": "agent-1", "role": "delegate",
+      "jwk": { "kty": "EC", "crv": "P-256", "x": "…", "y": "…" } }
+  ],
+  "require": false,
+  "revokedDigests": []
+}
+```
+
+A call is checked as: subject = the caller's principal ID, tenant = the district ID, audience =
+`<origin>/mcp`, action = `educateos.mcp.<tool name>`, resource = `offering:<id>`, `school:<id>` or
+`district:<id>` (the class, school or district the target belongs to), purpose =
+`educateos.tool-call`, and exactly one term, `effect` (`read`, `draft`, `write`, `publish`, …).
+The leaf mandate's `delegate.clientId` must equal the token's `client_id` (so it must be an
+HTTPS client ID), and the token must hold every scope the call needs: `lms:read`, `lms:draft` or
+`lms:write` by effect in Nathan mode, `mcp:tools` otherwise. Order: EducateOS policy, then the
+mandate, then Gatekeeper, then the approval queue.
+
+A mandate only narrows. A chain that is sent is always enforced, even with `require: false`; a
+chain sent to a district without `attestMandates`, a chain on a personal `edum_*` token (no OAuth
+client to bind), or any invalid, expired, revoked or untrusted chain refuses the call with
+`forbidden`, recorded in the audit trail as `attest-mandate.<reason>`. With `require: true`, every
+`/mcp` tool call must carry a valid chain. Notes: `/mcp` tokens are bearer tokens, so the delegate
+is bound by `client_id`; the leaf's key thumbprint is not proven by DPoP. There is no live status
+service: list a revoked mandate's payload digest in `revokedDigests`, and issue short-lived
+mandates. The launcher reports these settings in `gatekeeper status` but does not edit them.
+
+#### Decision ledger (optional)
 
 To keep a tamper-evident, Gatekeeper GATE-12 compatible **decision ledger** of every policy
 decision (ADR-0017), add `decisionLedger` to `DISTRICT_CONFIG`. It is off unless set:

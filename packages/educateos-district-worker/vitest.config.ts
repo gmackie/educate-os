@@ -5,7 +5,7 @@ import capnwebValidate from "capnweb-validate/vite";
 import { kCurrentWorker } from "miniflare";
 import { defineConfig } from "vitest/config";
 import deployed from "./cloudflare.config.ts";
-import { ACCESS_AUDIENCES, ACCESS_ISSUER, DEMO_OPERATOR_TOKEN, DEVICE_TOKEN_SECRET, HALL_MONITOR_URL, LTI_TOOL_ORIGIN, RECOVERY_TOKEN, TEST_CONFIG } from "./__tests__/fixtures.ts";
+import { ACCESS_AUDIENCES, ACCESS_ISSUER, CLR_KID, DEMO_OPERATOR_TOKEN, DEVICE_TOKEN_SECRET, HALL_MONITOR_URL, LTI_TOOL_ORIGIN, RECOVERY_TOKEN, TEST_CONFIG } from "./__tests__/fixtures.ts";
 
 const { compatibilityDate, compatibilityFlags } = deployed.worker;
 
@@ -24,6 +24,9 @@ const mcpIssuerKey = generateKeyPairSync("ec", { namedCurve: "P-256" });
 // The release key marketplace publisher credentials are signed with (SCHO-209), for this run only:
 // the district pins its public half in MARKETPLACE_TRUST, and the tests sign with its private half.
 const marketplaceKey = generateKeyPairSync("ed25519");
+// The district's CLR issuing key (ADR-0009), and a key it rotated away from, for this run only.
+const clrKey = generateKeyPairSync("ed25519");
+const retiredClrKey = generateKeyPairSync("ed25519");
 const pinned = (key: KeyObject) => {
   const x = key.export({ format: "jwk" }).x!;
   return { keyId: `ed25519-${createHash("sha256").update(Buffer.from(x, "base64url")).digest("base64url")}`, publicKey: x };
@@ -89,6 +92,9 @@ export default defineConfig({
           // Point-in-time recovery (SCHO-373): a test-only token; a district sets one only during a recovery.
           RECOVERY_TOKEN,
           TEST_MARKETPLACE_RELEASE_JWK: JSON.stringify(marketplaceKey.privateKey.export({ format: "jwk" })),
+          // Comprehensive Learner Records (ADR-0009): a test-only issuing key, and a retired one still published.
+          CLR_SIGNING_KEY: JSON.stringify({ ...clrKey.privateKey.export({ format: "jwk" }), kid: CLR_KID }),
+          CLR_RETIRED_KEYS: JSON.stringify([{ ...retiredClrKey.publicKey.export({ format: "jwk" }), kid: "test-clr-2025" }]),
         },
         durableObjects: {
           // The Worker reaches the district through ctx.exports; the tests restart it through this binding.
@@ -96,6 +102,8 @@ export default defineConfig({
           // Riverbend as its demo Worker runs it, with and without the operator token (SCHO-326).
           RIVERBEND: { className: "RiverbendDistrictObject", useSQLite: true },
           RIVERBEND_WITHOUT_TOKEN: { className: "RiverbendWithoutTokenDistrictObject", useSQLite: true },
+          // Northfield with DISTRICT_CONFIG.clr but no CLR_SIGNING_KEY (ADR-0009).
+          WITHOUT_CLR_KEY: { className: "WithoutClrKeyDistrictObject", useSQLite: true },
         },
         serviceBindings: {
           WORKSHOP_POLICY: { name: kCurrentWorker, entrypoint: "DistrictWorkshopCapabilityPolicy" },

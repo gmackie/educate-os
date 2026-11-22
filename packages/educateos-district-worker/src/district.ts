@@ -33,7 +33,13 @@ import {
   type AccessSignInResolution,
   type EmailKeyedUserMatch,
 } from "@educateos/identity";
-import { createGatekeeperHttpOverlay, SchoolToolRunner, type ExternalPolicyOverlay } from "@educateos/policy";
+import {
+  AttestMandateGate,
+  createGatekeeperHttpOverlay,
+  SchoolToolRunner,
+  staticMandateTrust,
+  type ExternalPolicyOverlay,
+} from "@educateos/policy";
 import { decisionRootAnchor, districtDecisionLedger, type DistrictDecisionLedger } from "./decision-ledger.ts";
 import { analyticsSettings, authorityFor, classroomCourseOf, cloudflareAnalytics, createDistrictApp, PublisherTrust, readProductAnalyticsDeployment, type ClassroomGradeSource, type DistrictApp, type DistrictAppOptions, type RosterSourceFactory } from "@educateos/district-app";
 import { clever, googleclassroom } from "@educateos/integrations";
@@ -58,6 +64,8 @@ import { DurableObjectRecordTable } from "@educateos/lti-district/durable-object
 // Demo showcase (SCHO-326)
 import { showcaseEnabled, startDistrictShowcase, withShowcaseReadings, type DistrictShowcase, type ShowcaseEvent } from "./showcase.ts";
 import { demoOperatorEnabled, startDemoOperator, type DemoOperator, type DemoOperatorEvent } from "./demo-operator.ts";
+// Comprehensive Learner Record (ADR-0009)
+import { startDistrictClr, type DistrictClrService } from "./clr.ts";
 
 /** The district application and its school tools. */
 export interface District {
@@ -77,6 +85,8 @@ export interface District {
   demoOperator: DemoOperator | undefined;
   /** The decision ledger's scheduled sealing, when `DISTRICT_CONFIG.decisionLedger` turns the ledger on (ADR-0017). */
   decisionLedger: DistrictDecisionLedger | undefined;
+  /** The Comprehensive Learner Record issuer's public documents, when the district configures one (ADR-0009, see clr.ts). */
+  clr: DistrictClrService | undefined;
 }
 
 /** The paths the organization MCP endpoint and its built-in OAuth 2.1 server answer. */
@@ -165,6 +175,11 @@ export interface DistrictSettings {
   // Product analytics (SCHO-350)
   /** `PRODUCT_ANALYTICS`, the analytics service the district's pages may send usage events to, as JSON. Without it analytics stays off. */
   productAnalytics?: string | undefined;
+  // Comprehensive Learner Record (ADR-0009)
+  /** `CLR_SIGNING_KEY`, the active private Ed25519 issuing JWK. Without it, or `DISTRICT_CONFIG.clr`, no CLR is issued. */
+  clrSigningKey?: string | undefined;
+  /** `CLR_RETIRED_KEYS`, the public JWKs of rotated issuing keys, as a JSON array. */
+  clrRetiredKeys?: string | undefined;
 }
 
 /** What a district reaches outside its storage. */
@@ -464,6 +479,12 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
   const ltiPlatform = settings.ltiToolOrigin !== undefined && settings.ltiToolOrigin !== "" && ltiPlatformEnabled(settings.ltiPlatform);
   // Demo showcase (SCHO-326): on only where the configuration and the deployment both name it.
   const showcase = showcaseEnabled(config.demo, settings.demoShowcase);
+  const clr = await startDistrictClr(storage, {
+    config: config.clr,
+    districtName: (await stores.directory.load()).snapshot.district.name,
+    signingKey: settings.clrSigningKey,
+    retiredKeys: settings.clrRetiredKeys,
+  });
   const app = await createDistrictApp({
     stores,
     verifyRequest,
@@ -484,6 +505,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     ...(seams.onUnreadableConfigRevision === undefined ? {} : { onUnreadableConfigRevision: seams.onUnreadableConfigRevision }),
     ...(seams.onDistrictExported === undefined ? {} : { onDistrictExported: seams.onDistrictExported }),
     ...(seams.onStudentArchiveExported === undefined ? {} : { onStudentArchiveExported: seams.onStudentArchiveExported }),
+    ...(clr === undefined ? {} : { clr }),
     authority,
     // Scheduled roster sync (SCHO-203)
     rosterSource: workerRosterSource(settings.cleverDistrictToken, seams.rosterFetch ?? ((input, init) => fetch(input, init)),
@@ -671,6 +693,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
       verifyRequest,
       ...(seams.onDemoOperatorEvent === undefined ? {} : { onEvent: seams.onDemoOperatorEvent }),
     }),
+    clr,
   };
 }
 
@@ -695,11 +718,27 @@ function startDistrictMcp(
 ): District["mcp"] {
   const settings = config.mcp;
   const allowDrafts = settings?.allowDrafts === true;
+  // Attest agent mandates (ADR-0017): the OAuth scopes a mandated call must also hold. Nathan's
+  // scopes name the effect; the built-in and external issuers grant `mcp:tools` alone.
+  const mandateGate = settings === undefined || config.attestMandates === undefined
+    ? undefined
+    : new AttestMandateGate({
+      audience: `${settings.origin}/mcp`,
+      require: config.attestMandates.require,
+      ports: staticMandateTrust({
+        trustedIssuers: config.attestMandates.trustedIssuers,
+        ...(config.attestMandates.revokedDigests === undefined ? {} : { revokedDigests: config.attestMandates.revokedDigests }),
+      }),
+      requiredScopes: settings.mode === "nathan"
+        ? (effect) => [effect === "read" ? "lms:read" : effect === "draft" ? "lms:draft" : "lms:write"]
+        : () => [MCP_SCOPE],
+    });
   const mcpRunner = new SchoolToolRunner({
     engine: app.engine,
     tools: descriptors.map((d) => d.tool),
     approvals: { store: stores.toolApprovals },
     ...(gatekeeperOverlay === undefined ? {} : { overlay: gatekeeperOverlay }),
+    ...(mandateGate === undefined ? {} : { mandates: mandateGate, audit: stores.audit }),
   });
   const catalogEntries = describeMcpCatalog(descriptors, allowDrafts);
 
@@ -781,6 +820,13 @@ function startDistrictMcp(
         // Scoped personal bearer tokens (`edum_*`) still work alongside Nathan or external OAuth issuers.
         if (token.startsWith("edum_")) return builtInOAuth.authenticate(token);
         return upstreamAuth.authenticate(token);
+      },
+      // The same, with the token's verified OAuth client for binding Attest mandate chains.
+      authenticateWithGrant: async (token: string) => {
+        if (token.startsWith("edum_")) return builtInOAuth.authenticateWithGrant(token);
+        return upstreamAuth.authenticateWithGrant !== undefined
+          ? upstreamAuth.authenticateWithGrant(token)
+          : { principal: await upstreamAuth.authenticate(token) };
       },
     }
     : builtInOAuth;

@@ -55,6 +55,7 @@ within the explicit scan limits above; exceeding a limit fails rather than prete
 | `MCP_PORTAL_TRUST_ANNOTATIONS` | `true` to let upstream tool annotations drive auto-approval. Off by default; see below. |
 | `MCP_PORTAL_HIDDEN_SERVER_IDS` | Comma-separated upstream server IDs to hide from the configurator and refuse at the grant boundary. |
 | `MCP_ALLOW_INSECURE` | `"true"` to disable the endpoint checks entirely: permits `http://` **and** private, loopback, link-local, and cloud-metadata hosts, for the portal and every OAuth URL discovered from it. Local dev only. |
+| `MCP_PDP_*`, `MCP_PDP` | Optional outbound Gatekeeper policy check on every tool call; can only refuse or force approval. Unset means no check. Not deploy inputs yet: set them in the deployment's own configuration. See [mcp-shared](../mcp-shared/README.md#outbound-policy-optional). |
 
 The portal must expose upstream tools directly. Use a portal where Code Mode is off or opt-in, or
 append `?codemode=off` when its policy is default-on. Enforced Code Mode is unsupported. Do not add

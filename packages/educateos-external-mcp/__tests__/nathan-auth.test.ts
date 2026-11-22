@@ -21,6 +21,18 @@ import {
   type Delegation,
   type ExternalPolicyOverlay,
 } from "@educateos/policy";
+import {
+  ATTEST_MANDATE_ACTION_PREFIX,
+  ATTEST_MANDATE_PURPOSE,
+  ATTEST_MANDATE_SCHEMA,
+  ATTEST_MANDATES_META_KEY,
+  AttestMandateGate,
+  attestKeyThumbprint,
+  signAttestDocument,
+  staticMandateTrust,
+  type AgentMandate,
+  type AttestJwk,
+} from "@educateos/policy";
 import { createSchoolMcpApi, NathanMcpAuthority, type NathanGrantStatus } from "../src/index.ts";
 
 const NATHAN_ORIGIN = "https://login.northfield.example";
@@ -58,6 +70,8 @@ async function setupNathanWorld(options: {
   httpFetch?: typeof fetch;
   requireExplicitDelegation?: boolean;
   overlay?: ExternalPolicyOverlay;
+  mandates?: AttestMandateGate;
+  audit?: InMemoryPolicyAuditSink;
 } = {}) {
   const { privateKey, publicKey } = await generateKeyPair("EdDSA", { crv: "Ed25519" });
   const snapshot = directoryWithNathanLinks();
@@ -82,6 +96,8 @@ async function setupNathanWorld(options: {
     engine,
     approvals: { store: approvalStore },
     overlay: options.overlay,
+    ...(options.mandates === undefined ? {} : { mandates: options.mandates }),
+    ...(options.audit === undefined ? {} : { audit: options.audit }),
     tools: [
       defineSchoolTool({
         name: "list_bio_roster",
@@ -374,5 +390,101 @@ describe("NathanMcpAuthority (NATH-14 / NATH-15 / ADR-0017)", () => {
     const retryPayload = JSON.parse(((await retryRes.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text);
     expect(retryPayload).toMatchObject({ status: "ok", value: { count: 2 } });
     expect(seenPresentations).toEqual([[{ requestId: "req_mcp_1", result: "signed.attest.result" }]]);
+  });
+});
+
+describe("Attest agent mandate chains on /mcp tool calls (ADR-0017)", () => {
+  const CLIENT = "https://claude.ai/client.json";
+  const MANDATE_ISSUER = "https://consent.northfield.example";
+
+  async function mandateWorld(options: { require?: boolean } = {}) {
+    const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    const privateJwk = (await crypto.subtle.exportKey("jwk", pair.privateKey)) as AttestJwk;
+    const publicJwk = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as AttestJwk;
+    const agent = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    const agentThumbprint = await attestKeyThumbprint((await crypto.subtle.exportKey("jwk", agent.publicKey)) as AttestJwk);
+    const audit = new InMemoryPolicyAuditSink();
+    const mandates = new AttestMandateGate({
+      audience: RESOURCE,
+      ...(options.require === undefined ? {} : { require: options.require }),
+      ports: staticMandateTrust({ trustedIssuers: [{ issuer: MANDATE_ISSUER, kid: "consent-1", jwk: publicJwk }] }),
+      requiredScopes: (effect) => [effect === "read" ? "lms:read" : effect === "draft" ? "lms:draft" : "lms:write"],
+    });
+    const w = await setupNathanWorld({ grantMode: "jwt-only", mandates, audit });
+    const now = Date.now();
+    const mandate = (overrides: Partial<AgentMandate> = {}): AgentMandate => ({
+      schema: ATTEST_MANDATE_SCHEMA,
+      id: "mnd_morgan-1",
+      issuer: MANDATE_ISSUER,
+      subject: "prn_nf-morgan-lee",
+      tenant: "dst_northfield",
+      delegate: { clientId: CLIENT, keyThumbprint: agentThumbprint },
+      audience: RESOURCE,
+      actions: [`${ATTEST_MANDATE_ACTION_PREFIX}list_bio_roster`],
+      constraints: { resources: [`offering:${BIO}`], purposes: [ATTEST_MANDATE_PURPOSE], terms: { effect: { oneOf: ["read", "write"] } } },
+      issuedAt: now - 60_000,
+      validFrom: now - 60_000,
+      validUntil: now + 600_000,
+      statusRef: "status:morgan-1",
+      mayDelegate: false,
+      maxDelegationDepth: 0,
+      ...overrides,
+    });
+    const sign = (doc: AgentMandate, key: AttestJwk = privateJwk) => signAttestDocument(doc, "consent-1", key);
+    const call = async (token: string, name: string, args: Record<string, unknown>, chain?: unknown) => {
+      const res = await w.api.fetch(mcpCall(token, name, args, chain === undefined ? undefined : { [ATTEST_MANDATES_META_KEY]: chain }));
+      expect(res.status).toBe(200);
+      return JSON.parse(((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text) as Record<string, unknown>;
+    };
+    return { w, mandate, sign, call, audit };
+  }
+
+  const refused = (code: string) => ({ status: "error", error: { code: "forbidden", message: expect.stringContaining(`(${code})`) } });
+
+  it("allows a call inside a valid chain bound to the Nathan client", async () => {
+    const m = await mandateWorld();
+    const token = await m.w.mintNathanToken({ scope: "lms:read lms:write" });
+    expect(await m.call(token, "list_bio_roster", {}, [await m.sign(m.mandate())])).toMatchObject({ status: "ok", value: { count: 2 } });
+  });
+
+  it("refuses a tool the chain does not name, and audits the concrete reason without the JWS", async () => {
+    const m = await mandateWorld();
+    const token = await m.w.mintNathanToken({ scope: "lms:read lms:write" });
+    const chain = [await m.sign(m.mandate())];
+    expect(await m.call(token, "update_bio_activity", { activityId: "act_bio_1", title: "Lab 1" }, chain)).toMatchObject(refused("mandate_scope_denied"));
+    expect(m.audit.events).toMatchObject([{ effect: "deny", ruleId: "attest-mandate.mandate-scope-denied", channel: "mcp-tool" }]);
+    expect(JSON.stringify(m.audit.events)).not.toContain(chain[0]!.slice(0, 40));
+  });
+
+  it("refuses when the Nathan token lacks the scope the call needs (OAuth ∩ mandate)", async () => {
+    const m = await mandateWorld();
+    // lms:write lets Nathan's bridged delegation read, but a mandated read needs lms:read itself.
+    const token = await m.w.mintNathanToken({ scope: "lms:write" });
+    expect(await m.call(token, "list_bio_roster", {}, [await m.sign(m.mandate())])).toMatchObject(refused("oauth_scope_denied"));
+  });
+
+  it("refuses an expired chain", async () => {
+    const m = await mandateWorld();
+    const token = await m.w.mintNathanToken({ scope: "lms:read lms:write" });
+    const past = Date.now() - 3_600_000;
+    const expired = m.mandate({ issuedAt: past, validFrom: past, validUntil: past + 60_000 });
+    expect(await m.call(token, "list_bio_roster", {}, [await m.sign(expired)])).toMatchObject(refused("document_expired"));
+  });
+
+  it("with require: true, refuses a call without a chain", async () => {
+    const m = await mandateWorld({ require: true });
+    const token = await m.w.mintNathanToken({ scope: "lms:read lms:write" });
+    expect(await m.call(token, "list_bio_roster", {})).toMatchObject(refused("mandate_required"));
+  });
+
+  it("refuses a chain from an untrusted root, and never ignores a malformed one", async () => {
+    const m = await mandateWorld();
+    const token = await m.w.mintNathanToken({ scope: "lms:read lms:write" });
+    const stranger = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    const strangerJwk = (await crypto.subtle.exportKey("jwk", stranger.privateKey)) as AttestJwk;
+    expect(await m.call(token, "list_bio_roster", {}, [await m.sign(m.mandate(), strangerJwk)])).toMatchObject(refused("invalid_signature"));
+    expect(await m.call(token, "list_bio_roster", {}, [await m.sign(m.mandate({ issuer: "https://evil.example" }), strangerJwk)]))
+      .toMatchObject(refused("issuer_key_unavailable"));
+    expect(await m.call(token, "list_bio_roster", {}, "not-a-chain")).toMatchObject(refused("invalid_mandate_chain"));
   });
 });

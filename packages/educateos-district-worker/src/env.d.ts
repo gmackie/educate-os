@@ -131,6 +131,18 @@ declare namespace Cloudflare {
     PRODUCT_ANALYTICS?: string;
     /** Optional same-account service binding to Nathan's `NathanVerifier` entrypoint (NATH-14, ADR-0017). */
     NATHAN?: import("@educateos/external-mcp/nathan-auth").NathanMcpBinding & import("./nathan.ts").NathanGatewayBinding;
+    /**
+     * The district's active Comprehensive Learner Record issuing key (ADR-0009 K1), a Worker
+     * secret: a private Ed25519 JWK (`kty`, `crv`, `x`, `d`) with its `kid`. It needs
+     * `DISTRICT_CONFIG.clr`; unset, the district issues no CLR.
+     */
+    CLR_SIGNING_KEY?: string;
+    /**
+     * The public Ed25519 JWKs (each with its `kid`, and `revoked: true` for a compromised key) of
+     * the issuing keys the district rotated away from, as a JSON array, so credentials they signed
+     * still verify. Never a private key.
+     */
+    CLR_RETIRED_KEYS?: string;
     /** Optional same-account service binding to the district's Gatekeeper PDP Worker (ADR-0017). */
     GATEKEEPER?: Fetcher;
     /** Optional same-account service binding sealed decision roots are anchored through (ATTE-19, ADR-0017). */
