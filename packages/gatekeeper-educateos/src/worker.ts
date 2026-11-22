@@ -621,7 +621,7 @@ export class GatekeeperVendor extends WorkerEntrypoint<Cloudflare.Env> {
     const principal = await district.redeemAccountOwnerTicket(ownerTicket, VENDOR_ID);
     if (principal === null) throw new Error("The district did not recognize this school account's owner.");
     const namespace = this.ctx.exports.EducateOsAccountObject;
-    return namespace.get(namespace.newUniqueId()).bindOwner(principal);
+    return await namespace.get(namespace.newUniqueId()).bindOwner(principal) as unknown as Fetcher<GatekeeperUser>;
   }
 
   /** The version tag of this Worker's running version, for the deployment's admins. */

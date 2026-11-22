@@ -18,7 +18,7 @@ import type { VerifiedPrincipal } from "@educateos/contracts";
 import type { SchoolToolService } from "../../src/district.ts";
 import type { SchoolAppApi } from "../../src/school-app-api.ts";
 import type { SchoolToolCallResult } from "../../src/session.ts";
-import type { EducateOsGatekeeper } from "../../src/worker.ts";
+import type { EducateOsAccount, EducateOsGatekeeper } from "../../src/worker.ts";
 import { northfieldDistrict } from "../district.ts";
 
 export { default } from "../../src/worker.ts";
@@ -207,24 +207,27 @@ export class TestHooks extends DurableObject<Cloudflare.Env> {
       Promise<{ call: FacetCall } | { refused: string }> {
     let account;
     try {
-      account = await this.ctx.exports.GatekeeperVendor({}).createAccount(ownerTicket);
+      account = await this.ctx.exports.GatekeeperVendor({}).createAccount(ownerTicket) as unknown as Fetcher<EducateOsAccount>;
     } catch (error) {
       return { refused: error instanceof Error ? error.message : String(error) };
     }
-    const facetClass = await account.getSingletonGatekeeperClass!();
+    const facetClass = await account.getSingletonGatekeeperClass();
     const facet = this.ctx.facets.get<EducateOsGatekeeper>(`school-provisioned-${crypto.randomUUID()}`, () => ({ class: facetClass }));
-    return { call: await this.#call(facet, name, args) };
+    const queue = new TestApprovalQueue();
+    using session = await facet.startSession(new RpcStub(queue) as unknown as ApprovalQueue);
+    const result = await session.callTool(name, args);
+    return { call: {
+      result,
+      observations: queue.observations.map((o) => o.title),
+      actions: queue.actions.map(({ id, description }) => ({ id, title: description.title, autoApprovable: description.autoApprovable === true })),
+    } };
   }
 
   /** Calls one tool through a fresh session, with the agent's name and arguments. */
   async callTool(accountObjectId: string, name: string, args: Record<string, unknown>): Promise<FacetCall> {
-    return this.#call(await this.#facet(accountObjectId), name, args);
-  }
-
-  async #call(facet: Fetcher<EducateOsGatekeeper> | EducateOsGatekeeper, name: string, args: Record<string, unknown>): Promise<FacetCall> {
     const queue = new TestApprovalQueue();
     // Only the two methods a session calls are implemented.
-    using session = await facet.startSession(new RpcStub(queue) as unknown as ApprovalQueue);
+    using session = await (await this.#facet(accountObjectId)).startSession(new RpcStub(queue) as unknown as ApprovalQueue);
     const result = await session.callTool(name, args);
     return {
       result,
