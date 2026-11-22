@@ -50,7 +50,9 @@ import {
   type ActivityCatalog,
 } from "@educateos/lti-district";
 import { DurableObjectRecordTable, type LtiSqlStorage } from "@educateos/lti-district/durable-object";
+import type { LmsToolDescriptor } from "@educateos/external-mcp/lms-tools";
 import { LTI_PLATFORM_PREFIX, NO_PLATFORM, startDistrictLtiPlatform, type DistrictLtiPlatform, type LtiAdminRoute } from "./lti-platform.ts";
+import { ltiToolDescriptors } from "./lti-tools.ts";
 
 /** The name platforms show for the tool when it registers itself. */
 export const LTI_TOOL_NAME = "EducateOS";
@@ -98,6 +100,8 @@ export interface DistrictLti {
   serveAdmin(request: Request): Promise<Response>;
   /** The district's LTI Platform (SCHO-179), or `undefined` when `LTI_PLATFORM` leaves it off. */
   readonly platform: DistrictLtiPlatform | undefined;
+  /** The LMS tools (`lti-tools.ts`) for the district's one tool catalog, over this Tool's stores. */
+  readonly tools: readonly LmsToolDescriptor[];
 }
 
 /** The prefix of the administrators' LTI surface. */
@@ -288,8 +292,29 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
     return { principal: { principalId: principal.principalId, districtId: principal.districtId }, channel: "http" };
   }
 
+  // A tool call loads the tool's keys first, as the administrators' surface does: the roster read
+  // and the grade passback reach the platform with them.
+  const tools = ltiToolDescriptors({
+    authorizer: app.engine,
+    directory: stores.directory,
+    registrations: lti.registrations,
+    contextServices: lti.contextServices,
+    gradeRoutes: lti.gradeRoutes,
+    advantage,
+  }).map(({ tool, domain }): LmsToolDescriptor => ({
+    domain,
+    tool: {
+      ...tool,
+      async handler(input, context) {
+        await loadKeys();
+        return tool.handler(input, context);
+      },
+    },
+  }));
+
   return {
     platform,
+    tools,
 
     async serveTool(request) {
       const { pathname } = new URL(request.url);
