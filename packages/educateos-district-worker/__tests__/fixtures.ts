@@ -17,6 +17,15 @@ export const LTI_TOOL_ORIGIN = "https://district.example";
 export const DEVICE_TOKEN_SECRET = "test-device-token-secret-0123456789-abcdef";
 /** The synthetic LMS the LTI tests register (SCHO-177). Not one of Northfield's trusted issuers. */
 export const LMS_ISSUER = "https://lms.northfield.example";
+/** The synthetic LMS's English 9 course (lti-tools.test.ts): its context ID and service URLs. */
+export const LMS_CONTEXT_ID = "lms-course-eng9";
+export const LMS_MEMBERSHIPS_URL = `${LMS_ISSUER}/api/lti/courses/9/names_and_roles`;
+export const LMS_LINE_ITEMS_URL = `${LMS_ISSUER}/api/lti/courses/9/line_items`;
+/** Its NRPS roster: Amara's account, which the tests link, and an account linked to nobody. */
+export const LMS_MEMBERS = [
+  { user_id: "lms-user-amara", roles: ["http://purl.imsglobal.org/vocab/lis/v2/membership#Learner"], status: "Active" },
+  { user_id: "lms-user-stranger", roles: ["http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"] },
+];
 /**
  * Where a synthetic third-party tool of the district's LTI Platform publishes its keys (SCHO-179).
  * It publishes the synthetic LMS's public key, so the tests sign its client assertions with that.

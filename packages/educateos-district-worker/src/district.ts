@@ -5,7 +5,7 @@ import { plannerRuntimeLifecycle } from "./planner-runtime-lifecycle.ts";
 // Durable Object shell around it.
 import { createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
 import { createSchoolMcpApi, type McpAuthenticator } from "@educateos/external-mcp";
-import { describeMcpCatalog, lmsSchoolToolDescriptors } from "@educateos/external-mcp/lms-tools";
+import { describeMcpCatalog, lmsSchoolToolDescriptors, type LmsToolDescriptor } from "@educateos/external-mcp/lms-tools";
 import {
   NATHAN_DEFAULT_MCP_SCOPES,
   NathanMcpAuthority,
@@ -34,7 +34,6 @@ import {
   type EmailKeyedUserMatch,
 } from "@educateos/identity";
 import {
-  academicSchoolTools,
   AttestMandateGate,
   createGatekeeperHttpOverlay,
   SchoolToolRunner,
@@ -567,9 +566,30 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
         ...(seams.gatekeeperFetch === undefined ? {} : { fetch: seams.gatekeeperFetch }),
       })
   );
+  const lti = settings.ltiToolOrigin === undefined || settings.ltiToolOrigin === ""
+    ? undefined
+    : startDistrictLti({
+      storage,
+      app,
+      stores,
+      verifyRequest,
+      toolOrigin: settings.ltiToolOrigin,
+      platform: ltiPlatform,
+      platformFetch: seams.platformFetch ?? ((input, init) => fetch(input, init)),
+      // The issuers people sign in with are never an LMS's (SCHO-306).
+      reservedIssuers: [...(settings.accessIssuer ? [settings.accessIssuer] : []), CLEVER_ISSUER],
+      ...withClassroomPassback(workerClassroomWriter(
+        config.classroom === undefined ? undefined : { config: config.classroom, key: settings.classroomServiceAccountKey },
+        seams.rosterFetch ?? ((input, init) => fetch(input, init)),
+      ), stores),
+    });
+  // One tool catalog for every agent surface: the EducateOS connector in the AI workspace gets the
+  // same tools as the MCP endpoint, decided by the same runner rules and approval queue. A district
+  // running the LTI Tool adds its LMS tools (lti-tools.ts).
+  const toolDescriptors = [...lmsSchoolToolDescriptors(app, stores.directory, directory), ...lti?.tools ?? []];
   const runner = new SchoolToolRunner({
     engine: app.engine,
-    tools: academicSchoolTools(stores.directory, directory),
+    tools: toolDescriptors.map((d) => d.tool),
     approvals: { store: stores.toolApprovals },
     ...(gatekeeperOverlay === undefined ? {} : { overlay: gatekeeperOverlay }),
   });
@@ -598,23 +618,6 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     gadgetAssessmentRead: (principal, assignmentId) => app.gadgetAssessmentRead(principal, assignmentId),
     gadgetAssessmentSubmit: (principal, assignmentId, request) => app.gadgetAssessmentSubmit(principal, assignmentId, request),
   });
-  const lti = settings.ltiToolOrigin === undefined || settings.ltiToolOrigin === ""
-    ? undefined
-    : startDistrictLti({
-      storage,
-      app,
-      stores,
-      verifyRequest,
-      toolOrigin: settings.ltiToolOrigin,
-      platform: ltiPlatform,
-      platformFetch: seams.platformFetch ?? ((input, init) => fetch(input, init)),
-      // The issuers people sign in with are never an LMS's (SCHO-306).
-      reservedIssuers: [...(settings.accessIssuer ? [settings.accessIssuer] : []), CLEVER_ISSUER],
-      ...withClassroomPassback(workerClassroomWriter(
-        config.classroom === undefined ? undefined : { config: config.classroom, key: settings.classroomServiceAccountKey },
-        seams.rosterFetch ?? ((input, init) => fetch(input, init)),
-      ), stores),
-    });
   // The same issuer and Clever setting the district's own sign-in reads, so the two agree. The
   // seam carries no Clever claims, so a Clever district resolves no Workshop sign-in this way.
   const access = { issuer: settings.accessIssuer ?? "", ...(config.cleverSso === undefined ? {} : { clever: config.cleverSso }) };
@@ -670,7 +673,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
       config,
       stores,
       app,
-      directory,
+      toolDescriptors,
       authenticateBrowser,
       seams.mcpKeys,
       gatekeeperOverlay,
@@ -706,14 +709,13 @@ function startDistrictMcp(
   config: DistrictWorkerConfig,
   stores: ReturnType<typeof durableDistrictStores>,
   app: DistrictApp,
-  directory: AcademicDirectory,
+  descriptors: readonly LmsToolDescriptor[],
   authenticateBrowser: (request: Request) => Promise<{ principalId: import("@educateos/contracts").PrincipalId; districtId: import("@educateos/contracts").DistrictId } | null>,
   keys: JWTVerifyGetKey | undefined,
   gatekeeperOverlay: ExternalPolicyOverlay | undefined,
   nathanBinding: NathanMcpBinding | undefined,
   nathanFetch: typeof fetch | undefined,
 ): District["mcp"] {
-  const descriptors = lmsSchoolToolDescriptors(app, stores.directory, directory);
   const settings = config.mcp;
   const allowDrafts = settings?.allowDrafts === true;
   // Attest agent mandates (ADR-0017): the OAuth scopes a mandated call must also hold. Nathan's

@@ -55,6 +55,8 @@ export interface VerifiedClientGrant {
 export function mandateResourceOf(scope: Scope): string {
   switch (scope.level) {
     case "offering":
+    // An activity belongs to its class; a mandate rules on the class.
+    case "activity":
       return `offering:${scope.offeringId}`;
     case "school":
       return `school:${scope.schoolId}`;

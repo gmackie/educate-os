@@ -138,6 +138,12 @@ function refusedWith(outcome: Awaited<ReturnType<SchoolToolRunner["invoke"]>>, c
 }
 
 describe("Attest mandate chains on school tool calls (ADR-0017)", () => {
+  it("rules on an activity's class, so every scope level has a mandate resource", () => {
+    const base = { districtId: "dist_nf", schoolId: "sch_nf-high", offeringId: "off_nf-bio-fall-p1" };
+    expect(mandateResourceOf({ level: "activity", ...base, activityId: "act_bio-lab-1" } as Parameters<typeof mandateResourceOf>[0])).toBe("offering:off_nf-bio-fall-p1");
+    expect(mandateResourceOf({ level: "school", districtId: base.districtId, schoolId: base.schoolId } as Parameters<typeof mandateResourceOf>[0])).toBe("school:sch_nf-high");
+  });
+
   it("allows a call within a valid chain bound to the verified OAuth client", async () => {
     const w = await world();
     const outcome = await w.call("list_activities", [await w.sign(w.rootMandate())]);
