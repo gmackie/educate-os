@@ -79,11 +79,11 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
 <div class="wrap">
 
 <header>
-  <span class="eyebrow">EducateOS · production validation · 21 Nov 2026</span>
+  <span class="eyebrow">EducateOS · production validation · 21–22 Nov 2026 · MCP 2026-07-28</span>
   <h1>LMS-lite MCP vs Google Classroom</h1>
   <p class="muted">A school's own MCP server, deployed on Cloudflare from the <code>launch-educate-os</code> CLI, validated live on two production districts. Northfield runs the native LMS-lite. Harbor's classes and grades come from real Google Classroom courses on the <code>gedu.demo.educateos.io</code> tenant. All accounts and students are synthetic.</p>
   <div class="verdict">
-    <div><span class="eyebrow">Shipped</span><b>Full LMS-lite MCP server</b><span class="muted">85 tools, built-in OAuth 2.1 with no outside identity provider, personal tokens, and an approval queue in the admin and teacher UIs. PRs #443, #444, #447.</span></div>
+    <div><span class="eyebrow">Shipped</span><b>Full LMS-lite MCP server</b><span class="muted">85 tools over MCP 2026-07-28 (and 2025-11-25), built-in OAuth 2.1 with no outside identity provider, personal tokens, and an approval queue whose page the client opens for the teacher. PRs #443, #444, #447, #454.</span></div>
     <div><span class="eyebrow">Validated live</span><b>Both districts, end to end</b><span class="muted">A real OAuth connect, reads, drafts, queued writes approved by the teacher, the student's view, and refusals.</span></div>
     <div><span class="eyebrow">Bottom line</span><b>Native LMS-lite does more over MCP</b><span class="muted">Over Google Classroom, MCP reads Classroom's roster and grades live, but anything an AI client authors stays in EducateOS. Google's API rules limit what can be written back.</span></div>
   </div>
@@ -164,7 +164,7 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
 
         <tr class="group"><td colspan="4">Safety and operations</td></tr>
         <tr><th>Human approval of AI writes</th>
-          <td><span class="chip yes">Yes</span>A queue in <code>/teach/#/mcp</code> and <code>/admin/#/mcp</code>. Each entry is pinned to a digest. MCP can't approve its own writes.</td>
+          <td><span class="chip yes">Yes</span>A queue in <code>/teach/#/mcp</code> and <code>/admin/#/mcp</code>. Each entry is pinned to a digest. MCP can't approve its own writes. On MCP 2026-07-28 the client opens the request's page for the teacher and learns the decision when it retries.</td>
           <td><span class="chip yes">Yes</span>Identical.</td>
           <td><span class="chip no">No</span>None. A write goes through as soon as the token allows it.</td></tr>
         <tr><th>Never exposed to AI</th>
@@ -191,7 +191,8 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
       <ul>
         <li>The catalog has 85 tools, including directory tools such as <code>create_school</code>. A teacher's class-scoped delegation refuses them (<code>not-found</code>), but a district admin's district-wide delegation can queue them.</li>
         <li>Grades proposed over MCP wait for another approver. The official grade is never set over MCP.</li>
-        <li>No Claude or ChatGPT app has connected yet. The official MCP client SDK they build on has connected; the only stand-in was the browser consent step, done with the teacher's Access session.</li>
+        <li>No Claude or ChatGPT app has connected yet. The official MCP client SDK they build on has connected, over both <code>2025-11-25</code> and <code>2026-07-28</code>. The only stand-ins were the browser steps (consent, and opening the approval page), done with the teacher's Access session.</li>
+        <li>MCP Apps, the tasks extension, <code>subscriptions/listen</code>, resources and prompts are not offered. The server exposes tools only.</li>
         <li>Access tokens last 10 minutes. Refresh tokens last until the delegation ends, which is at most 90 days.</li>
       </ul>
     </div>
@@ -277,6 +278,38 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
 
 <section>
   <div class="prose">
+    <span class="eyebrow">MCP 2026-07-28 · 22 Nov 2026</span>
+    <h2>The July 2026 protocol, live on both districts</h2>
+    <p>After PR #454 deployed, both districts were validated again over MCP revision <code>2026-07-28</code>. This revision drops the <code>initialize</code> handshake and sessions: every request carries its own protocol version and client capabilities in <code>_meta</code>, with the method and tool name mirrored in the <code>Mcp-Method</code> and <code>Mcp-Name</code> headers.</p>
+    <p>The new part is the <b>approval prompt</b>. Some writes have to wait for the teacher. A client that can open links now gets an <code>input_required</code> result, a multi-round-trip request carrying a URL-mode elicitation. The link goes straight to that request on <code>/teach/#/mcp/&lt;request ID&gt;</code>. The client's retry carries the signed state back and reports what the teacher decided. The retry never runs the tool: only a person over HTTP can approve.</p>
+    <p class="muted">Runs used the scripted client in <code>scripts/demo/mcp-production-demo.ts</code> (Northfield, Morgan Lee) and the official <code>@modelcontextprotocol/client</code> 2.4.0 in <code>auto</code> version negotiation (Harbor, Kwame Asante; Northfield decline). Times are UTC.</p>
+  </div>
+  <div class="frame">
+    <table>
+      <thead><tr><th>Time</th><th>Step</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td class="t">11:26:06</td><td>Northfield: registration and consent</td><td>Dynamic client registration accepted <code>application_type: "native"</code>. The authorization response carried <code>iss</code>, which the metadata now advertises (<code>authorization_response_iss_parameter_supported</code>).</td></tr>
+        <tr><td class="t">11:26:07</td><td><code>server/discover</code>, <code>tools/list</code></td><td><code>supportedVersions: ["2026-07-28"]</code> and <code>serverInfo</code> in <code>_meta</code>. 85 tools with <code>resultType: complete</code>, <code>ttlMs: 0</code> and <code>cacheScope: private</code>, so a listing is never reused after a revocation.</td></tr>
+        <tr><td class="t">11:26:19</td><td>Conformance against the live endpoint</td><td>An unsupported version got <code>400 -32022</code>. A missing capabilities field got <code>400 -32602</code>. A header that disagreed with the body got <code>400 -32020</code>. An unknown method got <code>404 -32601</code>. GET and DELETE got <code>405</code>. A stale <code>Mcp-Session-Id</code> was ignored and none was minted. A forged <code>requestState</code> got <code>-32602</code>.</td></tr>
+        <tr><td class="t">11:26:20</td><td><code>create_announcement</code></td><td><code>input_required</code> with a URL elicitation to <code>/teach/#/mcp/apr_7266505b…</code>. Morgan approved it, and the client's retry returned <code>applied</code>. Lucía sees "Lab safety review (MCP 2026-07-28 demo)".</td></tr>
+        <tr><td class="t">11:26:22</td><td>Same, then declined</td><td>The retry returned <code>declined</code> with Morgan's reason. Students never saw it.</td></tr>
+        <tr><td class="t">11:26:24</td><td>Same, then the page was dismissed</td><td>The retry returned the queued outcome with its <code>decideAt</code> link and didn't prompt again.</td></tr>
+        <tr><td class="t">11:26:36</td><td>Refresh, then a replay of the old refresh token</td><td>The token rotated. The replay revoked the connection, and the live access token now gets <code>401</code> with <code>error="invalid_token"</code>, so a client signs in again. In the 21 Nov run this was <code>403</code>.</td></tr>
+        <tr><td class="t">11:27:31</td><td>Harbor: official SDK connects</td><td>The SDK ran OAuth itself, with PKCE S256, the resource indicator and the issuer binding (SEP-2352). It negotiated <code>2026-07-28</code> through <code>server/discover</code>, with no <code>initialize</code>, and listed 85 tools, 45 of them read-only.</td></tr>
+        <tr><td class="t">11:27:33</td><td>Harbor: <code>get_classroom_grades</code></td><td>Live Classroom coursework and grades for Marine Science, as on 21 Nov.</td></tr>
+        <tr><td class="t">11:27:33</td><td>Harbor: <code>create_announcement</code> through the SDK</td><td>The SDK received the URL elicitation, Kwame approved it on the page, and the SDK retried on its own and returned <code>applied</code>. Nia sees "Tide tables quiz Monday (MCP 2026-07-28)" in EducateOS.</td></tr>
+        <tr><td class="t">11:27:44</td><td>Northfield: the SDK's decline path</td><td><code>declined</code>, with the teacher's reason.</td></tr>
+        <tr><td class="t">11:29:21</td><td>The approval page in a browser</td><td>As Morgan, <code>/teach/#/mcp/apr_6e8faf96…</code> scrolled to that request, outlined it and marked it "Requested just now" (screenshot: <code>approval-deep-link-2026-07-28.png</code>). Declining from the page made the client's retry return <code>declined</code> with that reason.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p class="muted">Every demo connection was revoked afterwards. Both districts show 0 active connections and 0 pending approvals.</p>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
     <span class="eyebrow">Found and fixed while validating</span>
     <h2>Problems found in production and the security review</h2>
   </div>
@@ -290,6 +323,8 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
         <tr><th>Student-visible "drafts"</th><td>Page edits, quiz edits, topics and weekly notes skipped the approval queue.</td><td>Reclassified as writes, so they queue (#443).</td></tr>
         <tr><th>Assets answered <code>/mcp</code></th><td>The single-page app answered the OAuth metadata, and <code>POST /mcp</code> returned 405 in production.</td><td>Added to the Worker's run-first routes for production, the demo districts and releases (#444).</td></tr>
         <tr><th>A confirmed publish was refused</th><td>A teacher's own approval ran under the client's delegation, which can never publish.</td><td>A confirmation now applies under the person's own authority (#447).</td></tr>
+        <tr><th>A revoked connection answered 403</th><td>MCP requires 401 for a token that is no longer valid. A 403 leaves the client stuck instead of signing in again.</td><td>A built-in token whose delegation is revoked now gets <code>401</code> with <code>error="invalid_token"</code> (#454).</td></tr>
+        <tr><th>The client SDK defaulted to the old protocol</th><td>The 21 Nov SDK run negotiated <code>2025-11-25</code>, because the SDK uses the old handshake unless asked for <code>auto</code>.</td><td>Server-side nothing changed: the 22 Nov run used <code>versionNegotiation: auto</code> and got <code>2026-07-28</code>.</td></tr>
       </tbody>
     </table>
   </div>
@@ -311,7 +346,7 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
 
 <footer>
   <span>Production: <span class="mono">northfield.educateos.io</span> and <span class="mono">harbor.educateos.io</span> on Cloudflare, deployed by ForgeGraph.</span>
-  <span>Code: PRs #443 (server, OAuth, UI, CLI), #444 (Worker routing) and #447 (confirmations) on git.forgegraf.com/gmackie/educate-os.</span>
+  <span>Code: PRs #443 (server, OAuth, UI, CLI), #444 (Worker routing), #447 (confirmations) and #454 (MCP 2026-07-28 approval prompts) on git.forgegraf.com/gmackie/educate-os.</span>
   <span>The Classroom API rules come from Google's documentation, as cited in the repository's Google Classroom integration notes.</span>
 </footer>
 

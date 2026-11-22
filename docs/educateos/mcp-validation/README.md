@@ -1,6 +1,6 @@
-# MCP production validation, 2026-11-21
+# MCP production validation, 2026-11-21 and 2026-11-22
 
-The district MCP server (PRs #443, #444, #447) was validated live on two production districts:
+The district MCP server (PRs #443, #444, #447, #454) was validated live on two production districts:
 
 - Northfield (`northfield.educateos.io`), which runs the native LMS-lite.
 - Harbor (`harbor.educateos.io`), whose roster and grades come from Google Classroom courses on `gedu.demo.educateos.io`.
@@ -13,6 +13,10 @@ All accounts are synthetic. The client was `scripts/demo/mcp-production-demo.ts`
 | `evidence-northfield.jsonl` | Every step as Morgan Lee (Biology I P2), in UTC. Tokens are redacted. |
 | `evidence-northfield-sdk.jsonl` | The official MCP client SDK (`@modelcontextprotocol/client` 2.4.0) on Northfield. It ran OAuth itself: the 401, discovery, registration, PKCE and token exchange. |
 | `evidence-harbor.jsonl` | Every step as Kwame Asante (Marine Science B1), in UTC. Tokens are redacted. |
+| `evidence-northfield-2026-07-28.jsonl` | 22 Nov, MCP 2026-07-28 with the scripted client: `server/discover`, the conformance checks, and approval prompts that were approved, declined and dismissed, then refresh and replay. |
+| `evidence-harbor-sdk-2026-07-28.jsonl` | 22 Nov, the official SDK in `auto` mode on Harbor: it negotiates 2026-07-28, reads live Classroom grades, and handles an approval prompt end to end. |
+| `evidence-northfield-sdk-2026-07-28.jsonl` | 22 Nov, the official SDK's decline path on Northfield. |
+| `approval-deep-link-2026-07-28.png` | The teacher's approval page opened from a prompt's link: the request is outlined and marked. |
 
 ## What passed
 
@@ -36,16 +40,33 @@ All accounts are synthetic. The client was `scripts/demo/mcp-production-demo.ts`
   - it called `list_my_teaching_offerings`, which returned only Biology I P2;
   - on the read-only connection, its `create_module` call was refused with `forbidden`.
 
-Every demo connection was revoked afterwards. Neither district has an active delegation from these runs.
+- **MCP 2026-07-28 (22 Nov, after #454).**
+  - **Stateless.** There is no `initialize`. `server/discover` lists `2026-07-28`, and every result carries `resultType` and `serverInfo`.
+  - **Rejections, checked against the live endpoint:**
+    - an unsupported version gets `-32022`;
+    - a request missing `_meta` fields gets `-32602`;
+    - a header that disagrees with the body gets `-32020`;
+    - an unknown method gets `404 -32601`;
+    - GET and DELETE get `405`;
+    - a stale session ID is ignored;
+    - a forged `requestState` gets `-32602`.
+  - **Approval prompts.** A queued write returns `input_required`, with a URL elicitation to `/teach/#/mcp/<request ID>`. The retry reports `applied`, or `declined` with the reason, or, if the page was dismissed, that the request is still queued.
+  - **Official SDK.** On Harbor it ran this flow by itself in `auto` mode. Students saw only the approved announcements.
+  - **Revoked tokens** now get `401 invalid_token` (it was `403`).
+
+Every demo connection was revoked afterwards. Neither district has an active delegation or a pending approval from these runs.
 
 ## Found and fixed during the run
 
 - **#444:** the district Worker's assets answered `/mcp` and the OAuth metadata with the UI's single-page fallback. `DISTRICT_WORKER_ROUTES` now lists those paths.
 - **#447:** the teacher's approval of a queued `publish_quiz` returned 403, because the approved change ran under the client's delegation and `publish` is never delegable. A confirmation now applies under the confirming person's own authority.
+- **#454:** a token whose delegation was revoked answered 403. MCP requires 401 for an invalid token, so the client signs in again.
+- **Not a server issue:** the 21 Nov SDK run negotiated `2025-11-25` only because the SDK client defaults to the legacy handshake. With `versionNegotiation: { mode: "auto" }` it negotiates `2026-07-28`.
 
 ## Not covered
 
-- No Claude, ChatGPT or Cursor app has connected yet. The official SDK they build on has, and the only thing it didn't do itself was the browser consent step.
+- No Claude, ChatGPT or Cursor app has connected yet. The official SDK they build on has, on both protocol revisions. The only things it didn't do itself were the browser steps: consent, and opening the approval page.
+- MCP Apps, the tasks extension, `subscriptions/listen`, resources and prompts aren't offered. The server exposes tools only.
 - On Harbor, announcements, quizzes and modules an AI client authors stay in EducateOS and are not posted to Google Classroom.
 - Grades go to Classroom only through the passback gate, on coursework EducateOS created.
 
