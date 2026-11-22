@@ -7,8 +7,15 @@ The district MCP server (PRs #443, #444, #447, #454) was validated live on two p
 
 All accounts are synthetic. The client was `scripts/demo/mcp-production-demo.ts`, a scripted OAuth client that makes the same calls an MCP client such as Claude Code makes. Sign-in used the `agents.gmac.io` test identities.
 
+A third round on 2026-11-22 compared all three supported LMSes (LMS-lite, Google Classroom, Canvas over
+LTI), through both the AI workspace's School connection and outside MCP clients, after #456 (the
+School connection by default) and #459 (one tool catalog, Canvas & LTI tools). See `three-lms.html`.
+
 | File | What it holds |
 | --- | --- |
+| `three-lms.html` | The three-LMS report: LMS-lite, Google Classroom and Canvas, each through the AI workspace and through `/mcp`, with the 2026-11-22 evidence. Open it in a browser. |
+| `evidence-harbor-classroom-2026-11-22.jsonl`, `evidence-northfield-canvas-2026-11-22.jsonl`, `evidence-northfield-admin-canvas-2026-11-22.jsonl` | That round's MCP client evidence, tokens redacted. |
+| `workspace-canvas-grade-return-2026-11-22.png` | Hannah's AI workspace agent reporting the School connection checks and the queued Canvas grade return. |
 | `report.html` | The comparison report: native LMS-lite, LMS-lite over Google Classroom, and the Classroom API alone, plus the evidence tables. It is a standalone page, so open it in a browser. |
 | `evidence-northfield.jsonl` | Every step as Morgan Lee (Biology I P2), in UTC. Tokens are redacted. |
 | `evidence-northfield-sdk.jsonl` | The official MCP client SDK (`@modelcontextprotocol/client` 2.4.0) on Northfield. It ran OAuth itself: the 401, discovery, registration, PKCE and token exchange. |

@@ -48,6 +48,14 @@ export interface SchoolToolContext {
   channel: ToolChannel;
   /** The correlation ID every decision and error of this invocation carries. */
   correlationId: string;
+  /**
+   * The person who approved this queued call, when it runs on an approver's decision; absent on a
+   * direct call and on a requester's own confirmation. They decided in person, over `http`, and the
+   * runner checked they may `approve` the target. The call still runs as {@link principal}; only a
+   * handler whose operation must be the approver's own act (such as publishing a grade they
+   * approved) reads this.
+   */
+  approvedBy?: VerifiedPrincipal;
 }
 
 /** The resource a call acts on, built from stored records, with its term's state if it has one. */
@@ -536,6 +544,7 @@ export class SchoolToolRunner {
       principal: action.needs === "confirmation" ? session.principal : action.subject,
       channel: action.channel,
       correlationId: action.correlationId,
+      ...(action.needs === "approval" ? { approvedBy: session.principal } : {}),
     };
     // Only an approver, who has authority over the target, is told why the change cannot be made here.
     if (action.needs === "approval") {
