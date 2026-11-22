@@ -94,6 +94,14 @@ with — and never weaken — EducateOS's existing guarantees.
   salted hashed SIS/OneRoster IDs (L3), W3C Bitstring Status Lists (131,072+ entries), `partial: true`,
   and an `exportAttestEducationAssertions` method for privacy-preserving presentations. Unaudited
   ZK circuits and mainnet blockchain writes remain strictly out of the classroom critical path.
+- The district Worker wires it in as an opt-in (`DISTRICT_CONFIG.clr` plus the `CLR_SIGNING_KEY`
+  and `CLR_RETIRED_KEYS` secrets, `packages/educateos-district-worker/src/clr.ts`): a student takes
+  their CLR with `student.exportClr`, authorized exactly as their archive export is; a district
+  administrator revokes one with `admin.revokeClr`, audited; and the district publishes
+  `/.well-known/did.json`, `/credentials/issuer`, `/credentials/jwks.json` and the signed status
+  list `/credentials/status/1` on its own origin. Credentials are EdDSA VC-JWTs rather than
+  ADR-0009's recommended `eddsa-rdfc-2022` proofs, and only A1 course completions are asserted so
+  far; ADR-0009's "Implementation" section lists what departs from its recommendation.
 
 ## Consequences
 
