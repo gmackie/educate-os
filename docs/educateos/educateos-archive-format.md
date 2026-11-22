@@ -284,10 +284,17 @@ district decision about which records it will assert as achievements, under whic
 definitions, and for whom. The learner identifier in the credential must also not be the district
 principal ID.
 
-`@educateos/portability` therefore defines the `ClrIssuer` seam and nothing behind it. The default,
-`UNCONFIGURED_CLR_ISSUER`, refuses with `unavailable`. EducateOS never builds a credential out of an
-archive's contents on its own. [ADR-0009](adr/0009-clr-issuer.md) (Proposed) sets out the decisions an
-implementation needs.
+`@educateos/portability` therefore defines the `ClrIssuer` seam. The default,
+`UNCONFIGURED_CLR_ISSUER`, refuses with `unavailable`, and every district has it until it opts in.
+EducateOS never builds a credential out of an archive's contents on its own.
+[ADR-0009](adr/0009-clr-issuer.md) (Proposed) sets out the decisions an implementation needs.
+
+`DistrictClrIssuer` implements the seam for a district that configures it (`DISTRICT_CONFIG.clr`
+and the `CLR_SIGNING_KEY` secret, see the district Worker's README): `student.exportClr`
+(`POST /api/student/archive/clr`) exports the student's archive exactly as `student.exportArchive`
+does and returns an EdDSA-signed CLR 2.0 VC-JWT over the teacher-approved course completions of
+the learner it is about, identified by a salted hash of their roster `sourcedId`. The archive
+itself is unchanged and carries no credential.
 
 ## Transfer to another district
 

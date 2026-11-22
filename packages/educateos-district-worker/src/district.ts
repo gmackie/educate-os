@@ -64,6 +64,8 @@ import { DurableObjectRecordTable } from "@educateos/lti-district/durable-object
 // Demo showcase (SCHO-326)
 import { showcaseEnabled, startDistrictShowcase, withShowcaseReadings, type DistrictShowcase, type ShowcaseEvent } from "./showcase.ts";
 import { demoOperatorEnabled, startDemoOperator, type DemoOperator, type DemoOperatorEvent } from "./demo-operator.ts";
+// Comprehensive Learner Record (ADR-0009)
+import { startDistrictClr, type DistrictClrService } from "./clr.ts";
 
 /** The district application and its school tools. */
 export interface District {
@@ -83,6 +85,8 @@ export interface District {
   demoOperator: DemoOperator | undefined;
   /** The decision ledger's scheduled sealing, when `DISTRICT_CONFIG.decisionLedger` turns the ledger on (ADR-0017). */
   decisionLedger: DistrictDecisionLedger | undefined;
+  /** The Comprehensive Learner Record issuer's public documents, when the district configures one (ADR-0009, see clr.ts). */
+  clr: DistrictClrService | undefined;
 }
 
 /** The paths the organization MCP endpoint and its built-in OAuth 2.1 server answer. */
@@ -171,6 +175,11 @@ export interface DistrictSettings {
   // Product analytics (SCHO-350)
   /** `PRODUCT_ANALYTICS`, the analytics service the district's pages may send usage events to, as JSON. Without it analytics stays off. */
   productAnalytics?: string | undefined;
+  // Comprehensive Learner Record (ADR-0009)
+  /** `CLR_SIGNING_KEY`, the active private Ed25519 issuing JWK. Without it, or `DISTRICT_CONFIG.clr`, no CLR is issued. */
+  clrSigningKey?: string | undefined;
+  /** `CLR_RETIRED_KEYS`, the public JWKs of rotated issuing keys, as a JSON array. */
+  clrRetiredKeys?: string | undefined;
 }
 
 /** What a district reaches outside its storage. */
@@ -470,6 +479,12 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
   const ltiPlatform = settings.ltiToolOrigin !== undefined && settings.ltiToolOrigin !== "" && ltiPlatformEnabled(settings.ltiPlatform);
   // Demo showcase (SCHO-326): on only where the configuration and the deployment both name it.
   const showcase = showcaseEnabled(config.demo, settings.demoShowcase);
+  const clr = await startDistrictClr(storage, {
+    config: config.clr,
+    districtName: (await stores.directory.load()).snapshot.district.name,
+    signingKey: settings.clrSigningKey,
+    retiredKeys: settings.clrRetiredKeys,
+  });
   const app = await createDistrictApp({
     stores,
     verifyRequest,
@@ -490,6 +505,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     ...(seams.onUnreadableConfigRevision === undefined ? {} : { onUnreadableConfigRevision: seams.onUnreadableConfigRevision }),
     ...(seams.onDistrictExported === undefined ? {} : { onDistrictExported: seams.onDistrictExported }),
     ...(seams.onStudentArchiveExported === undefined ? {} : { onStudentArchiveExported: seams.onStudentArchiveExported }),
+    ...(clr === undefined ? {} : { clr }),
     authority,
     // Scheduled roster sync (SCHO-203)
     rosterSource: workerRosterSource(settings.cleverDistrictToken, seams.rosterFetch ?? ((input, init) => fetch(input, init)),
@@ -677,6 +693,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
       verifyRequest,
       ...(seams.onDemoOperatorEvent === undefined ? {} : { onEvent: seams.onDemoOperatorEvent }),
     }),
+    clr,
   };
 }
 

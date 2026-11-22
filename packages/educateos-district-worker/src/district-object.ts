@@ -45,6 +45,7 @@ import { DEMO_OPERATOR_PREFIX, type DemoOperatorEvent } from "./demo-operator.ts
 import { RECOVERY_PREFIX, serveRecovery, type RecoveryEvent, type RecoveryStorage } from "./recovery.ts";
 import { accessAudiences, accessRequestVerifier } from "./access.ts";
 import { configuredDistrictId } from "./district.ts";
+import { CLR_PATHS } from "./clr.ts";
 
 // Each table recovered from before the rename (SCHO-232), with its counts, so the migration's
 // outcome in production can be read from the logs.
@@ -231,8 +232,15 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
     // Point-in-time recovery (SCHO-373) runs before the application starts, so a district that no
     // longer starts can still be restored. 404 unless the Worker has a RECOVERY_TOKEN.
     if (new URL(request.url).pathname.startsWith(RECOVERY_PREFIX)) return this.#serveRecovery(request);
-    const { app, lti, mcp, showcase, demoOperator } = await this.#boot();
+    const { app, lti, mcp, showcase, demoOperator, clr } = await this.#boot();
     const { pathname } = new URL(request.url);
+    // The CLR issuer's public verification documents (ADR-0009): 404 unless the district has an issuer.
+    if (CLR_PATHS.includes(pathname)) {
+      const served = await clr?.serve(request);
+      if (served !== undefined) return served;
+      await request.body?.cancel();
+      return Response.json({ code: "not-found", message: "This district issues no credentials." }, { status: 404 });
+    }
     // The demo operator's seed routes (SCHO-326): their own bearer token, no Access sign-in; 404
     // unless the district is a demo one with a DEMO_OPERATOR_TOKEN.
     if (pathname.startsWith(DEMO_OPERATOR_PREFIX)) {
@@ -505,6 +513,9 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
         demoOperatorToken: this.env.DEMO_OPERATOR_TOKEN,
         // Product analytics (SCHO-350)
         productAnalytics: this.env.PRODUCT_ANALYTICS,
+        // Comprehensive Learner Record (ADR-0009)
+        clrSigningKey: this.env.CLR_SIGNING_KEY,
+        clrRetiredKeys: this.env.CLR_RETIRED_KEYS,
       },
       {
         plannerRuntime: (policy, table, subject) => districtPlannerRuntime(policy, { model: this.env.PLANNER_AI, guard: this.env.PLANNER_AI_GUARD }, table, subject),

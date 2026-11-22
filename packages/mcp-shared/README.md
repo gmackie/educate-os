@@ -38,6 +38,7 @@ does so through a named hook (`staticToken`, `mintAccount`), not a private copy.
 | `html` | The connect-flow pages, so both connectors look like one product |
 | `http` | Base-path, OAuth callback, and connect-link routing shared by both Workers |
 | `log` | The field vocabulary both connectors log against |
+| `pdp` | Optional, administrator-configured Gatekeeper PDP check that can only narrow a tool call |
 | `user` | The common account description, revocation, and reconnect lifecycle |
 | `util` | Hex encoding, host extraction, binding-name slugs; no policy |
 | `types.d.ts` | Base types prepended to every generated per-server `.d.ts` |
@@ -84,6 +85,43 @@ What an account records instead of a tier is `provenance`, `"user"` or `"deploym
 it connects. Provenance decides whether a server may rename itself over an administrator's chosen
 label in an approval prompt, which is a question that should not move when an annotation setting
 does.
+
+## Outbound policy (optional)
+
+A deployment may have a Gatekeeper policy decision point (PDP) check every tool call before it
+runs ([`pdp.ts`](src/pdp.ts), ADR-0017). It is off unless an administrator sets the `MCP_PDP_*`
+variables on the connector Worker (see either connector's `cloudflare.config.ts`); unset, nothing is
+asked and behaviour is exactly as described above. A connector never turns it on for itself.
+
+The PDP can only narrow what `tools.ts` decided:
+
+| Verdict | Effect |
+| --- | --- |
+| `allow` | As without a policy: a read runs, a write is queued. |
+| `deny` | The call is refused with an error naming the decision; nothing is sent or queued. |
+| `challenge` / `approval_required` | The call is queued even if read-only, and submitted with `autoApprovable: false`. |
+| anything else | Refused: other challenges (MFA, Attest) have no channel here, and `indeterminate`, timeouts, non-200 replies, redirects, malformed replies, unfulfillable obligations, and a partial or invalid configuration all fail closed. |
+
+It is asked twice for a queued call: in `callTool`, so a refused call never waits in the queue, and
+again in `applyAction` after the claim and before sending, since policy can change while a call
+waits. At apply time `require-approval` is met only by a call submitted with `autoApprovable: false`
+(a person approved it); one that could have been auto-approved is refused unsent. A refusal at apply
+time leaves the action `failed` but retryable, since nothing reached the server.
+
+What is sent: action `<prefix>.<tool name>` (default prefix `workshop.mcp`; Gatekeeper action key
+grammar, so a tool name it cannot represent is refused rather than renamed), resource
+`mcp:<host><path>` of the endpoint (no query or fragment), and purpose `mcp.tool.read` or
+`mcp.tool.write`. Never the tool's arguments; they are not logged either. The subject is the
+Worker's own PEP credential (`MCP_PDP_TOKEN`): Gatekeeper's decision endpoints take identity only
+from a verified credential, and the Workshop gives a gatekeeper no verified identity of the user
+behind a call, so per-user subjects would need a kernel change. Write policy against the deployment
+principal, per tool and per server.
+
+Protocols: Gatekeeper's `POST /api/tenants/:tenant/authorize` (default), or OpenID AuthZEN 1.0
+`POST /api/access/v1/evaluation` (`MCP_PDP_PROTOCOL=authzen`, with `MCP_PDP_AUTHZEN_SUBJECT`),
+whose boolean has no approval outcome. The client is a narrow reimplementation of
+`@educateos/policy`'s inbound overlay rather than a dependency on it, which would tie this generic
+library to EducateOS district contracts.
 
 ## Applying an approved call
 

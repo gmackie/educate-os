@@ -34,5 +34,7 @@ declare namespace Cloudflare {
     RIVERBEND: DurableObjectNamespace<import("./worker.ts").RiverbendDistrictObject>;
     /** Riverbend's district object with no `DEMO_OPERATOR_TOKEN` (SCHO-326). */
     RIVERBEND_WITHOUT_TOKEN: DurableObjectNamespace<import("./worker.ts").RiverbendWithoutTokenDistrictObject>;
+    /** Northfield's district object with `DISTRICT_CONFIG.clr` but no `CLR_SIGNING_KEY` (ADR-0009). */
+    WITHOUT_CLR_KEY: DurableObjectNamespace<import("./worker.ts").WithoutClrKeyDistrictObject>;
   }
 }
