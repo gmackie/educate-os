@@ -230,7 +230,8 @@ describe("DistrictClrIssuer (ADR-0009 CLR 2.0 / OB 3.0 + Attest assertions)", ()
     expect(() => parseClrRetiredKeys(JSON.stringify([{ ...exported, kid: "old" }]))).toThrow(/private/);
     // An x that is not d's public half, and a kid repeated across keys, are configuration errors.
     const other = await crypto.subtle.exportKey("jwk", key2.publicKey) as ClrJwk;
-    await expect(importClrSigningKey({ ...exported, x: other.x!, kid: "mismatch" })).rejects.toThrow(/public half/);
+    // (Some runtimes refuse the mismatched JWK on import, others only on the issuer's sign-and-verify probe.)
+    await expect(importClrSigningKey({ ...exported, x: other.x!, kid: "mismatch" })).rejects.toThrow(/public half|private Ed25519 JWK/);
     expect(() => issuerWith(key2, newStatusList(), [BIOLOGY], { retiredKeys: [{ kid: key2.kid, publicJwk: key2.publicJwk }] })).toThrow(/unique/);
     // A revoked active key signs nothing.
     await rejectsWith(issuerWith({ ...key2, revoked: true }, newStatusList(), [BIOLOGY]).issue(archive, subject), "unavailable");
