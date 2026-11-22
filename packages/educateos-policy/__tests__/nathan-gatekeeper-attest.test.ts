@@ -514,7 +514,8 @@ describe("Gatekeeper GATE-12 hash-chained decision ledger and RFC 6962 Merkle pr
     const ids = ledger.rows().map((r) => r.decisionId);
     const proofsBefore = await Promise.all(ids.slice(0, 3).map((id) => ledger.proofForDecision(id)));
 
-    expect(await trail.deleteFamilyDecisionsBefore("2025-01-01T00:00:00.000Z")).toBe(1);
+    // Both old family audit rows go; only the sealed one's leaf can be redacted yet.
+    expect(await trail.deleteFamilyDecisionsBefore("2025-01-01T00:00:00.000Z")).toBe(2);
     const rows = ledger.rows();
     // Only the sealed, old, family leaf: the term one is kept, as its audit row is; the unsealed one waits for its seal.
     expect(rows.map((r) => r.canonical === null)).toEqual([true, false, false, false]);
