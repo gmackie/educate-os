@@ -116,7 +116,7 @@ The release bundles four tutor blueprints, one per grade band: `educateos.tutor-
 `educateos.tutor-9-12` (Research & Essay Coach). Each one's `LLM` binding declares its band, and
 the guard screens a tutor's calls at the younger of that band and the user's own (see the guard's
 README, "Declared grade bands"). They suggest Workers AI models the guard config prices:
-`@cf/zai-org/glm-5.3-flash` for K-2 and 3-5, `@cf/zai-org/glm-5.2` for 6-8 and 9-12.
+`@cf/zai-org/glm-5.3` for K-2 and 3-5, `@cf/zai-org/glm-5.2` for 6-8 and 9-12.
 
 The code ships with the release. The steps below are live changes, and none of them has been run.
 Do them through Forge, in this order, and record the deployment ID, commit and results on SCHO-325.
