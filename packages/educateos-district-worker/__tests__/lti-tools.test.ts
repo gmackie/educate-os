@@ -13,6 +13,7 @@ import type { DistrictId, PrincipalId } from "@educateos/contracts";
 import { durableDistrictStores } from "@educateos/district-app/durable-stores";
 import { NORTHFIELD } from "@educateos/fixtures";
 import { LTI_CLAIM, LTI_SCOPES, LTI_VERSION } from "@educateos/lti";
+import { productOf } from "@educateos/external-mcp/lms-tools";
 import { startDistrict } from "../src/district.ts";
 import {
   ACCESS_AUDIENCE,
@@ -159,6 +160,10 @@ describe("the district's LMS tools", () => {
   it("are in the connector's and the MCP endpoint's catalog, the grade return waiting for an approver", async () => {
     const listed = (await env.TOOLS.listTools()).map((t) => t.name);
     expect(listed).toEqual(expect.arrayContaining(LTI_TOOLS));
+    // ADR-0018: every tool the Worker serves sits on one side of the product boundary, and the
+    // Canvas & LTI tools are EducateOS's bridge to an outside LMS.
+    for (const name of listed) expect(() => productOf(name)).not.toThrow();
+    expect(LTI_TOOLS.map(productOf)).toEqual(LTI_TOOLS.map(() => "lms-bridge"));
     // The catalog the Management UI shows is the MCP endpoint's: the same tools, classified.
     const overview = await api(ADMIN, "GET", "/api/admin/mcp");
     const entries = (overview.body.tools as { name: string; domain: string; action: string; effect: string; requiresApproval: boolean }[])

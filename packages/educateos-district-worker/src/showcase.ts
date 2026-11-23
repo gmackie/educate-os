@@ -409,11 +409,10 @@ export function startDistrictShowcase(options: DistrictShowcaseOptions): Distric
 
   async function status(): Promise<ShowcaseStatus> {
     const { snapshot } = await app.stores.directory.load();
-    const { state } = await app.stores.assessment.load();
     const bands = Object.fromEntries(SHOWCASE_BANDS.map((band) => [band, { offerings: [] as ShowcaseOfferingStatus[], assignments: 0 }])) as ShowcaseStatus["bands"];
     for (const course of content.showcase.courses) {
       const present = snapshot.offerings.some((o) => o.id === course.offeringId);
-      const assignments = state.assignments.filter((a) => a.districtId === districtId && a.offeringId === course.offeringId).length;
+      const assignments = (await app.lms.assignmentsIn(districtId, course.offeringId)).length;
       const students = snapshot.enrollments.filter((e) => e.offeringId === course.offeringId && e.role === "student" && e.status === "active").length;
       bands[course.band].offerings.push({ offeringId: course.offeringId, title: fixtureTitle(course.offeringId), present, assignments, students });
       bands[course.band].assignments += assignments;
