@@ -12,7 +12,7 @@ export type RefusalReport = NonNullable<RouteResponse<"admin.aiUsage">["refusals
  * people are only counted: no one's refusals are listed, and what was asked is never recorded.
  */
 export const RefusalSummary = ({ refusals }: { refusals: RefusalReport }) => {
-  const reasons = Object.entries(refusals.district.byReason).sort(([, a], [, b]) => b - a);
+  const reasons = Object.entries(refusals.district.byReason).toSorted(([, a], [, b]) => b - a);
   const people = Object.keys(refusals.byPrincipal).length;
   return (
     <section aria-labelledby="refusals-heading" className="flex flex-col gap-2">
