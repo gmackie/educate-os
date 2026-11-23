@@ -1,0 +1,13 @@
+{
+  "id": "J7",
+  "who": "teacher-68",
+  "chatUrl": "https://northfield.educateos.io/ai/workspace/89ace4ce8bab5d0fb84f1740f95bc537d65d3fb12fb294539e1f0adc66b7d610",
+  "seconds": 84,
+  "approvals": 0,
+  "denials": 0,
+  "failedApprovals": 0,
+  "tokens": 62041,
+  "costUsd": 0.0268,
+  "pageErrors": [],
+  "finishedAt": "2026-11-22T23:56:48.482Z"
+}

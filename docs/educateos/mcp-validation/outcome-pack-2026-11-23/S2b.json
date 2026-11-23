@@ -1,0 +1,13 @@
+{
+  "id": "S2b",
+  "who": "teacher-68",
+  "chatUrl": "https://northfield.educateos.io/ai/workspace/40c4c7b7ae119a9f390a48660d602ea0956a84f507b08c9c98691127ed8d2cdb",
+  "seconds": 44,
+  "approvals": 0,
+  "denials": 0,
+  "failedApprovals": 0,
+  "tokens": 55054,
+  "costUsd": 0.0176,
+  "pageErrors": [],
+  "finishedAt": "2026-11-23T12:42:48.443Z"
+}
