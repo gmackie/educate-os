@@ -25,8 +25,44 @@ export { default } from "../../src/worker.ts";
 // Named one by one: Vitest's ctx.exports analyzer does not follow `export *`.
 export { GatekeeperVendor, EducateOsAccount, EducateOsAccountObject, EducateOsGatekeeper, EducateOsVerifier } from "../../src/worker.ts";
 
+/**
+ * The district's pages and the streams its Durable Object hop sends back: pages answer after
+ * `latencyMs` (a district kept busy, as starting a chat keeps it); `served` counts the pages, and
+ * `streams` and `streamsFinished` the response bodies the hop sent across the binding and those
+ * since read to the end or cancelled. A stream sent but never finished is a call left open.
+ */
+export const districtPages = { latencyMs: 0, served: 0, streams: 0, streamsFinished: 0 };
+
+/** The district's own pages: a student's `/api/me` and classes for the sidebar, and an echo of anything else. */
+async function servePage(servedAs: VerifiedPrincipal, request: Request): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  await scheduler.wait(districtPages.latencyMs);
+  districtPages.served += 1;
+  return Response.json(path === "/api/me" ? { kind: "student", roles: [], enrollments: [{ role: "student" }] }
+    : path === "/api/student/offerings" ? []
+    : { servedAs, method: request.method, path });
+}
+
+/** A body that counts whether its reader ever finished it: produced only when read, so it can tell. */
+function countedBody(bytes: ArrayBuffer): ReadableStream<Uint8Array> {
+  districtPages.streams += 1;
+  let finished = false;
+  const finish = () => {
+    if (!finished) districtPages.streamsFinished += 1;
+    finished = true;
+  };
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.enqueue(new Uint8Array(bytes));
+      controller.close();
+      finish();
+    },
+    cancel: finish,
+  }, { highWaterMark: 0 });
+}
+
 /** Northfield, shared by every test in this isolate. */
-export const district = northfieldDistrict();
+export const district = northfieldDistrict({ pages: servePage });
 
 /** The digest each approval the district received carried. */
 export const approvedDigests: (string | undefined)[] = [];
@@ -38,7 +74,7 @@ export const approvedDigests: (string | undefined)[] = [];
 export const ownerTickets = new Map<string, { principal: VerifiedPrincipal; vendorId: string }>();
 
 /** Northfield's district service, as the district deployment would expose it. */
-export class FakeDistrict extends WorkerEntrypoint implements SchoolToolService {
+export class FakeDistrict extends WorkerEntrypoint<Cloudflare.Env> implements SchoolToolService {
   authenticate(request: Request) {
     return district.service.authenticate(request);
   }
@@ -82,8 +118,24 @@ export class FakeDistrict extends WorkerEntrypoint implements SchoolToolService 
     checkpointWrites.push({ principal, assignmentId, request });
     return { status: 201, body: "{}", correlationId: null };
   }
+  /** Through a Durable Object, as the district's stateless entrypoint reaches its `DistrictObject`. */
   serveAs(principal: VerifiedPrincipal, request: Request) {
-    return district.service.serveAs(principal, request);
+    return this.env.DISTRICT_PAGES.getByName("northfield").serveAs(principal, request);
+  }
+}
+
+/**
+ * The district's Durable Object hop. A Durable Object's call runs on when its caller is cancelled,
+ * so whatever it answers is handed to a caller that may no longer be there to read it.
+ */
+export class FakeDistrictObject extends DurableObject<Cloudflare.Env> {
+  async serveAs(principal: VerifiedPrincipal, request: Request) {
+    const answer: unknown = await district.service.serveAs(principal, request);
+    if (!(answer instanceof Response)) return answer as Awaited<ReturnType<SchoolToolService["serveAs"]>>;
+    // A Response, as serveAs answered before it answered data: read whole here, as the district's
+    // object did, and sent on as a body the binding streams to the caller.
+    const bytes = await answer.arrayBuffer();
+    return new Response(countedBody(bytes), { status: answer.status, headers: answer.headers }) as never;
   }
 }
 
@@ -106,8 +158,25 @@ export class TestConnectCallback extends WorkerEntrypoint {
   }
 }
 
+/**
+ * A stateless Workshop request that reads an account's sidebar entries but gives up after
+ * `withinMs`, as `getAccountAppNav`'s race does, and then ends with that read still in flight.
+ */
+export class NavCaller extends WorkerEntrypoint<Cloudflare.Env> {
+  async navWithin(accountObjectId: string, withinMs: number): Promise<string> {
+    const account = this.ctx.exports.EducateOsAccount({ props: { accountObjectId } });
+    return Promise.race([
+      account.getAppNav().then((nav) => `answered ${JSON.stringify(nav)}`, (error: unknown) => `failed: ${String(error)}`),
+      scheduler.wait(withinMs).then(() => "abandoned"),
+    ]);
+  }
+}
+
 // The test-only entrypoint, which the generated exports type (from src/worker.ts) does not know.
-type TestExports = { TestConnectCallback(options: object): Fetcher<GatekeeperConnectCallback> };
+type TestExports = {
+  TestConnectCallback(options: object): Fetcher<GatekeeperConnectCallback>;
+  NavCaller(options: object): Fetcher<NavCaller>;
+};
 
 /** Stands in for collaborators' verifiers and the overseer's git cache, neither of which is called. */
 class Unused extends RpcTarget {}
@@ -165,6 +234,23 @@ export class TestHooks extends DurableObject<Cloudflare.Env> {
     const headers: Record<string, string> = who === undefined ? {} : { "x-test-principal": who };
     const response = await this.ctx.exports.default.fetch(new Request(url, { method, headers }));
     return { status: response.status, body: await response.text() };
+  }
+
+  /** Reads the account's sidebar entries from a stateless request that gives up after `withinMs`. */
+  async navWithin(accountObjectId: string, withinMs: number): Promise<string> {
+    return (this.ctx.exports as unknown as TestExports).NavCaller({}).navWithin(accountObjectId, withinMs);
+  }
+
+  /**
+   * Reads the account's sidebar entries here, in a Durable Object as the Workshop's user object
+   * does, giving up after `withinMs`; the read runs on, since nothing here is cancelled.
+   */
+  async navRaced(accountObjectId: string, withinMs: number): Promise<string> {
+    const account = this.ctx.exports.EducateOsAccount({ props: { accountObjectId } });
+    return Promise.race([
+      account.getAppNav().then((nav) => `answered ${JSON.stringify(nav)}`, (error: unknown) => `failed: ${String(error)}`),
+      scheduler.wait(withinMs).then(() => "abandoned"),
+    ]);
   }
 
   /** Revokes an account, as the Workshop does when the person disconnects it. */

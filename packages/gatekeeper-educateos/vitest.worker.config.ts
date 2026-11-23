@@ -28,6 +28,8 @@ export default defineConfig({
           // A DurableObjectClass carrying props is reachable only through ctx.facets, which is how
           // the overseer installs the gatekeeper; the tests drive it from this hook object.
           TEST_HOOKS: { className: "TestHooks", useSQLite: true },
+          // The district's own Durable Object, between its entrypoint and its pages.
+          DISTRICT_PAGES: { className: "FakeDistrictObject", useSQLite: true },
         },
         serviceBindings: {
           EDUCATEOS_DISTRICT: { name: kCurrentWorker, entrypoint: "FakeDistrict" },

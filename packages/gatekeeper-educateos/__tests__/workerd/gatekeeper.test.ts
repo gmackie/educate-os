@@ -3,7 +3,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { BIO, P } from "../district.ts";
-import { approvedDigests, assessmentWrites, checkpointWrites, checkpointPolicy, completions, district, ownerTickets } from "./worker.ts";
+import { approvedDigests, assessmentWrites, checkpointWrites, checkpointPolicy, completions, district, districtPages, ownerTickets } from "./worker.ts";
 
 const hooks = () => env.TEST_HOOKS.getByName("hooks");
 
@@ -124,6 +124,38 @@ describe("the EducateOS gatekeeper Worker", () => {
     expect((await hooks().schoolAppRequest(accountObjectId, "GET", "/api/me", "{}")).refused).toContain("not one the district's API takes");
     expect((await hooks().schoolAppRequest(accountObjectId, "POST", "/api/me", null)).refused).toContain("not one the district's API takes");
   });
+
+  // The Workshop reads the sidebar from its user object and drops a read not answered in 3s; chat
+  // start can keep the district busy that long. When serveAs answered a Response, its body crossed
+  // the binding as a stream, and a dropped read left it unread, holding the district's call open
+  // until production cancelled it as hung (#485). Local workerd neither hangs nor cancels such a
+  // call (later reads answered either way), so this asserts the cause instead: every stream the
+  // district's object sends back is read or closed, however late its caller gave up. Against the
+  // Response-returning serveAs about a fifth of them stay open and this fails.
+  it("leaves no district page open when a sidebar read is abandoned, and later reads still answer", async () => {
+    const { accountObjectId } = await connect(P.amara.principalId);
+    const nav = `answered ${JSON.stringify([{ label: "Learning Home", path: "/learn" }])}`;
+    const start = { ...districtPages };
+    try {
+      districtPages.latencyMs = 30;
+      // Give up at each moment around the district's answer: before it, as it arrives, and between
+      // the two pages the sidebar reads; from a stateless request that then ends, and from a
+      // Durable Object whose abandoned read runs on.
+      for (let withinMs = 20; withinMs <= 70; withinMs += 2) {
+        await hooks().navWithin(accountObjectId, withinMs);
+        await hooks().navRaced(accountObjectId, withinMs);
+      }
+      // Reads already handed to the district finish, or are cancelled, by now.
+      await scheduler.wait(500);
+      districtPages.latencyMs = 0;
+      for (let i = 0; i < 3; i++) expect(await hooks().navRaced(accountObjectId, 2_000)).toBe(nav);
+    } finally {
+      districtPages.latencyMs = 0;
+    }
+    expect(districtPages.served - start.served).toBeGreaterThan(0);
+    // No stream left open across the binding (and, since serveAs answers data, none sent at all).
+    expect(districtPages.streamsFinished - start.streamsFinished).toBe(districtPages.streams - start.streams);
+  }, 30_000);
 
   it("stops serving an open School app once its account is revoked", async () => {
     const { accountObjectId } = await connect(P.amara.principalId);
