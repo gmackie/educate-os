@@ -112,9 +112,11 @@ with — and never weaken — EducateOS's existing guarantees.
   their CLR with `student.exportClr`, authorized exactly as their archive export is; a district
   administrator revokes one with `admin.revokeClr`, audited; and the district publishes
   `/.well-known/did.json`, `/credentials/issuer`, `/credentials/jwks.json` and the signed status
-  list `/credentials/status/1` on its own origin. Credentials are EdDSA VC-JWTs rather than
-  ADR-0009's recommended `eddsa-rdfc-2022` proofs, and only A1 course completions are asserted so
-  far; ADR-0009's "Implementation" section lists what departs from its recommendation.
+  list `/credentials/status/1` on its own origin. Credentials are EdDSA VC-JWTs by default, or
+  carry ADR-0009's recommended `eddsa-rdfc-2022` embedded proofs on request; they assert A1 course
+  completions and teacher-approved A2 competency attainments; and a minor's guardian requests and
+  holds theirs (`guardian.childClr`). ADR-0009's "Implementation" section lists what still departs
+  from its recommendation.
 
 ## Consequences
 
