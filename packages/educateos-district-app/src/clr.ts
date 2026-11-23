@@ -15,13 +15,13 @@ export type ClrSubjectResolver = DistrictClrIssuerOptions["resolveSubject"];
  * Who may request a learner's CLR themselves (ADR-0009: below the district's self-consent age, a
  * guardian requests and holds it):
  *
- * - `eligible-learners`: every learner the district does not record as a minor. A learner is
- *   recorded as a minor while an active guardian relationship, within its dates, says their
- *   guardian needs no consent from them (`consent: not-required`, ADR-0012); that guardian requests
- *   it instead.
- * - `none`: no learner requests their own; only a minor's guardian does. For a district all of
- *   whose learners are below its self-consent age, so a minor whose guardian is not yet recorded
- *   is never mistaken for an eligible learner.
+ * - `none` (the default): no learner requests their own; only a minor's guardian does. EducateOS
+ *   holds no ages, so a minor whose guardian is not yet recorded looks like any other learner; by
+ *   default no learner is served on the strength of a missing record.
+ * - `eligible-learners`: every learner the district does not record as a minor, for a district that
+ *   serves learners old enough to consent and records its minors' guardians. A learner is recorded
+ *   as a minor while an active guardian relationship, within its dates, says their guardian needs no
+ *   consent from them (`consent: not-required`, ADR-0012); that guardian requests it instead.
  */
 export type ClrSelfService = "eligible-learners" | "none";
 
@@ -38,7 +38,7 @@ export interface DistrictClr {
    * `not-found` for an ID it never issued.
    */
   revoke(credentialId: string): Promise<{ alreadyRevoked: boolean }>;
-  /** Who may request their own CLR. Absent, `eligible-learners`. */
+  /** Who may request their own CLR. Absent, `none`: only a minor's guardian requests one. */
   readonly selfService?: ClrSelfService;
 }
 

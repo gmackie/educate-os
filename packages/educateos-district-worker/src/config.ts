@@ -226,10 +226,11 @@ export const DistrictClrSettings = z.strictObject({
    * EducateOS holds no ages, so the district's guardian relationships say who is a minor: one that
    * is active and records that the guardian needs no consent from the student (`not-required`).
    *
-   * - `eligible-learners` (the default, when absent): every learner not so recorded requests their own; a
-   *   minor's guardian requests theirs (`guardian.childClr`).
-   * - `none`: only a minor's guardian requests one; no learner does. For a district all of whose
-   *   learners are below its self-consent age.
+   * - `none` (the default, when absent): only a minor's guardian requests one (`guardian.childClr`);
+   *   no learner does, so a minor whose guardian is not yet recorded is never served as an adult.
+   * - `eligible-learners`: every learner not so recorded requests their own, and a minor's guardian
+   *   requests theirs. For a district whose learners are old enough to consent, or that records
+   *   every minor's guardian.
    */
   selfService: z.enum(["eligible-learners", "none"]).optional(),
 });

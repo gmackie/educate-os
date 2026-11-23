@@ -376,7 +376,8 @@ request answers 503 `unavailable` and the public paths below answer 404.
 - To rotate yearly: generate a new key, put the old one's public JWK first in `CLR_RETIRED_KEYS`,
   and set `CLR_SIGNING_KEY` to the new one. Never remove a retired key.
 
-A student takes their CLR with `student.exportClr` (`POST /api/student/archive/clr`): their archive
+In a district that offers self-service (`selfService: "eligible-learners"`, below), a student
+takes their CLR with `student.exportClr` (`POST /api/student/archive/clr`): their archive
 is exported exactly as `student.exportArchive` exports it, as themselves, and the issuer signs over
 the learner it is about. The learner is identified by the roster's `sourcedId`, salted and hashed
 per credential; a student no roster imported gets none. Each class of a completed term with a
@@ -403,10 +404,12 @@ the default for a relationship an administrator records):
   grades the relationship lets the guardian read, each decided by the policy engine
   (`guardian.child.read`, audited with the relationship); the issuance is audited as
   `clr.guardian.issued` with the child's ID only;
-- `selfService: "none"` refuses every learner's own request, for a district all of whose learners
-  are below its self-consent age, so a minor whose guardian is not yet recorded is never served as
-  an eligible learner. The default, `"eligible-learners"`, serves every learner not recorded as a
-  minor.
+- `selfService` says whether learners request their own. The default, `"none"`, refuses every
+  learner's own request (403, `clr.learner.guardian-held`): since a minor whose guardian is not yet
+  recorded looks like any other learner, no one is served on the strength of a missing record, and
+  a minor's guardian requests theirs as above. `"eligible-learners"` serves every learner not
+  recorded as a minor, for a district whose learners are old enough to consent or that records
+  every minor's guardian.
 
 Competency attainments (ADR-0009 A2) are recorded per class, by a teacher of it acting directly
 over HTTP (`competency.attainment.teacher-direct`), for an actively enrolled student and one of the

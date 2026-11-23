@@ -231,9 +231,9 @@ What follows the recommendation:
   classes whose official grades the relationship lets the guardian read, each decided by the policy
   engine (`guardian.child.read`) and audited with the relationship. Once the student's rights are
   theirs, the district records the relationship's consent as `granted`, and the learner requests
-  their own. A district all of whose learners are below its self-consent age sets
-  `DISTRICT_CONFIG.clr.selfService: "none"`, so no learner whose guardian is not yet recorded is
-  served as an eligible one.
+  their own. Self-service is off unless the district turns it on
+  (`DISTRICT_CONFIG.clr.selfService: "eligible-learners"`): by default only a minor's guardian
+  requests a CLR, so no learner whose guardian is not yet recorded is served as an eligible one.
 - **Revocation.** A Bitstring Status List of 131,072 entries in the district's object, indices
   allocated at random, published as a signed `BitstringStatusListCredential` whose `encodedList`
   is GZIP-compressed and multibase base64url, as Bitstring Status List 1.0 requires. Each nested
@@ -254,8 +254,10 @@ Where it departs, for the governance owner to accept or send back:
 2. **JWK Set path.** It is `/credentials/jwks.json`, not `/.well-known/jwks.json`, which the
    built-in MCP OAuth server already serves with its own access-token keys.
 3. **Minority from relationships, not ages.** Who is a minor is the district's guardian record,
-   not an age compared with a self-consent age: a minor with no guardian relationship recorded is
-   served as an eligible learner unless the district sets `selfService: "none"`.
+   not an age compared with a self-consent age. Because a minor with no guardian relationship
+   recorded would look eligible, learners' own requests are off by default (`selfService: "none"`)
+   and a district whose learners can consent, or that records every minor's guardian, turns them
+   on with `selfService: "eligible-learners"`.
 
 ## Decisions needed from the district governance owner
 
