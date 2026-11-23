@@ -34,8 +34,9 @@ async function importSigningKey(secret: string): Promise<SigningKey> {
   let pkcs8 = Uint8Array.from(atob(secret.trim()), character => character.charCodeAt(0));
   let algorithm = { name: "ECDSA", namedCurve: "P-256" };
   // Extractable only for the moment it takes to derive the public half; the key kept is not.
+  // `exportKey` is typed for every format; "jwk" always yields a JsonWebKey.
   let { d: _d, key_ops: _ops, ext: _ext, ...publicPart } = await crypto.subtle.exportKey(
-      "jwk", await crypto.subtle.importKey("pkcs8", pkcs8, algorithm, true, ["sign"]));
+      "jwk", await crypto.subtle.importKey("pkcs8", pkcs8, algorithm, true, ["sign"])) as JsonWebKey;
   let privateKey = await crypto.subtle.importKey("pkcs8", pkcs8, algorithm, false, ["sign"]);
   // The kid is the key's RFC 7638 thumbprint, so rotating the key rotates it with nothing to keep in
   // step.
