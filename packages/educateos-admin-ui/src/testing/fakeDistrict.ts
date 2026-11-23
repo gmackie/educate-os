@@ -365,7 +365,18 @@ export interface FakeDistrictOptions {
   rosterSync?: "runnable" | "feed-rejected" | "removal-held" | "not-runnable" | "csv-import" | "unreadable";
   /** Whether the deployment names an analytics service, so product analytics can be turned on (SCHO-350). Defaults to true. */
   productAnalyticsConfigured?: boolean;
+  /**
+   * Attest agent mandate revocations (ADR-0017): those already recorded, oldest first, as the
+   * district lists them (none by default), or a list the district cannot read. `refuseRevoke`
+   * refuses every revocation, as the district does for a caller its policy does not let revoke.
+   */
+  agentMandates?: { revocations?: AgentMandateRevocationView[] | "unreadable"; refuseRevoke?: boolean };
 }
+
+type AgentMandateRevocationView = RouteResponse<"admin.agentMandateRevocations">[number];
+
+/** The digest the fake district gives any mandate shown to it as a JWS; it does not canonicalize. */
+export const FAKE_MANDATE_JWS_DIGEST = "e".repeat(64);
 
 /** The sign-in an `unlinked` caller signed in with. */
 export const UNLINKED_SIGN_IN = { issuer: "https://fake.cloudflareaccess.com", subject: "a1b2c3-new-person" };
@@ -614,6 +625,9 @@ export function fakeDistrict(options: FakeDistrictOptions = {}): FakeDistrict {
     },
   ];
   const mcpRecentApprovals: typeof mcpPendingApprovals = [];
+  const mandateRevocations: AgentMandateRevocationView[] | "unreadable" = options.agentMandates?.revocations === "unreadable"
+    ? "unreadable"
+    : [...(options.agentMandates?.revocations ?? [])];
 
   const standards = STANDARDS.map((entry) => structuredClone(entry));
   const standardsFor = (input: Record<string, unknown>) => {
@@ -1007,6 +1021,25 @@ export function fakeDistrict(options: FakeDistrictOptions = {}): FakeDistrict {
       const [item] = mcpPendingApprovals.splice(idx, 1);
       mcpRecentApprovals.unshift({ ...item!, state: "declined", decidedBy: "prn_fk-admin", decidedByName: "Avery Admin", decidedAt: "2026-11-20T12:10:00.000Z", declineReason: reason });
       return { status: "declined", approvalId: id, correlationId: "cor_fake-2" } as never;
+    },
+    "admin.agentMandateRevocations": () => {
+      if (mandateRevocations === "unreadable") {
+        throw new DistrictApiError(503, { code: "unavailable", message: "Agent mandate revocations could not be read.", correlationId: "req-mandates" });
+      }
+      return mandateRevocations;
+    },
+    "admin.revokeAgentMandate": (input) => {
+      if (options.agentMandates?.refuseRevoke === true) {
+        throw new DistrictApiError(403, { code: "forbidden", message: "Only a district administrator can revoke this agent mandate.", correlationId: "req-mandate" });
+      }
+      if (mandateRevocations === "unreadable") throw new DistrictApiError(503, { code: "unavailable", message: "Agent mandate revocations could not be read." });
+      const body = input.body as { digest: string } | { mandate: string };
+      const digest = "digest" in body ? body.digest : FAKE_MANDATE_JWS_DIGEST;
+      const existing = mandateRevocations.find((r) => r.digest === digest);
+      if (existing !== undefined) return existing;
+      const record: AgentMandateRevocationView = { digest, revokedBy: "prn_fk-admin" as never, revokedAt: `2026-11-23T09:${String(10 + mandateRevocations.length).padStart(2, "0")}:00.000Z`, via: "admin" };
+      mandateRevocations.push(record);
+      return record;
     },
     // A route that names students. The aggregate screens must never call it.
     "teacher.roster": () => STUDENT_NAMES.map((displayName) => ({ displayName })) as never,

@@ -7,6 +7,7 @@ import { useAnnounce } from "../app/Announcer.tsx";
 import { LoadState } from "../app/LoadState.tsx";
 import { TableScroll } from "../app/TableScroll.tsx";
 import { errorMessage, useLoad } from "../app/useLoad.ts";
+import { AgentMandatesSection } from "./AgentMandatesSection.tsx";
 
 type Overview = RouteResponse<"admin.mcpOverview">;
 type CreatedToken = RouteResponse<"teacher.createMcpToken">;
@@ -91,7 +92,7 @@ const clientInstructions = (tab: ClientTab, endpoint: string): { steps: string[]
 /**
  * District MCP Management UI: endpoint status, quick-connect client instructions, human approval
  * queue for queued MCP writes, scoped personal bearer tokens, connected OAuth clients/delegations,
- * and the full LMS-lite tool catalog.
+ * the full LMS-lite tool catalog, and Attest agent mandate revocation.
  */
 export const McpPage = () => {
   const client = useAdminClient();
@@ -669,6 +670,8 @@ export const McpPage = () => {
           );
         }}
       </LoadState>
+
+      <AgentMandatesSection />
     </div>
   );
 };
