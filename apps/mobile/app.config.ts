@@ -97,6 +97,8 @@ export const appConfig = (variant: AppVariant): ExpoConfig => ({
       enableBackgroundPlayback: false, enableBackgroundRecording: false }],
     ['expo-local-authentication', { faceIDPermission: 'Confirm access to your EducateOS school account.' }],
     ['expo-notifications', { icon: './assets/notification-icon.png', color: '#0035D3' }],
+    ['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 200, resizeMode: 'contain',
+      backgroundColor: '#c6e5fc', dark: { image: './assets/splash-icon-dark.png', backgroundColor: '#020d2e' } }],
   ],
   experiments: { tsconfigPaths: true },
   extra: {
