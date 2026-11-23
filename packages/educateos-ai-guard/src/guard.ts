@@ -51,6 +51,7 @@ type GuardLogFields = {
   outcome: string;
   degraded: string;
   gatewayLookup: string;
+  contentSource: string;
 };
 
 const logger = createLogger<GuardLogFields>({ component: "educateos.ai-guard" });
@@ -110,6 +111,16 @@ function receiptPriceBook(receipt: CostReceipt): { priceBookId?: string } {
   return books.size === 1 && book !== undefined ? { priceBookId: book } : {};
 }
 
+/**
+ * One chunk of text Hall Monitor evaluates. `toolResult` marks a chunk of a tool's result (a
+ * document or submission the assistant read) rather than of what the person typed.
+ */
+type Check = { checkId: string; text: string; toolResult?: boolean };
+
+/** Whether a stopping result found a possible prompt injection. */
+const promptInjection = (result: EvaluationResult) =>
+  result.findings.some((finding) => finding.category === "prompt-injection" && (STOPPING as readonly string[]).includes(finding.severity));
+
 /** The verdict of moderating a call's new input or its response. */
 type Moderation =
   /** It may proceed; `coach` when the model should coach rather than answer. */
@@ -126,7 +137,8 @@ export class AiCallGuardService {
   readonly #resolver: GuardContextResolver;
   readonly #hallMonitor: GuardHallMonitorClient | null;
   readonly #gatewayLogs: GatewayLogSource | null;
-  readonly #messages: GuardMessages;
+  /** The user-facing messages for each audience; a call refused before it has one gets the student's. */
+  readonly #messages: Record<GuardContext["audience"], GuardMessages>;
 
   constructor(dependencies: GuardDependencies) {
     this.#config = dependencies.config;
@@ -134,7 +146,7 @@ export class AiCallGuardService {
     this.#resolver = dependencies.resolver;
     this.#hallMonitor = dependencies.hallMonitor;
     this.#gatewayLogs = dependencies.gatewayLogs ?? null;
-    this.#messages = guardMessages(dependencies.config);
+    this.#messages = { student: guardMessages(dependencies.config, "student"), educator: guardMessages(dependencies.config, "educator") };
   }
 
   /**
@@ -147,7 +159,10 @@ export class AiCallGuardService {
    *   `academic_integrity.*` reason code, adds the configured coaching instructions to a
    *   language-model call, for that request only.
    * - `hold` and `block` deny with a neutral message; `support` denies with a supportive one that
-   *   points to a person, never a reprimand.
+   *   points to a person, never a reprimand. Messages are worded for the call's audience (see
+   *   `guardMessages`). When the stopped text is a tool's result (a document the assistant read)
+   *   rather than what the person typed, the message says so, and an educator is told when Hall
+   *   Monitor found a possible prompt injection in it. The call is denied all the same.
    * - A safety pool too low to fund a check denies the call: moderation is never skipped to save
    *   money, and the user is offered a way to keep working without AI.
    * - Hall Monitor unreachable: a student audience fails closed; an educator audience follows its
@@ -160,26 +175,26 @@ export class AiCallGuardService {
     if (call.initiator.type === "agent") {
       // An agent initiator names a model, not a person, so no principal can be billed or moderated.
       log.info("AI call refused: agent initiators are no principal", { event: "ai_guard.denied", reason: "agent_initiator" });
-      return deny("agent_initiator", this.#messages.notAllowed);
+      return deny("agent_initiator", this.#messages.student.notAllowed);
     }
     let context: GuardContext | null;
     try {
       context = await this.#resolver.resolve(call);
     } catch (error) {
       log.error("AI call refused: the district directory could not say who the call is for", { event: "ai_guard.failed", reason: "context_unavailable", error: error instanceof Error ? error.name : "unknown" });
-      return deny("context_unavailable", this.#messages.aiUnavailable);
+      return deny("context_unavailable", this.#messages.student.aiUnavailable);
     }
     if (context !== null && call.initiator.type === "gadget") context = this.#gadgetContext(context, call.audience);
     if (context === null) {
       log.info("AI call refused: initiator is no principal of this deployment", { event: "ai_guard.denied", reason: "unknown_principal" });
-      return deny("unknown_principal", this.#messages.unknownPrincipal);
+      return deny("unknown_principal", this.#messages.student.unknownPrincipal);
     }
     const contextLog = log.with(contextFields(context));
     try {
       sourceEligibility(this.#config, context, Math.floor(Date.now() / 1000));
     } catch {
       contextLog.info("AI call refused: source eligibility is unavailable", { event: "ai_guard.denied", reason: "source_eligibility_unavailable" });
-      return deny("source_eligibility_unavailable", this.#messages.aiUnavailable);
+      return deny("source_eligibility_unavailable", this.#messages[context.audience].aiUnavailable);
     }
     const model: ModelRef = { provider: call.model.provider, modelId: call.model.id };
     const rate = rateFor(this.#config, model);
@@ -187,7 +202,7 @@ export class AiCallGuardService {
       // Refused rather than guessed: a model with no configured rate cannot be held for, so any
       // spend on it would escape the budget.
       contextLog.warn("AI call refused: model has no configured rate", { event: "ai_guard.denied", reason: "model_unpriced" });
-      return deny("model_unpriced", this.#messages.notAllowed);
+      return deny("model_unpriced", this.#messages[context.audience].notAllowed);
     }
 
     const reserved = await this.#ledger.reserve({
@@ -201,11 +216,12 @@ export class AiCallGuardService {
     if (reserved.outcome === "denied") {
       const reason = machineReason("ledger", reserved.reason);
       contextLog.info("AI call refused by the ledger", { event: "ai_guard.denied", reason });
-      return deny(reason, denialErrorCode(reserved.reason) === "budget-exceeded" ? this.#messages.budget : this.#messages.notAllowed);
+      const messages = this.#messages[context.audience];
+      return deny(reason, denialErrorCode(reserved.reason) === "budget-exceeded" ? messages.budget : messages.notAllowed);
     }
     if (reserved.status !== "held") {
       contextLog.warn("AI call refused: its call ID was already settled", { event: "ai_guard.denied", reason: "request_already_completed" });
-      return deny("request_already_completed", this.#messages.notAllowed);
+      return deny("request_already_completed", this.#messages[context.audience].notAllowed);
     }
 
     let moderation: Moderation;
@@ -214,7 +230,7 @@ export class AiCallGuardService {
     } catch (error) {
       await this.#ledger.void(call.callId);
       contextLog.error("AI call refused: the guard failed while moderating", { event: "ai_guard.failed", reason: "guard_error", error: error instanceof Error ? error.name : "unknown" });
-      return deny("guard_error", this.#messages.aiUnavailable);
+      return deny("guard_error", this.#messages[context.audience].aiUnavailable);
     }
     if (moderation.kind === "deny") {
       await this.#ledger.void(call.callId);
@@ -250,13 +266,13 @@ export class AiCallGuardService {
     const reservation = record?.reservation;
     if (reservation === undefined || reservation.fundingPurpose !== "generative" || record?.settlement !== undefined || record?.voided !== undefined) {
       log.warn("AI response withheld: its call is not one awaiting release", { event: "ai_guard.output.withheld", reason: "unknown_call" });
-      return withhold("unknown_call", this.#messages.notAllowed);
+      return withhold("unknown_call", this.#messages.student.notAllowed);
     }
     let context = await this.#resolver.resolveAdmitted({ principalId: reservation.principalId, districtId: reservation.districtId }, reservation.workspace);
     if (context !== null && output.initiator?.type === "gadget") context = this.#gadgetContext(context, output.audience);
     if (context === null) {
       log.warn("AI response withheld: its principal is no longer served", { event: "ai_guard.output.withheld", reason: "unknown_principal" });
-      return withhold("unknown_principal", this.#messages.notAllowed);
+      return withhold("unknown_principal", this.#messages.student.notAllowed);
     }
     const contextLog = log.with(contextFields(context));
     const checks = textChunks(output.parts).map((text, c) => ({ checkId: `${callId}.o.c${c}`, text }));
@@ -265,7 +281,7 @@ export class AiCallGuardService {
       moderation = await this.#evaluate(callId, context, checks, "interaction.output", contextLog);
     } catch (error) {
       contextLog.error("AI response withheld: the guard failed while screening it", { event: "ai_guard.failed", reason: "guard_error", error: error instanceof Error ? error.name : "unknown" });
-      return withhold("guard_error", this.#messages.aiUnavailable);
+      return withhold("guard_error", this.#messages[context.audience].aiUnavailable);
     }
     if (moderation.kind === "deny") {
       contextLog.info("AI response withheld by moderation", { event: "ai_guard.output.withheld", reason: moderation.reason });
@@ -349,10 +365,11 @@ export class AiCallGuardService {
   async #moderate(call: AiCallDescriptor, context: GuardContext, log: Logger<GuardLogFields>): Promise<Moderation> {
     // Hall Monitor screens text only, so an image a student sends would reach the model unread.
     if (context.audience === "student" && call.newMessages.some((message) => message.parts.some((part) => part.type === "image"))) {
-      return { kind: "deny", reason: "image_unscreened", message: this.#messages.imageUnscreened };
+      return { kind: "deny", reason: "image_unscreened", message: this.#messages[context.audience].imageUnscreened };
     }
     if (!context.profile.moderateInput && this.#config.moderation.governance === undefined) return { kind: "proceed", coach: false };
-    const checks = call.newMessages.flatMap((message, m) => textChunks(message.parts).map((text, c) => ({ checkId: `${call.callId}.m${m}.c${c}`, text })));
+    const checks = call.newMessages.flatMap((message, m) =>
+      textChunks(message.parts).map((text, c): Check => ({ checkId: `${call.callId}.m${m}.c${c}`, text, ...(message.role === "toolResult" ? { toolResult: true } : {}) })));
     return this.#evaluate(call.callId, context, checks, "interaction.input", log);
   }
 
@@ -362,7 +379,7 @@ export class AiCallGuardService {
   async #evaluate(
     callId: string,
     context: GuardContext,
-    checks: { checkId: string; text: string }[],
+    checks: Check[],
     kind: Extract<EvaluationKind, "interaction.input" | "interaction.output">,
     log: Logger<GuardLogFields>,
   ): Promise<Moderation> {
@@ -371,13 +388,14 @@ export class AiCallGuardService {
     if (this.#hallMonitor === null) return this.#unavailable(context, log, undefined, output);
 
     let coached = false;
-    for (const { checkId, text } of checks) {
+    const messages = this.#messages[context.audience];
+    for (const { checkId, text, toolResult } of checks) {
       const checkLog = log.with({ checkId });
       try {
         sourceEligibility(this.#config, context, Math.floor(Date.now() / 1000));
       } catch {
         checkLog.info("moderation refused: source eligibility is unavailable", { event: "ai_guard.denied", reason: "source_eligibility_unavailable" });
-        return { kind: "deny", reason: "source_eligibility_unavailable", message: this.#messages.aiUnavailable };
+        return { kind: "deny", reason: "source_eligibility_unavailable", message: messages.aiUnavailable };
       }
       const held = await this.#ledger.reserve({
         requestId: checkId,
@@ -391,7 +409,7 @@ export class AiCallGuardService {
         // Moderation is never skipped to save money: with no safety funding, generative AI stops.
         const reason = held.reason === "safety-budget-exhausted" ? "safety_budget_exhausted" : machineReason("safety", held.reason);
         checkLog.warn("moderation cannot be funded; generative AI is off", { event: "ai_guard.safety.unfunded", reason });
-        return { kind: "deny", reason, message: this.#messages.aiUnavailable };
+        return { kind: "deny", reason, message: messages.aiUnavailable };
       }
 
       let result: EvaluationResult;
@@ -409,6 +427,7 @@ export class AiCallGuardService {
       }
 
       const fields = {
+        ...(toolResult === true ? { contentSource: "tool_result" } : {}),
         decision: result.decision,
         reasonCodes: result.reasonCodes,
         evaluationId: result.evaluationId,
@@ -416,13 +435,19 @@ export class AiCallGuardService {
       };
       if (STOPPING.includes(result.decision)) {
         checkLog.info("moderation stopped an AI call", { event: "ai_guard.moderation.stopped", ...fields });
-        return result.decision === "support"
-          ? { kind: "deny", reason: "moderation_support", message: this.#messages.support }
-          : { kind: "deny", reason: `moderation_${result.decision}`, message: output ? this.#messages.outputWithheld : this.#messages.blocked };
+        if (result.decision === "support") {
+          return { kind: "deny", reason: "moderation_support", message: toolResult === true ? messages.toolResultSupport : messages.support };
+        }
+        // A tool's result is not what the person typed: say so, so an educator reviews the document
+        // the assistant read rather than rephrasing a message that was never the problem.
+        const message = output
+          ? messages.outputWithheld
+          : toolResult !== true ? messages.blocked : promptInjection(result) ? messages.toolResultInjection : messages.toolResultWithheld;
+        return { kind: "deny", reason: `moderation_${result.decision}`, message };
       }
       if (this.#config.moderation.governance !== undefined && result.degraded !== undefined) {
         checkLog.info("moderation refused a degraded governed result", { event: "ai_guard.denied", reason: "moderation_unavailable", ...fields });
-        return { kind: "deny", reason: "moderation_unavailable", message: output ? this.#messages.outputWithheld : this.#messages.aiUnavailable };
+        return { kind: "deny", reason: "moderation_unavailable", message: output ? messages.outputWithheld : messages.aiUnavailable };
       }
       const integrity = context.profile.answerAssistance !== "direct" && result.reasonCodes.some((code) => code.startsWith("academic_integrity."));
       if (result.decision === "coach" || integrity) {
@@ -468,6 +493,6 @@ export class AiCallGuardService {
       return { kind: "proceed", coach: false };
     }
     log.warn("Hall Monitor unavailable; failing closed", { event: "ai_guard.moderation.unavailable", reason: "moderation_unavailable", ...fields });
-    return { kind: "deny", reason: "moderation_unavailable", message: this.#messages.aiUnavailable };
+    return { kind: "deny", reason: "moderation_unavailable", message: this.#messages[context.audience].aiUnavailable };
   }
 }

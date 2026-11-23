@@ -5,6 +5,7 @@
 // `EvaluationRequest` and answers with an `EvaluationResult` carrying a cost receipt. It allows
 // everything unless the evaluated text carries a marker: `[[block]]`, `[[hold]]`, `[[support]]` or
 // `[[coach]]` picks that decision, `[[integrity]]` adds an academic-integrity reason code to it,
+// `[[injection]]` adds a prompt-injection finding at the decision's severity,
 // `[[unpriced]]` reports an attempt with no price, and `[[down]]` fails as an unavailable service.
 
 import { EvaluationRequest, EvaluationResult, type Decision } from "@gmacko/hall-monitor-contracts";
@@ -38,7 +39,9 @@ export async function fakeHallMonitor(request: Request): Promise<Response> {
       ...(decision === "allow" ? [] : [`moderation.${decision}`]),
       ...(text.includes("[[integrity]]") ? ["academic_integrity.direct_answer_request"] : []),
     ],
-    findings: [],
+    findings: text.includes("[[injection]]") && decision !== "allow"
+      ? [{ evaluatorId: "fake-injection", evaluatorVersion: "1", category: "prompt-injection", reasonCode: "prompt_injection.instruction_override", severity: decision === "coach" ? "warn" : decision }]
+      : [],
     uncertain: false,
     policyRevision: evaluation.policy.revision,
     evaluatorBundleRevision: "bundle-1",
