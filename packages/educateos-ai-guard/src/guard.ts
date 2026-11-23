@@ -190,12 +190,17 @@ export class AiCallGuardService {
    * - A language-model call whose profile requires output moderation proceeds with `screenOutput`,
    *   so the Workshop holds the response for {@link screenModelOutput}.
    *
-   * Every denial is counted on the ledger by its reason code and principal (see `recordRefusal`).
+   * Every denial is counted on the ledger by its reason code and principal (see `recordRefusal`),
+   * and so is each withheld tool result (`tool_result_injection` or `tool_result_withheld`), so an
+   * administrator learns of it from the usage report, not only from what the model says.
    */
   async beforeModelCall(call: AiCallDescriptor): Promise<AiCallDecision> {
     const refused: { principalId?: string } = {};
     const decision = await this.#admit(call, refused);
     if (decision.action === "deny") this.#countRefusal(decision.reason, refused.principalId);
+    else for (const { notice } of decision.withheldToolResults ?? []) {
+      this.#countRefusal(notice === TOOL_RESULT_INJECTION_NOTICE ? "tool_result_injection" : "tool_result_withheld", refused.principalId);
+    }
     return decision;
   }
 

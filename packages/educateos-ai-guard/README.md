@@ -39,7 +39,9 @@ safety-reserve recommendation, which needs the directory; the district's report 
 and projection are left out at the turn of a month while the two Workers disagree on the month.
 
 **Refusal counters.** Each call `beforeModelCall` denies, and each response `screenModelOutput`
-withholds (as `output_<reason>`), is counted on the ledger object by month, machine reason code and
+withholds (as `output_<reason>`), and each tool result it withholds from an educator's call
+(`tool_result_injection` or `tool_result_withheld`, so an administrator learns of it without relying
+on the model to say so), is counted on the ledger object by month, machine reason code and
 principal (none for a caller the guard could not resolve, such as an unlinked user or an agent).
 The counters are a separate table, `educateos_ai_guard_refusals`, one row per
 (month, reason, principal) incremented by a single upsert; it is created on first use, so the SQLite
@@ -332,6 +334,8 @@ alongside the gatekeepers and the backend's `AI_CALL_GUARD` is pointed at it.
     call proceeds with the held tool results still withheld.
   - Each withheld tool result logs `ai_guard.tool_result.withheld` with `contentSource:
     "tool_result"`, the decision, reason codes and evaluation ID, never the text.
+  - Each is also counted on the refusal counters (see "Refusal counters") as
+    `tool_result_injection` or `tool_result_withheld`, which the admin's AI usage page shows.
   - The call proceeds, so its generative hold is kept and settled by `afterModelCall` like any
     admitted call. Every check, the held one's included, was spent and stays charged to the safety
     pool.

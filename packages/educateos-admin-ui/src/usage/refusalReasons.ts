@@ -31,6 +31,8 @@ const REASONS: Record<string, string> = {
   ledger_unknown_principal: "Not found in the district directory",
   ledger_cross_district: "Another district's person",
   ledger_request_already_completed: "Repeated request",
+  tool_result_injection: "Document kept from an agent: possible prompt injection",
+  tool_result_withheld: "Document kept from an agent by the safety check",
 };
 
 /** A refusal reason code as words: "Personal monthly cap reached", or "Response withheld: Blocked by the safety check". */
