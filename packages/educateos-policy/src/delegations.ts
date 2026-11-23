@@ -49,7 +49,7 @@ export type DelegableAction = z.infer<typeof DelegableAction>;
 /**
  * The resource kinds a delegation may cover. Never official grades (no grade writes, RFC 0002 §6),
  * personal spaces, guardian relationships, families and their home practice (ADR-0016), identity
- * links, access grants, delegations themselves,
+ * links, access grants, delegations themselves, agent mandates,
  * governance settings, budgets or the audit trail.
  */
 export const DelegableKind = ResourceKind.exclude([
@@ -58,6 +58,7 @@ export const DelegableKind = ResourceKind.exclude([
   "personal-conversation",
   "access-grant",
   "delegation",
+  "agent-mandate",
   "identity-link",
   "guardian-relationship",
   "family",

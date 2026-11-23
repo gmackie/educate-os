@@ -4,7 +4,7 @@ import { plannerRuntimeLifecycle } from "./planner-runtime-lifecycle.ts";
 // with the rest of the EducateOS libraries it composes (ADR-0009); `district-object.ts` is the
 // Durable Object shell around it.
 import { createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
-import { createSchoolMcpApi, type McpAuthenticator } from "@educateos/external-mcp";
+import { createSchoolMcpApi, DPOP_SIGNING_ALGORITHMS, type McpAuthenticator, type McpTokenPresentation } from "@educateos/external-mcp";
 import { describeMcpCatalog, lmsSchoolToolDescriptors, type LmsToolDescriptor } from "@educateos/external-mcp/lms-tools";
 import {
   NATHAN_DEFAULT_MCP_SCOPES,
@@ -46,7 +46,7 @@ import { clever, googleclassroom } from "@educateos/integrations";
 import { durableDistrictStores, type DistrictSqlStorage } from "@educateos/district-app/durable-stores";
 import { createSchoolToolService, type SchoolToolService } from "@educateos/gatekeeper";
 import { accessAudiences, accessRequestVerifier } from "./access.ts";
-import { composeRequestVerifiers, nathanRequestVerifier, type NathanGatewayBinding } from "./nathan.ts";
+import { composeRequestVerifiers, nathanRequestVerifier } from "./nathan.ts";
 import { readDistrictWorkerConfig, type DistrictWorkerConfig } from "./config.ts";
 import { ReleaseTrust } from "@educateos/releases";
 // Communication (SCHO-189)
@@ -197,7 +197,7 @@ export interface DistrictSeams {
   /** Optional keys Nathan browser/API tokens are verified with (ADR-0017). Defaults to `nathanAuth.jwksUri`. */
   nathanKeys?: JWTVerifyGetKey;
   /** Optional same-account `NathanVerifier` service binding (NATH-14, ADR-0017). */
-  nathanBinding?: NathanMcpBinding & NathanGatewayBinding;
+  nathanBinding?: NathanMcpBinding;
   /** Optional fetch for Nathan HTTP `/mcp-oauth/grant` checks (defaults to global fetch). */
   nathanFetch?: typeof fetch;
   /** Optional strictly-narrowing Gatekeeper PDP overlay override (or derived from `DISTRICT_CONFIG.gatekeeperPdp`). */
@@ -456,7 +456,6 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
       audiences: config.nathanAuth.audiences,
       ...(config.nathanAuth.algorithms === undefined ? {} : { algorithms: config.nathanAuth.algorithms }),
       ...(seams.nathanKeys === undefined ? {} : { keys: seams.nathanKeys }),
-      ...(seams.nathanBinding === undefined ? {} : { binding: seams.nathanBinding }),
       onVerified: bootstrapSignIn,
     });
   if (accessVerifier === undefined && nathanVerifier === undefined) {
@@ -727,7 +726,9 @@ function startDistrictMcp(
       require: config.attestMandates.require,
       ports: staticMandateTrust({
         trustedIssuers: config.attestMandates.trustedIssuers,
+        // The configured digests seed the list; the district's own revocations are read per call.
         ...(config.attestMandates.revokedDigests === undefined ? {} : { revokedDigests: config.attestMandates.revokedDigests }),
+        revocations: { isRevoked: async (digest) => (await stores.agentMandateRevocations.get(digest)) !== undefined },
       }),
       requiredScopes: settings.mode === "nathan"
         ? (effect) => [effect === "read" ? "lms:read" : effect === "draft" ? "lms:draft" : "lms:write"]
@@ -795,6 +796,9 @@ function startDistrictMcp(
     : undefined;
 
   const upstreamAuth: McpAuthenticator | undefined = nathanAuth ?? externalAuth;
+  // DPoP (RFC 9449) is the built-in authorization server's: Nathan refuses `cnf`, and an external
+  // issuer's tokens are checked as bearer tokens.
+  const requireDpop = upstreamAuth === undefined && "requireDpop" in settings && settings.requireDpop === true;
   const builtInOAuth = createBuiltInMcpOAuth({
     origin: settings.origin,
     districtId: app.districtId,
@@ -806,6 +810,7 @@ function startDistrictMcp(
     mcpTokens: stores.mcpTokens,
     authenticateBrowser,
     ...(upstreamAuth === undefined ? {} : { externalAuthenticator: upstreamAuth }),
+    ...(requireDpop ? { requireDpop: true } : {}),
   });
 
   const authorizationServer = isNathan
@@ -821,12 +826,13 @@ function startDistrictMcp(
         if (token.startsWith("edum_")) return builtInOAuth.authenticate(token);
         return upstreamAuth.authenticate(token);
       },
-      // The same, with the token's verified OAuth client for binding Attest mandate chains.
-      authenticateWithGrant: async (token: string) => {
-        if (token.startsWith("edum_")) return builtInOAuth.authenticateWithGrant(token);
-        return upstreamAuth.authenticateWithGrant !== undefined
-          ? upstreamAuth.authenticateWithGrant(token)
-          : { principal: await upstreamAuth.authenticate(token) };
+      // The same, with the token's verified OAuth client for binding Attest mandate chains. Nathan
+      // and external issuers' tokens are bearer tokens, so their authorities refuse `DPoP`.
+      authenticateWithGrant: async (token: string, presentation?: McpTokenPresentation) => {
+        if (token.startsWith("edum_")) return builtInOAuth.authenticateWithGrant(token, presentation);
+        if (upstreamAuth.authenticateWithGrant !== undefined) return upstreamAuth.authenticateWithGrant(token, presentation);
+        if (presentation?.scheme === "DPoP") throw new EducateOsError("unauthenticated", "The access token was not accepted.");
+        return { principal: await upstreamAuth.authenticate(token) };
       },
     }
     : builtInOAuth;
@@ -852,7 +858,13 @@ function startDistrictMcp(
     tokens,
     allowedOrigins: settings.allowedOrigins ?? [],
     allowDrafts,
-    resource: { origin: settings.origin, authorizationServers: [authorizationServer], scopes: advertisedScopes },
+    resource: {
+      origin: settings.origin,
+      authorizationServers: [authorizationServer],
+      scopes: advertisedScopes,
+      // Only the built-in authorization server issues DPoP-bound tokens (RFC 9449).
+      ...(upstreamAuth === undefined ? { dpop: { algorithms: DPOP_SIGNING_ALGORITHMS, required: requireDpop } } : {}),
+    },
     // 2026-07-28 clients that can open a URL are sent to the teacher's approval page for a queued write.
     approvalUrl: (approvalId) => `${settings.origin}/teach/#/mcp/${encodeURIComponent(approvalId)}`,
     requestStateKey: () => builtInOAuth.requestStateKey(),

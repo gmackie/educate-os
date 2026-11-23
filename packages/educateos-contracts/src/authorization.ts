@@ -130,6 +130,12 @@ export const ResourceKind = z.enum([
    */
   "delegation",
   /**
+   * An Attest agent mandate (`attest.agent-mandate/v1`, ADR-0017), named by its payload digest:
+   * `restricted`, at the district scope, owned by its subject when the mandate itself is shown.
+   * Only revocation is decided on it; the district never stores a mandate's contents.
+   */
+  "agent-mandate",
+  /**
    * A family's home-learning record (ADR-0016): its adults, its children's profiles, their practice
    * queues and settings. `personal-private`, unowned, at the district scope, and reachable only
    * through a `family-adult` relationship to that family.

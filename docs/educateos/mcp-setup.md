@@ -144,8 +144,25 @@ not `cloudflare.config.ts`; they are not wizard inputs yet):
 
 Write policies for actions `workshop.mcp.<tool name>` on resource `mcp:<host><path>`, with purpose
 `mcp.tool.read` or `mcp.tool.write`; return `challenge` / `approval_required` to require a person's
-approval. Tool arguments are never sent. Calls are evaluated as the Workshop's PEP principal, not
-the individual user.
+approval. Tool arguments are never sent. By default calls are evaluated as the Workshop's PEP
+principal, not the individual user.
+
+To have Gatekeeper decide per user, also set these on the **Workshop backend** Worker:
+
+| Setting | Value |
+| --- | --- |
+| `USER_ASSERTION_SIGNING_KEY` (secret) | A P-256 private key, base64 PKCS#8 (`openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -outform DER \| base64`) |
+| `USER_ASSERTION_AUDIENCES` | The connectors to issue assertions to, by vendor id: `mcp`, `mcp_portal`, or both, comma-separated |
+
+Each tool call then also carries, in a `workshop-user-assertion` header, a 60-second ES256 token
+signed by the Workshop whose `sub` is the workspace owner's opaque Workshop user ID (never a name
+or email) and whose `aud` is the connector's vendor id. Gatekeeper verifies it against
+`https://<Workshop origin and path>/api/user-assertion/jwks` in its trusted-PEP `authenticate`
+port, and evaluates that user; the PEP token still authenticates the connector. With
+`MCP_PDP_PROTOCOL=authzen` the AuthZEN subject becomes that user, so Gatekeeper must serve its
+trusted-PEP evaluation for the request to be allowed. If the Workshop cannot produce a token it was
+configured to issue, the call is refused. Changing the key changes its `kid`; Gatekeeper refuses
+tokens until it refetches the JWKS (cached up to five minutes).
 
 ## 2. Connect AI clients to your district
 
@@ -189,7 +206,44 @@ This writes `mode: "nathan"` to `DISTRICT_CONFIG.mcp` and adds `https://login.no
 }
 ```
 
-In Nathan mode, RFC 9728 metadata advertises `https://login.northfield.example/mcp-oauth`, access tokens are verified as `EdDSA` RFC 9068 `at+jwt` tokens under `https://login.northfield.example/api/auth`, live grant revocation is checked within 30 s (via the `NATHAN` service binding or `POST /mcp-oauth/grant`, failing closed with HTTP 503 if Nathan is unreachable), and verified scopes (`lms:read`, `lms:draft`, `lms:write`) are intersected with any explicit per-class IF-06 delegation or bounded by the teacher's live roster standing.
+In Nathan mode, RFC 9728 metadata advertises `https://login.northfield.example/mcp-oauth`, access tokens are verified as `EdDSA` RFC 9068 `at+jwt` tokens under `https://login.northfield.example/api/auth`, live grant revocation is checked within 30 s (via the `NATHAN` service binding or `POST /mcp-oauth/grant`, failing closed with HTTP 503 if Nathan is unreachable), and verified scopes (`lms:read`, `lms:draft`, `lms:write`, `mcp:tools`) are intersected with any explicit per-class IF-06 delegation or bounded by the teacher's live roster standing.
+
+#### Setting up Nathan for a district
+
+Nathan has to know the district's `/mcp` before it will mint tokens for it. In the district's Nathan
+application:
+
+1. **Declare the scopes as permissions.** Nathan refuses any requested scope missing from the
+   resource's catalog (`invalid_scope`), and EducateOS advertises `lms:read lms:draft lms:write
+   mcp:tools` unless `scopes` narrows them. Declare every scope you advertise, mark `lms:write`
+   sensitive, and grant them through the Nathan roles staff hold.
+2. **Register the resource exactly.** The token's `aud` is the registered resource string, and
+   EducateOS compares it character for character with `<origin>/mcp` (for example
+   `https://educateos.northfield.example/mcp`: no trailing slash, same host and scheme).
+3. **Bind the district Worker to Nathan (recommended in production).** When both Workers are in the
+   same Cloudflare account, add a service binding named `NATHAN` to Nathan's `NathanVerifier`
+   entrypoint, pinned to the district's Nathan application:
+
+   ```jsonc
+   "services": [
+     { "binding": "NATHAN", "service": "<nathan auth worker>", "entrypoint": "NathanVerifier",
+       "props": { "applicationId": "<the district's Nathan application id>" } }
+   ]
+   ```
+
+   Nathan answers `mcpGrant` only for a binding whose `applicationId` owns the registered resource;
+   any other binding gets `{ "active": false }` for every token, which EducateOS treats as revoked
+   (401), because a binding's answer is authoritative and is not retried over HTTPS. Without the
+   binding, the grant check uses `POST <nathanOrigin>/mcp-oauth/grant`, which Nathan rate-limits per
+   client IP (600 a minute): districts that share egress can see 429s, which EducateOS answers as
+   503 so clients retry.
+4. **Keep `grantCheck` at its default in production.** `"jwt-only"` skips the live grant check and
+   gives up the 30-second revocation guarantee; it is for offline tests only.
+
+Nathan tokens are bearer tokens: EducateOS refuses a Nathan token carrying `cnf` (DPoP-bound) on
+both `/mcp` and `/api`, since it checks no proof of possession for them. If Nathan's
+`NATHAN_PAIRWISE_SECRET` is set, its sign-in tokens carry a pairwise `sub` while MCP tokens carry
+the user's id, so link both `(issuer, subject)` pairs to the person in the directory.
 
 If you prefer a generic external OAuth authorization server, supply `issuer`, `jwksUri` and `algorithms` (and optional `authorizationServer` when its RFC 8414 URL differs from the JWT `iss`):
 
@@ -260,10 +314,36 @@ A mandate only narrows. A chain that is sent is always enforced, even with `requ
 chain sent to a district without `attestMandates`, a chain on a personal `edum_*` token (no OAuth
 client to bind), or any invalid, expired, revoked or untrusted chain refuses the call with
 `forbidden`, recorded in the audit trail as `attest-mandate.<reason>`. With `require: true`, every
-`/mcp` tool call must carry a valid chain. Notes: `/mcp` tokens are bearer tokens, so the delegate
-is bound by `client_id`; the leaf's key thumbprint is not proven by DPoP. There is no live status
-service: list a revoked mandate's payload digest in `revokedDigests`, and issue short-lived
-mandates. The launcher reports these settings in `gatekeeper status` but does not edit them.
+`/mcp` tool call must carry a valid chain.
+
+**Holder key binding.** With a DPoP-bound access token from the built-in authorization server
+(see [DPoP](#dpop-sender-constrained-tokens) below), the leaf mandate's `delegate.keyThumbprint`
+must equal the token's `cnf.jkt`, which the request's DPoP proof proved; a mandate naming any other
+key refuses as `delegate_mismatch`. With a bearer token (an OAuth client that sends no DPoP proof,
+or any Nathan or external-issuer token) no key is proven, so the delegate is bound by `client_id`
+alone. Nathan rejects `cnf`, so in Nathan mode the binding is always `client_id`-only.
+
+**Revocation.** Every mandated call reads the district's live revocation list, so a revocation
+takes effect on the next call. Revoke over the district API (as a person, over `http`):
+
+- `POST /api/teacher/mcp/mandates/revoke` with `{ "mandate": "<compact JWS>" }`: the mandate's
+  subject revokes it. The mandate itself must be shown, because only its payload says whose it is;
+  its signature is not checked, since the digest commits to the payload, so a forged payload can
+  only ever revoke itself. Any mandate in a chain can be revoked this way (a child keeps its
+  parent's subject); revoking a parent ends every chain under it.
+- `POST /api/admin/mcp/mandates/revoke` with `{ "digest": "<sha-256 hex>" }` or
+  `{ "mandate": "…" }`: a district admin revokes any mandate, by digest alone if need be.
+- `GET /api/admin/mcp/mandates/revocations`: a district admin lists the revocations.
+
+The digest is `attestDocumentDigest` from `@educateos/policy` (`@attest/mandates`
+`documentDigest`): lowercase SHA-256 hex over the canonical payload. Only the digest, who revoked it,
+when and on which authority (`subject` or `admin`) are stored, never the mandate; a revocation is
+final. Each revocation is a policy decision (`agent-mandate.subject.revoke` or
+`admin.agent-mandates.manage`) recorded in the content-free audit trail with the digest as its
+resource ID; another teacher's attempt is refused with `forbidden` and audited too.
+`revokedDigests` in `DISTRICT_CONFIG` still works as a deployment seed beside the live list. Issue
+short-lived mandates anyway. The launcher reports these settings in `gatekeeper status` but does
+not edit them.
 
 #### Decision ledger (optional)
 
@@ -318,6 +398,32 @@ On a one-origin install, applying answers whose `DISTRICT_CONFIG` has `mcp` exem
 - **Scoped personal bearer tokens:** Staff and admins can also mint scoped `edum_*` bearer tokens in
   the Management UI (`/admin/#/mcp` or `/teach/#/mcp`) for headless CLI tools and scripts. Each token
   is bound to a real delegation, stored only as a SHA-256 digest, and revocable in one click.
+
+#### DPoP sender-constrained tokens
+
+The built-in authorization server supports DPoP (RFC 9449) and advertises
+`dpop_signing_alg_values_supported: ["ES256"]` in its RFC 8414 metadata; the protected resource
+metadata also carries `dpop_signing_alg_values_supported` and `dpop_bound_access_tokens_required`.
+DPoP is optional in the MCP authorization spec, so it is each client's choice unless the district
+requires it:
+
+- A token request (`/oauth/token`, code exchange or refresh) with a `DPoP` proof header gets an
+  access token bound to the proof's key (`cnf.jkt`, `token_type: "DPoP"`), and the refresh token is
+  bound to the same key: every refresh must prove it (`invalid_dpop_proof` otherwise, and the
+  refresh token stays usable by its holder). A token request without a proof gets a bearer token,
+  as before.
+- `/mcp` accepts a DPoP-bound token only as `Authorization: DPoP <token>` with a `DPoP` proof
+  signed by that key whose `htm`/`htu` name this request (`POST https://<origin>/mcp`, query
+  ignored), whose `ath` is the token's SHA-256, whose `iat` is at most 60 s old and at most 30 s
+  ahead, and whose `jti` has not been seen before for that key (a single-use cache in the district's
+  Durable Object storage). A DPoP-bound token presented as `Bearer`, or a bearer token presented as
+  `DPoP`, is refused. A refusal answers `401` with `WWW-Authenticate: DPoP error="invalid_dpop_proof"`
+  (or `invalid_token`) `, algs="ES256"`.
+- Server-provided DPoP nonces and the `dpop_jkt` authorization request parameter are not used.
+- Set `"requireDpop": true` in `DISTRICT_CONFIG.mcp` (built-in mode only) to issue and accept only
+  DPoP-bound OAuth tokens. Personal `edum_*` tokens are bearer tokens either way.
+- Nathan and external issuers' tokens are checked as bearer tokens: `DPoP` presentations and tokens
+  carrying `cnf` are refused.
 
 ### Who may use it and write safety
 

@@ -415,6 +415,28 @@ describe("outbound policy", () => {
     expect(record.calls).toBe(1);
   });
 
+  it("lets the host fetch the queue's user assertion, and only when it asks", async () => {
+    let fetched = 0;
+    const host = {
+      serverName: "Jira", endpoint: "https://mcp.example.com", scope: {},
+      observationSubresources: undefined,
+      findTool: async () => classifyTool(readOnly, "byo"),
+      authorizeToolCall: async (_n: string, _c: string, assertion: () => Promise<unknown>) => {
+        expect(fetched).toBe(0);
+        expect(await assertion()).toBe("user-assertion");
+        return { outcome: "allow" };
+      },
+      call: async (fn: (client: never) => Promise<unknown>) =>
+        fn({ callTool: async () => ({ content: [] }) } as never),
+    } as unknown as McpSessionHost;
+    const queue = {
+      authorizeObservation() {},
+      getUserAssertion: async () => { fetched++; return "user-assertion"; },
+    };
+    await new McpSessionBase(host, queue as never).callTool("jira_search");
+    expect(fetched).toBe(1);
+  });
+
   it("refuses a denied call before sending or queueing anything", async () => {
     for (const tool of [readOnly, safeWrite]) {
       const { session, record } = policyHost(

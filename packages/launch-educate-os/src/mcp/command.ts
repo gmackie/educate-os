@@ -256,6 +256,9 @@ function reportEndpointConfig(report: Report, facts: McpFacts): void {
   report.check("endpoint", "ok", `on in DISTRICT_CONFIG (${modeLabel}): ${mcp.origin}/mcp`);
   if (builtIn) {
     report.check("issuer", "ok", `built-in Cloudflare Access-backed OAuth 2.1 at ${issuer} (zero external IdP required); scoped personal bearer tokens also enabled`);
+    report.check("dpop", "info", mcp.requireDpop === true
+      ? "DPoP required (RFC 9449): OAuth clients must prove a key; only DPoP-bound access tokens are issued and accepted"
+      : "DPoP optional (RFC 9449): a client that sends a DPoP proof gets a key-bound access token, others a bearer token");
   } else {
     const trusted = district.trustedIssuers.includes(issuer);
     report.check("issuer", trusted ? "ok" : "fail", trusted
@@ -746,6 +749,8 @@ async function enableEndpoint(context: Context): Promise<number> {
       origin: facts.origin,
       allowDrafts,
       ...(allowedOrigins.length > 0 ? { allowedOrigins } : {}),
+      // A hand-set DPoP requirement survives re-enabling built-in mode.
+      ...(district.mcp?.requireDpop === true && isBuiltInMcp(district.mcp) ? { requireDpop: true } : {}),
     };
   const nathanIssuer = nathanOrigin === undefined ? undefined : `${nathanOrigin}/api/auth`;
   const changes: Change[] = [];

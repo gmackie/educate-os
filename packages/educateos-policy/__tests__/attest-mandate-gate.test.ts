@@ -37,7 +37,12 @@ async function keyPair(): Promise<{ privateJwk: AttestJwk; publicJwk: AttestJwk;
   return { privateJwk, publicJwk, thumbprint: await attestKeyThumbprint(publicJwk) };
 }
 
-async function world(options: { require?: boolean; gate?: false; revoked?: (rootDigest: string) => string[] } = {}) {
+async function world(options: {
+  require?: boolean;
+  gate?: false;
+  revoked?: (rootDigest: string) => string[];
+  revocations?: { isRevoked(digest: string): Promise<boolean> };
+} = {}) {
   const root = await keyPair();
   const agent = await keyPair();
   const subAgent = await keyPair();
@@ -72,7 +77,12 @@ async function world(options: { require?: boolean; gate?: false; revoked?: (root
   const revokedDigests = options.revoked?.(await attestDocumentDigest(rootMandate())) ?? [];
   const gate = new AttestMandateGate({
     audience: AUDIENCE,
-    ports: staticMandateTrust({ trustedIssuers, revokedDigests, now: () => NOW }),
+    ports: staticMandateTrust({
+      trustedIssuers,
+      revokedDigests,
+      ...(options.revocations === undefined ? {} : { revocations: options.revocations }),
+      now: () => NOW,
+    }),
     ...(options.require === undefined ? {} : { require: options.require }),
     requiredScopes: (effect) => (effect === "read" ? ["lms:read"] : ["lms:write"]),
   });
@@ -205,6 +215,34 @@ describe("Attest mandate chains on school tool calls (ADR-0017)", () => {
     refusedWith(await w.call("list_activities", [await w.sign(expired)]), "document_expired");
     const revoked = await world({ revoked: (digest) => [digest] });
     refusedWith(await revoked.call("list_activities", [await revoked.sign(revoked.rootMandate())]), "status_unavailable");
+  });
+
+  it("consults the live revocation list on every call, and refuses when it cannot be read", async () => {
+    const live = new Set<string>();
+    let failing = false;
+    const w = await world({ revocations: { isRevoked: async (digest) => {
+      if (failing) throw new Error("storage unavailable");
+      return live.has(digest);
+    } } });
+    const root = w.rootMandate();
+    const chain = [await w.sign(root)];
+    expect(await w.call("list_activities", chain)).toMatchObject({ status: "ok" });
+    // Revoked between two calls: the very next call refuses, with no cache standing in.
+    live.add(await attestDocumentDigest(root));
+    refusedWith(await w.call("list_activities", chain), "status_unavailable");
+    live.clear();
+    failing = true;
+    refusedWith(await w.call("list_activities", chain), "status_unavailable");
+    expect(w.ran).toEqual(["list"]);
+  });
+
+  it("binds the leaf delegate to the DPoP key a bound token proved, refusing any other key", async () => {
+    const w = await world();
+    const chain = [await w.sign(w.rootMandate())];
+    expect(await w.call("list_activities", chain, w.grant({ keyThumbprint: w.agent.thumbprint }))).toMatchObject({ status: "ok" });
+    // The same client, proving a different key than the mandate names.
+    refusedWith(await w.call("list_activities", chain, w.grant({ keyThumbprint: w.subAgent.thumbprint })), "delegate_mismatch");
+    expect(w.ran).toEqual(["list"]);
   });
 
   it("with require, refuses a call that carries no chain; without it, such a call runs", async () => {

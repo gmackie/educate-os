@@ -797,6 +797,25 @@ export const DEFAULT_POLICY_RULES: readonly PolicyRule[] = PolicyRuleTable.parse
     effect: { effect: "allow" },
   },
   {
+    id: "agent-mandate.subject.revoke",
+    description: "A staff member, as a person over http, revokes an Attest agent mandate whose subject they are, shown by the mandate itself: a mandate only ever narrows what they delegated, so ending it is theirs to decide.",
+    when: {
+      kinds: ["agent-mandate"],
+      principalKinds: ["staff"],
+      ownership: ["own"],
+      classifications: ["restricted"],
+      channels: ["http"],
+      actions: ["update"],
+    },
+    effect: { effect: "allow" },
+  },
+  {
+    id: "admin.agent-mandates.manage",
+    description: "A district admin, as a person over http, revokes any Attest agent mandate in the district, by its digest alone, and lists the revocations.",
+    when: { kinds: ["agent-mandate"], roles: ["district-admin"], classifications: ["restricted"], channels: ["http"], actions: ["list", "update"] },
+    effect: { effect: "allow" },
+  },
+  {
     id: "admin.governance",
     description: "Administrators read and configure capability settings and AI budgets in their scope.",
     when: { kinds: ["capability-config", "ai-budget"], roles: [...ADMINS], actions: [...READS, "configure"] },
