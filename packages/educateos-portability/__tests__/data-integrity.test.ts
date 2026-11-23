@@ -61,7 +61,7 @@ const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 /** The vector's key pair as Web Crypto keys: the private multikey is `0x8026` and the 32-byte seed. */
 async function vectorKeys() {
   const seed = unbase58btc(VECTOR.privateKeyMultibase.slice(1));
-  expect([...seed.slice(0, 2)]).toEqual([0x80, 0x26]);
+  expect(Array.from(seed.subarray(0, 2))).toEqual([0x80, 0x26]);
   const x = b64url(ed25519PublicKeyFromMultibase(VECTOR.publicKeyMultibase));
   const privateKey = await crypto.subtle.importKey("jwk", { kty: "OKP", crv: "Ed25519", x, d: b64url(seed.slice(2)) }, { name: "Ed25519" }, false, ["sign"]);
   return { privateKey };

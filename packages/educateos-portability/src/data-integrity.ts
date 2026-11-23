@@ -6,6 +6,7 @@
 // term no context defines fails the proof instead of silently going unsigned, and every context is
 // resolved from memory (`jsonld-contexts.ts`): a URL not bundled is refused, nothing is fetched.
 // Hashing and signing are Web Crypto's SHA-256 and Ed25519, with the district's issuing key.
+// oxlint-disable-next-line typescript/triple-slash-reference -- every package compiling these sources needs the bundle's typing, and a declaration file cannot be imported for its ambient module
 /// <reference path="./jsonld.d.ts" />
 // The package's own prebuilt bundle, not its Node entry: that one loads an HTTP document loader
 // (`@digitalbazaar/http-client`, then `undici` and its WebAssembly) that a Worker cannot start and
@@ -95,7 +96,7 @@ export function unbase58btc(text: string): Uint8Array<ArrayBuffer> {
     if (char !== "1") break;
     bytes.push(0);
   }
-  return new Uint8Array(bytes.reverse());
+  return new Uint8Array(bytes.toReversed());
 }
 
 /** The multicodec prefix of an Ed25519 public key (`ed25519-pub`, 0xed as a varint). */
