@@ -68,6 +68,11 @@
     {
       "binding": "HALL_MONITOR",
       "service": "hall-monitor"
+    },
+    {
+      "binding": "AI_GUARD_USAGE",
+      "service": "educateos-ai-guard",
+      "entrypoint": "EducateOsAiUsage"
     }
   ]
 }

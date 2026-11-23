@@ -91,7 +91,7 @@ describe("merged usage reports", () => {
 
 describe("merged cost summaries", () => {
   const empty = { period: "2026-10", requests: 0, grossModelCostUsdNano: "0", reconciliationAdjustmentUsdNano: "0", heldUsdNano: "0", unknownCostRequests: 0, safetySpendUsdNano: "0" } as const;
-  const estimated = { status: "estimated", accountId: "acct-1", grossUsageUsdNano: c(5), freeAllowanceAppliedUsdNano: c(1), planFeeUsdNano: c(500), netEstimatedUsdNano: c(504), allocations: [], unknownCostRequests: 0 } as const;
+  const estimated: AiCostSummary["net"] = { status: "estimated", accountId: "acct-1", grossUsageUsdNano: c(5), freeAllowanceAppliedUsdNano: c(1), planFeeUsdNano: c(500), netEstimatedUsdNano: c(504), allocations: [], unknownCostRequests: 0 };
   const unavailable = { status: "unavailable", reason: NO_ACCOUNT_FACTS_REASON } as const;
 
   it("sum every count and amount", () => {
