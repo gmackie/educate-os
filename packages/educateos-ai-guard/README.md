@@ -215,7 +215,8 @@ part of a release, whose entry is `src/worker.ts`:
 
 - **Hall Monitor** is the in-process fake in `src/fake-hall-monitor.ts`, which the tests use too.
   It allows everything unless the text carries a marker: `[[block]]`, `[[hold]]`, `[[support]]` or
-  `[[coach]]` picks that decision, `[[unpriced]]` reports an unpriced attempt, and `[[down]]`
+  `[[coach]]` picks that decision, `[[injection]]` adds a prompt-injection finding to a stopping
+  decision, `[[unpriced]]` reports an unpriced attempt, and `[[down]]`
   fails as an unavailable service (a student call then fails closed). So typing
   `[[support]] help` into a chat shows the supportive message.
 - **`AI_GUARD_CONFIG`** defaults to `src/dev-config.ts`: the synthetic Northfield district, a
@@ -260,6 +261,17 @@ alongside the gatekeepers and the backend's `AI_CALL_GUARD` is pointed at it.
   - `hold` and `block` deny with a neutral message.
   - `support` denies with the configured supportive message, which points to a trusted adult and
     never scolds.
+- **Refusal wording.** Messages are worded for the call's audience. `messages` overrides
+  `DEFAULT_GUARD_MESSAGES` (student wording) for everyone; an educator audience instead gets
+  `DEFAULT_EDUCATOR_MESSAGES` for the keys it rewords (`support`, `blocked`, `outputWithheld`,
+  `aiUnavailable` and the `toolResult*` keys), overridden by `educatorMessages`. A call refused
+  before the guard knows who it is for, and every gadget call, gets the student wording. When the
+  stopped text is a `toolResult` message (a document or submission the agent read) rather than what
+  the person typed, the guard says so (`toolResultWithheld`, or `toolResultSupport` for `support`),
+  logs `contentSource: "tool_result"`, and, when Hall Monitor's stopping findings include a
+  `prompt-injection` one, uses `toolResultInjection`, which tells an educator the content looks like
+  instructions aimed at the AI. The call is denied all the same: the agent's turn stops, and the
+  held content never reaches the model. A student's wording never names why.
 - **Safety pool exhausted.** The call is denied (`safety_budget_exhausted`) with the "AI isn't
   available, keep working without it" message. Moderation is never skipped to save money.
 - **Hall Monitor unavailable.** A student audience fails closed, whatever its profile says. An

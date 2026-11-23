@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { SUGGESTED_MODELS } from "@gadgets/workshop-shared/api";
 import { AiLedger, InMemoryLedgerStore } from "@educateos/ai-governance";
-import { readGuardConfig } from "../src/config.ts";
+import { DEFAULT_EDUCATOR_MESSAGES, DEFAULT_GUARD_MESSAGES, guardMessages, readGuardConfig } from "../src/config.ts";
 import { StaticGuardContextResolver } from "../src/context.ts";
 import { ConfiguredGovernanceSource } from "../src/ledger-object.ts";
 import { estimateMaxUsdNano, rateFor } from "../src/pricing.ts";
@@ -90,6 +90,14 @@ describe("schoolos.gmac.io demo guard config", () => {
     const safety = await ledger.reserve("demo-check.m0.c0", context.principal, context.workspace, config.moderation.model,
       config.moderation.maxUsdNanoPerCheck, { fundingPurpose: "safety" });
     expect(safety).toMatchObject({ outcome: "reserved", status: "held" });
+  });
+
+  it("gives educators staff wording from the defaults, with no message overrides to fit in the secret", () => {
+    // The secret is near its 5 KB limit, so the educator wording ships as code defaults.
+    expect(config.messages).toBeUndefined();
+    expect(config.educatorMessages).toBeUndefined();
+    expect(guardMessages(config, "educator")).toMatchObject(DEFAULT_EDUCATOR_MESSAGES);
+    expect(guardMessages(config, "student")).toEqual(DEFAULT_GUARD_MESSAGES);
   });
 
   it("knows no one else", async () => {

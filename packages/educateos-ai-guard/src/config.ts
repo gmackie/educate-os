@@ -128,7 +128,11 @@ export const PrincipalBinding = z.strictObject({
 /** A principal binding. */
 export type PrincipalBinding = z.infer<typeof PrincipalBinding>;
 
-/** What the guard tells a user when it stops a call. None of these ever names a reason or quotes input. */
+/**
+ * What the guard tells a user when it stops a call. None of these ever quotes input or names a
+ * machine reason code. A student's wording never names why; an educator's may name the kind of
+ * concern (a possible prompt injection, say), so they can review the content themselves.
+ */
 export const GuardMessages = z.strictObject({
   /** Hall Monitor routed the input to support. Supportive, and points to a person. */
   support: z.string().min(1).max(1000),
@@ -146,15 +150,30 @@ export const GuardMessages = z.strictObject({
   unknownPrincipal: z.string().min(1).max(1000),
   /** A student's input carries an image, which Hall Monitor cannot screen yet. */
   imageUnscreened: z.string().min(1).max(1000),
+  /**
+   * Content a tool returned (a document or submission the assistant read), not the person's own
+   * message, was held or blocked, so the turn stopped before the model read it.
+   */
+  toolResultWithheld: z.string().min(1).max(1000),
+  /** As {@link toolResultWithheld}, where Hall Monitor found a possible prompt injection in it. */
+  toolResultInjection: z.string().min(1).max(1000),
+  /** Content a tool returned was routed to support: it may show someone needs help. */
+  toolResultSupport: z.string().min(1).max(1000),
 });
 /** The guard's user-facing messages. */
 export type GuardMessages = z.infer<typeof GuardMessages>;
 
-/** The messages a deployment gets unless it configures its own. */
+const STUDENT_SUPPORT_MESSAGE =
+  "It sounds like this might be a hard moment. You are not in trouble. Please talk to a teacher, " +
+  "counselor or another adult you trust; they can help right now.";
+const STUDENT_TOOL_RESULT_MESSAGE = "Something the AI assistant read can't be used, so it stopped. Ask your teacher for help.";
+
+/**
+ * The messages a deployment gets unless it configures its own: worded for students, and for any
+ * audience where {@link DEFAULT_EDUCATOR_MESSAGES} has no wording of its own.
+ */
 export const DEFAULT_GUARD_MESSAGES: GuardMessages = {
-  support:
-    "It sounds like this might be a hard moment. You are not in trouble. Please talk to a teacher, " +
-    "counselor or another adult you trust; they can help right now.",
+  support: STUDENT_SUPPORT_MESSAGE,
   blocked: "This message can't be sent to the AI assistant. Try rephrasing it, or ask your teacher for help.",
   outputWithheld: "The AI assistant's reply can't be shown. Try asking in a different way, or ask your teacher for help.",
   aiUnavailable: "The AI assistant isn't available right now. You can keep working without it, or ask your teacher.",
@@ -164,7 +183,40 @@ export const DEFAULT_GUARD_MESSAGES: GuardMessages = {
     "Your account isn't linked to your school's records yet, so the AI assistant is off. " +
     "Ask your school's administrator to link it.",
   imageUnscreened: "Pictures can't be checked yet, so they can't be sent to the AI assistant. Describe it in words instead, or ask your teacher.",
+  toolResultWithheld: STUDENT_TOOL_RESULT_MESSAGE,
+  toolResultInjection: STUDENT_TOOL_RESULT_MESSAGE,
+  toolResultSupport: STUDENT_SUPPORT_MESSAGE,
 };
+
+const READ_CONTENT = "content it read (a document, submission or other tool result)";
+const REVIEW_IT = "It was not sent to the AI, so the assistant did not act on it.";
+
+/**
+ * The wording an educator audience gets in place of the student wording, unless the deployment
+ * configures its own ({@link GuardConfig} `educatorMessages`). It addresses staff, never sends them
+ * to "your teacher", and says when the trouble was content the assistant read rather than what they
+ * typed, so they can review it themselves.
+ */
+export const DEFAULT_EDUCATOR_MESSAGES = {
+  support:
+    "This was flagged as a possible wellbeing or safety concern, so it wasn't sent to the AI assistant. " +
+    "If someone may be at risk, follow your school's safeguarding procedures.",
+  blocked:
+    "This message was held by the district's AI safety screening, so it wasn't sent to the AI assistant. " +
+    "Try rephrasing it, or contact your AI administrator if you think this is a mistake.",
+  outputWithheld: "The AI assistant's reply was held by the district's AI safety screening, so it isn't shown. Try asking in a different way.",
+  aiUnavailable: "The AI assistant isn't available right now. Try again later, or contact your AI administrator if it continues.",
+  toolResultWithheld:
+    `The assistant stopped because ${READ_CONTENT} was held by the district's AI safety screening, for example ` +
+    `because it looks like instructions aimed at the AI (a possible prompt injection). ${REVIEW_IT} ` +
+    "Review that content yourself, then ask again without it.",
+  toolResultInjection:
+    `The assistant stopped because ${READ_CONTENT} appears to contain instructions aimed at the AI: a possible ` +
+    `prompt injection. ${REVIEW_IT} Review that content yourself, then ask again without it, for example one item at a time.`,
+  toolResultSupport:
+    `The assistant stopped because ${READ_CONTENT} was flagged as a possible wellbeing or safety concern. ${REVIEW_IT} ` +
+    "Review that content yourself and, if someone may be at risk, follow your school's safeguarding procedures.",
+} satisfies Partial<GuardMessages>;
 
 /**
  * The instructions a coached call's model gets unless the deployment configures its own: added to
@@ -248,8 +300,13 @@ const GuardConfigObject = z.strictObject({
   profiles: z.record(z.string().min(1).max(64), GuardProfile),
   /** Static principal bindings, read only when `contextSource` is `static`. */
   principals: z.array(PrincipalBinding).default([]),
-  /** Overrides for any of {@link DEFAULT_GUARD_MESSAGES}. */
+  /**
+   * Overrides for any of {@link DEFAULT_GUARD_MESSAGES}, for every audience, except that an
+   * educator audience keeps {@link DEFAULT_EDUCATOR_MESSAGES}' wording for the keys it rewords.
+   */
   messages: GuardMessages.partial().optional(),
+  /** Overrides for an educator audience, applied over {@link DEFAULT_EDUCATOR_MESSAGES}. */
+  educatorMessages: GuardMessages.partial().optional(),
   /** Plain-text instructions for coached calls, in place of {@link DEFAULT_COACHING_INSTRUCTIONS}. */
   coachingInstructions: z.string().trim().min(1).max(MAX_AI_CALL_INSTRUCTIONS_LENGTH).default(DEFAULT_COACHING_INSTRUCTIONS),
 }).superRefine((config, ctx) => {
@@ -341,7 +398,11 @@ export function readGuardConfig(text: string | undefined): GuardConfig {
   return parsed.data;
 }
 
-/** The user-facing messages, with the deployment's overrides applied. */
-export function guardMessages(config: GuardConfig): GuardMessages {
-  return { ...DEFAULT_GUARD_MESSAGES, ...config.messages };
+/**
+ * The user-facing messages for one audience, with the deployment's overrides applied. An unknown
+ * audience (a call refused before the guard knows who it is for) gets the student wording.
+ */
+export function guardMessages(config: GuardConfig, audience: "student" | "educator" = "student"): GuardMessages {
+  const messages = { ...DEFAULT_GUARD_MESSAGES, ...config.messages };
+  return audience === "educator" ? { ...messages, ...DEFAULT_EDUCATOR_MESSAGES, ...config.educatorMessages } : messages;
 }
