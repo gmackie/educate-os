@@ -485,12 +485,11 @@ class SchoolAppApiImpl extends RpcTarget implements SchoolAppApi {
       throw new Error("That request body is not one the district's API takes.");
     }
     const principal = await this.#account.principal();
-    const response = await districtOf(this.#env).serveAs(principal, new Request(new URL(path, districtUrl(this.#env)), {
+    return districtOf(this.#env).serveAs(principal, new Request(new URL(path, districtUrl(this.#env)), {
       method,
       headers: { accept: "application/json", ...(body === null ? {} : { "content-type": "application/json" }) },
       ...(body === null ? {} : { body }),
     }));
-    return { status: response.status, body: await response.text(), correlationId: response.headers.get("x-correlation-id") };
   }
 }
 
@@ -516,12 +515,8 @@ export class EducateOsAccount extends WorkerEntrypoint<Cloudflare.Env, AccountPr
     const district = districtOf(this.env);
     return async <T,>(path: string) => {
       const response = await district.serveAs(principal, new Request(new URL(path, districtUrl(this.env)), { headers: { accept: "application/json" } }));
-      if (!response.ok) {
-        // An unread body keeps the district's call open until the runtime cancels it as hung.
-        await response.body?.cancel();
-        throw new Error(`The district answered ${response.status} for ${path}.`);
-      }
-      return await response.json() as T;
+      if (response.status < 200 || response.status > 299) throw new Error(`The district answered ${response.status} for ${path}.`);
+      return JSON.parse(response.body) as T;
     };
   }
 

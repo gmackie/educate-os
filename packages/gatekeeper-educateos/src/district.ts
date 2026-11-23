@@ -2,6 +2,7 @@
 // that service composed in process over a `SchoolToolRunner`. A district deployment exposes the same
 // object from its own Worker and injects it as the gatekeeper's `EDUCATEOS_DISTRICT` service binding.
 import type { DistrictResponse } from "./school-app-api.ts";
+export type { DistrictResponse } from "./school-app-api.ts";
 import type { DistrictId, VerifiedPrincipal } from "@educateos/contracts";
 import type { SchoolToolListing, SchoolToolOutcome, SchoolToolRunner, ToolDecisionOutcome } from "@educateos/policy";
 
@@ -46,8 +47,12 @@ export interface SchoolToolService {
    * the request carries: the routes, surfaces and policy of the district's own sign-in, on the
    * `http` channel. A principal of another district, one the directory does not know, or one no
    * longer active is `unauthenticated`; the onboarding route is refused.
+   *
+   * Answered as data, read whole, never as a `Response`: a `Response` crossing a service binding
+   * takes its body as a stream, which holds every hop's call open until the far caller reads it,
+   * and the runtime cancels one whose caller went away unread (a timed-out nav read) as hung.
    */
-  serveAs(principal: VerifiedPrincipal, request: Request): Promise<Response>;
+  serveAs(principal: VerifiedPrincipal, request: Request): Promise<DistrictResponse>;
   /** Reads a configured assignment as the verified student; absent implementations fail closed. */
   gadgetAssessmentRead?(principal: VerifiedPrincipal, assignmentId: string): Promise<DistrictResponse>;
   /** Submits owned pinned revisions after the Workshop user approves the action. */
@@ -119,8 +124,13 @@ export function createSchoolToolService(options: SchoolToolServiceOptions): Scho
       return runner.decline({ principal: decider, channel: "http" }, approvalId, reason);
     },
     async serveAs(principal, request) {
-      if (outsider(principal)) return Response.json(refused.error, { status: 401, headers: { "cache-control": "no-store" } });
-      return options.serveAs(principal, request);
+      if (outsider(principal)) {
+        // Refused unread: close the request's body, whose stream otherwise holds the caller open.
+        await request.body?.cancel();
+        return { status: 401, body: JSON.stringify(refused.error), correlationId: null };
+      }
+      const response = await options.serveAs(principal, request);
+      return { status: response.status, body: await response.text(), correlationId: response.headers.get("x-correlation-id") };
     },
   };
 }

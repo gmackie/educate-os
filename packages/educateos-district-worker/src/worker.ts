@@ -24,7 +24,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { skipRpcValidation, validateRpc } from "capnweb-validate";
 import type { DistrictDirectorySnapshot, VerifiedPrincipal } from "@educateos/contracts";
 import type { AdmittedSubjectRequest, GuardDirectory, GuardSubject, GuardSubjectRequest } from "@educateos/district-app/guard-directory";
-import type { SchoolToolService } from "@educateos/gatekeeper";
+import type { DistrictResponse, SchoolToolService } from "@educateos/gatekeeper";
 import type { SchoolToolListing, SchoolToolOutcome, ToolDecisionOutcome } from "@educateos/policy";
 import { configuredDistrictId, MCP_PATHS } from "./district.ts";
 import { readDistrictWorkerConfig } from "./config.ts";
@@ -132,7 +132,7 @@ export class DistrictSchoolTools extends WorkerEntrypoint<Cloudflare.Env> implem
    * parses the principal itself and refuses anyone who is not an active principal of this district.
    */
   @skipRpcValidation()
-  async serveAs(principal: VerifiedPrincipal, request: Request): Promise<Response> {
+  async serveAs(principal: VerifiedPrincipal, request: Request): Promise<DistrictResponse> {
     return districtObject(this.env, this.ctx.exports).serveAs(principal, request);
   }
 }
