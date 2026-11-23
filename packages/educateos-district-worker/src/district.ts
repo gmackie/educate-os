@@ -811,6 +811,7 @@ function startDistrictMcp(
     authenticateBrowser,
     ...(upstreamAuth === undefined ? {} : { externalAuthenticator: upstreamAuth }),
     ...(requireDpop ? { requireDpop: true } : {}),
+    ...("dpopNonces" in settings && settings.dpopNonces === false ? { dpopNonces: false } : {}),
   });
 
   const authorizationServer = isNathan

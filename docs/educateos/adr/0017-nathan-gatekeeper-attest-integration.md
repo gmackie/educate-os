@@ -131,7 +131,8 @@ with — and never weaken — EducateOS's existing guarantees.
     is optional per client unless `mcp.requireDpop` is set; a bearer token keeps the documented
     `client_id`-only binding. Nathan rejects `cnf`, and external issuers' tokens are checked as
     bearer tokens, so those modes stay `client_id`-bound; both refuse a `DPoP` presentation and a
-    token carrying `cnf`. Server nonces (§8) and `dpop_jkt` (§10) are not implemented.
+    token carrying `cnf`. Server-provided nonces (§8, §9) are required unless
+    `mcp.dpopNonces` is false, and `dpop_jkt` (§10) binds the authorization code to a key.
   - **Live revocation.** Mandate status is digest-bound, as in `@attest/mandates` `LocalStatusRegistry`,
     but the district is its own authority: an `agent-mandate` resource kind and a district-stored
     revocation list (`educateos_agent_mandate_revocations`, one row per digest: who, when, and

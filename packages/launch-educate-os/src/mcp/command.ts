@@ -259,6 +259,9 @@ function reportEndpointConfig(report: Report, facts: McpFacts): void {
     report.check("dpop", "info", mcp.requireDpop === true
       ? "DPoP required (RFC 9449): OAuth clients must prove a key; only DPoP-bound access tokens are issued and accepted"
       : "DPoP optional (RFC 9449): a client that sends a DPoP proof gets a key-bound access token, others a bearer token");
+    report.check("dpop-nonce", "info", mcp.dpopNonces === false
+      ? "DPoP server nonces off: proof freshness rests on the iat window and the jti cache"
+      : "DPoP server nonces on (RFC 9449 §8): a proof without a current nonce is answered use_dpop_nonce with one to retry with");
   } else {
     const trusted = district.trustedIssuers.includes(issuer);
     report.check("issuer", trusted ? "ok" : "fail", trusted
@@ -751,6 +754,7 @@ async function enableEndpoint(context: Context): Promise<number> {
       ...(allowedOrigins.length > 0 ? { allowedOrigins } : {}),
       // A hand-set DPoP requirement survives re-enabling built-in mode.
       ...(district.mcp?.requireDpop === true && isBuiltInMcp(district.mcp) ? { requireDpop: true } : {}),
+      ...(district.mcp?.dpopNonces === false && isBuiltInMcp(district.mcp) ? { dpopNonces: false } : {}),
     };
   const nathanIssuer = nathanOrigin === undefined ? undefined : `${nathanOrigin}/api/auth`;
   const changes: Change[] = [];
