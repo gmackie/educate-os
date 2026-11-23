@@ -502,6 +502,15 @@ function decisionPage(page: PolicyAuditPage, snapshot: DistrictDirectorySnapshot
  * compiler, the roster importer) are authorized here, through the same engine, before they are
  * called. Each district is its own application over its own stores: nothing is shared between two.
  */
+/**
+ * Feedback drafted through a school tool is the agent's suggestion, not the teacher's own judgement,
+ * so it is recorded as suggested. The tool layer does not know which model the agent runs, only
+ * how the call arrived. A direct (HTTP) caller enters their own feedback and names no suggester.
+ */
+function agentSuggestion(caller: Caller): { suggestedBy?: { kind: "ai"; modelId: string } } {
+  return caller.channel === "http" ? {} : { suggestedBy: { kind: "ai", modelId: `agent:${caller.channel}` } };
+}
+
 export async function createDistrictApp(options: DistrictAppOptions): Promise<DistrictApp> {
   const { stores } = options;
   const districtId = (await stores.directory.load()).snapshot.district.id;
@@ -1757,8 +1766,8 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
       return { item, content: contentBody(content), ...(title === undefined ? {} : { title }) };
     },
     "teacher.getFeedback": (ctx, { params }) => ctx.assessment().getFeedback(ctx.caller, params.submissionId),
-    "teacher.addComment": (ctx, { params, body }) => ctx.assessment().addComment(ctx.caller, params.submissionId, body),
-    "teacher.scoreCriterion": (ctx, { params, body }) => ctx.assessment().scoreCriterion(ctx.caller, params.submissionId, body),
+    "teacher.addComment": (ctx, { params, body }) => ctx.assessment().addComment(ctx.caller, params.submissionId, { ...body, ...agentSuggestion(ctx.caller) }),
+    "teacher.scoreCriterion": (ctx, { params, body }) => ctx.assessment().scoreCriterion(ctx.caller, params.submissionId, { ...body, ...agentSuggestion(ctx.caller) }),
     "teacher.releaseFeedback": (ctx, { params, body }) => ctx.assessment().advanceFeedback(ctx.caller, params.submissionId, body.state),
     "teacher.signRubric": async (ctx, { params, body }) => {
       // A rubric's checks can hold answer keys, so the release is teacher-only course material.
