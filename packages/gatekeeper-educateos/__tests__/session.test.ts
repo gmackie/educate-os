@@ -183,10 +183,15 @@ describe("the EducateOS gatekeeper session", () => {
     const { service } = northfieldDistrict();
     const page = new Request("https://district.example/api/teacher/offerings/x/roster", { headers: { "x-test-principal": P.amara.principalId } });
     // The district application decides the rest; the service passes the principal it was given, not the request's sign-in.
-    expect(await (await service.serveAs(P.morgan, page)).json()).toEqual({ servedAs: P.morgan, method: "GET", path: "/api/teacher/offerings/x/roster" });
+    const served = await service.serveAs(P.morgan, page);
+    // Plain data, read whole: a `Response` would cross the service binding as a stream that holds
+    // the district's call open until the caller reads it.
+    expect(served).not.toBeInstanceOf(Response);
+    expect(served.status).toBe(200);
+    expect(JSON.parse(served.body)).toEqual({ servedAs: P.morgan, method: "GET", path: "/api/teacher/offerings/x/roster" });
     const outsider = await service.serveAs(P.rbMorgan, page);
     expect(outsider.status).toBe(401);
-    expect(await outsider.json()).toMatchObject({ code: "unauthenticated" });
+    expect(JSON.parse(outsider.body)).toMatchObject({ code: "unauthenticated" });
   });
 
   it("calls nothing for a revoked account", async () => {

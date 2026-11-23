@@ -392,7 +392,7 @@ describe("the district Worker", () => {
     const as = (principalId: string, districtId: string = NORTHFIELD.district.id) => ({ principalId, districtId }) as never;
     const serve = async <N extends RouteName>(principalId: string, name: N, input?: RouteInput<N>, districtId?: string) => {
       const response = await env.TOOLS.serveAs(as(principalId, districtId), request(undefined, name, input));
-      return { status: response.status, body: await response.json() as Record<string, unknown> };
+      return { status: response.status, body: JSON.parse(response.body) as Record<string, unknown> };
     };
 
     // A GET, as the person's own sign-in would see it, with no assertion on the request.
@@ -413,6 +413,15 @@ describe("the district Worker", () => {
     // Refused before its body is read: the district closes the body, or the later tests hang on it.
     expect(await serve(NF.admin, "onboarding.redeemGuardianInvitation", { body: { token: "x".repeat(20) } }))
       .toMatchObject({ status: 403, body: { code: "forbidden" } });
+
+    // A caller that goes away without reading the reply (the Workshop gives up on a slow sidebar read
+    // after 3s) leaves nothing open: the reply is data, read whole in the district, not a body
+    // streamed back over the binding, which held the call open until the runtime cancelled it as hung.
+    const unread = await env.TOOLS.serveAs(as(NF.rivera), request(undefined, "me.get"));
+    expect(unread).not.toBeInstanceOf(Response);
+    expect(typeof unread.body).toBe("string");
+    await evictDurableObject(district());
+    expect(await serve(NF.rivera, "me.get")).toMatchObject({ status: 200, body: { principalId: NF.rivera } });
   });
 
   // Discussions (SCHO-190).

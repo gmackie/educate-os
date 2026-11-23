@@ -32,6 +32,7 @@ import type { DeviceId, DeviceRegistration, DeviceRevocation, DeviceTokens, Dist
 import type { AccessSignInResolution, EmailKeyedUserMatch } from "@educateos/identity";
 import type { AdmittedSubjectRequest, GuardSubject, GuardSubjectRequest } from "@educateos/district-app/guard-directory";
 import type { SchoolToolListing, SchoolToolOutcome, ToolDecisionOutcome } from "@educateos/policy";
+import type { DistrictResponse } from "@educateos/gatekeeper";
 import { MCP_PATHS, startDistrict, type District } from "./district.ts";
 import type { DistrictDecisionLedger } from "./decision-ledger.ts";
 import { discussionHallMonitor } from "./hall-monitor.ts";
@@ -331,11 +332,8 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
   }
 
   /** Serves one `/api` request as `principal`'s own, for the EducateOS connector's school pages (SCHO-218). */
-  async serveAs(principal: VerifiedPrincipal, request: Request): Promise<Response> {
-    const response = await (await this.#boot()).tools.serveAs(principal, request);
-    // Answered whole, not streamed: these are small API replies, and a body streamed back over two
-    // RPC hops stays open, and the call with it, for as long as a caller leaves it unread.
-    return new Response(await response.arrayBuffer(), { status: response.status, statusText: response.statusText, headers: response.headers });
+  async serveAs(principal: VerifiedPrincipal, request: Request): Promise<DistrictResponse> {
+    return (await this.#boot()).tools.serveAs(principal, request);
   }
 
   // Devices (SCHO-261)
