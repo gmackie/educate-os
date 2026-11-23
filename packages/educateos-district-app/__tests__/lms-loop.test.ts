@@ -254,3 +254,22 @@ describe("student.assignmentFeedback (SCHO-222)", () => {
     expect(await district.ok(district.tokenFor(NF.elena), "student.assignmentFeedback", target)).toEqual([]);
   });
 });
+
+describe("feedback drafted by an agent (found in production, 23 Nov 2026)", () => {
+  it("is recorded as an AI suggestion over the agent and MCP channels, and as the teacher's own over HTTP", async () => {
+    const district = await bootDistrict();
+    const { assignment } = await teacherSetsUpEssay(district);
+    const { receipt } = await studentSubmitsEssay(district, assignment.id);
+    const rivera = { districtId: district.app.districtId, principalId: NF.rivera as never };
+    const params = { submissionId: receipt.submissionId };
+
+    // Before the fix both tools refused every agent: "must name what suggested it".
+    const drafted = await district.app.callForTool("teacher.addComment", { params, body: { body: "Name one source." } }, { principal: rivera, channel: "agent", correlationId: "cor-agent-comment" });
+    expect(drafted.source).toEqual({ kind: "suggested", suggester: { kind: "ai", modelId: "agent:agent" } });
+    const scored = await district.app.callForTool("teacher.scoreCriterion", { params, body: { criterionId: "length", points: 4 } }, { principal: rivera, channel: "mcp-tool", correlationId: "cor-mcp-score" });
+    expect(scored.source).toEqual({ kind: "suggested", suggester: { kind: "ai", modelId: "agent:mcp-tool" } });
+
+    const own = await district.ok(district.tokenFor(NF.rivera), "teacher.addComment", { params, body: { body: "Add a counterclaim." } });
+    expect(own.source).toEqual({ kind: "teacher" });
+  });
+});
