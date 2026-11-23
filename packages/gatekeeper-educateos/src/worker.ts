@@ -516,7 +516,11 @@ export class EducateOsAccount extends WorkerEntrypoint<Cloudflare.Env, AccountPr
     const district = districtOf(this.env);
     return async <T,>(path: string) => {
       const response = await district.serveAs(principal, new Request(new URL(path, districtUrl(this.env)), { headers: { accept: "application/json" } }));
-      if (!response.ok) throw new Error(`The district answered ${response.status} for ${path}.`);
+      if (!response.ok) {
+        // An unread body keeps the district's call open until the runtime cancels it as hung.
+        await response.body?.cancel();
+        throw new Error(`The district answered ${response.status} for ${path}.`);
+      }
       return await response.json() as T;
     };
   }
