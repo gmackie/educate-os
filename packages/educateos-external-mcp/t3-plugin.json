@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "id": "io.educateos.school",
+  "displayName": "EducateOS (Northfield)",
+  "version": "0.1.0",
+  "mcpServer": {
+    "name": "educateos",
+    "transport": {
+      "type": "http",
+      "url": "https://northfield.educateos.io/mcp",
+      "headers": [],
+      "auth": {
+        "type": "oauth",
+        "scopes": [
+          "mcp:tools"
+        ]
+      }
+    }
+  },
+  "contributes": {
+    "panels": [],
+    "commands": []
+  },
+  "t3Tools": []
+}

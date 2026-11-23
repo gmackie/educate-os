@@ -457,6 +457,10 @@ your URL. None has been run against an EducateOS district.
 - **ChatGPT**: Settings → Apps & Connectors → Advanced settings → Developer mode, then create a
   connector with the URL and OAuth.
 - **Claude Code**: `claude mcp add --transport http educateos <url>`, then `/mcp` to sign in.
+- **T3 Code**: Settings → Plugins → MCP plugins, install from the `packages/educateos-external-mcp`
+  directory. Its `t3-plugin.json` names Northfield's `/mcp` with OAuth scope `mcp:tools`; for another
+  district, copy it and change `mcpServer.transport.url`. T3 does discovery, registration, PKCE and
+  refresh, and every agent session then gets the `educateos` tools.
 - **VS Code**: `.vscode/mcp.json` with `{"servers": {"educateos": {"type": "http", "url": "<url>"}}}`.
 - **Cursor**: `~/.cursor/mcp.json` with `{"mcpServers": {"educateos": {"url": "<url>"}}}`.
 - **Anything else**: Streamable HTTP, `POST` only (no SSE; GET and DELETE are 405), MCP 2026-07-28
