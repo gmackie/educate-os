@@ -17,6 +17,7 @@ import {
   productionWorkerName, renderProductionConfig, type DemoDistrictDeployment, type ProductionConfig, type ProductionInstance,
 } from "./production-config.ts";
 import { COMMUNITY_DEPLOYMENTS } from "./communities.ts";
+import { STAGING_DISTRICT_DEPLOYMENTS, STAGING_NATHAN_APPLICATION, STAGING_NATHAN_SERVICE } from "./staging-districts.ts";
 import { AI_DEMO_URL, DEMO_DISTRICT_DEPLOYMENTS, DEMO_DISTRICTS_ONE_ORIGIN, DEMO_MARKETPLACE_TRUST, DEMO_PRODUCT_ANALYTICS, EDUCATEOS_COURSE_LIBRARY_TRUST } from "./demo-districts.ts";
 import { SCHOOLOS_GMAC_IO } from "./schoolos-gmac-io.ts";
 
@@ -621,5 +622,24 @@ test("deploys each community as its own district Worker with no demo, marketplac
     for (const name of ["DEMO_SHOWCASE", "PRODUCT_ANALYTICS", "MARKETPLACE_TRUST", "COURSE_LIBRARY_TRUST"]) {
       assert.equal((config.vars as Record<string, unknown> | undefined)?.[name], undefined, `${slug} sets ${name}`);
     }
+  }
+});
+
+// The staging district (ADR-0017): a district Worker for end-to-end tests against staging Nathan.
+test("deploys the staging district with a NATHAN binding pinned to its Nathan application, and only the demo districts carry one", () => {
+  const all = buildDemoDistrictConfigs({
+    districts: [...DEMO_DISTRICT_DEPLOYMENTS, ...COMMUNITY_DEPLOYMENTS, ...STAGING_DISTRICT_DEPLOYMENTS], packages: PACKAGES, instance: SCHOOLOS_GMAC_IO,
+  });
+  const config = all.get("staging")!;
+  assert.equal(config.name, "educateos-staging-district");
+  assert.deepEqual(config.routes, [{ pattern: "staging.educateos.io", custom_domain: true }]);
+  assert.deepEqual(config.services?.filter((s) => s.binding === "NATHAN"), [{
+    binding: "NATHAN", service: STAGING_NATHAN_SERVICE, entrypoint: "NathanVerifier", props: { applicationId: STAGING_NATHAN_APPLICATION },
+  }]);
+  for (const name of ["DEMO_SHOWCASE", "PRODUCT_ANALYTICS", "MARKETPLACE_TRUST", "COURSE_LIBRARY_TRUST"]) {
+    assert.equal((config.vars as Record<string, unknown> | undefined)?.[name], undefined, `staging sets ${name}`);
+  }
+  for (const [slug, other] of all) {
+    if (slug !== "staging") assert.equal(other.services?.some((s) => s.binding === "NATHAN") ?? false, false, `${slug} binds NATHAN`);
   }
 });
