@@ -433,6 +433,8 @@ Store schema migrations, capability manifests, test fixtures, deployment permiss
 
 ## 13. The three design decisions still requiring explicit team review
 
+> **Superseded by [ADR-0018](../adr/0018-product-family-boundary.md) (2026-11-23).** None of ClassBack becomes built-in to EducateOS. Its classroom, grades and communications concepts feed baseLMS, the optional LMS spun out of LMS-lite. Its attendance feeds ClassCheck. Both are separate products that EducateOS reaches through OneRoster, LTI and delegated MCP. The original recommendation is kept below for the record.
+
 **A. How much of ClassBack becomes built-in?** Recommendation: import/reconcile domain interfaces and fixtures for organization, people, course, enrollment, assignment, attendance-light, communications, grades; leave transportation, cafeteria, health and discipline outside the base Cloudflare deployment. Add a *read-only first* external ClassBack adapter if organizations already run it.
 
 **B. What ships as EducateOS v1 external integration?** Recommendation: MCP modern/legacy and LTI **Tool/Advantage** first; LTI **Platform** as the next self-contained co-op capability. The spec-complete Platform role is substantially more work than authorizing Tool-side launches.

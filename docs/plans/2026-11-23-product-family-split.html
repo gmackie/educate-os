@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EducateOS product family split</title>
+<style>
+  :root {
+    --bg: #f4efe3; --surface: #fffaf0; --ink: #24201a; --muted: #6d6456;
+    --line: #ddd3bf; --accent: #1f5f4a; --accent-soft: #dcebe3;
+    --warn: #8a5a00; --warn-soft: #f7e7c4; --bad: #9e2f25; --bad-soft: #f6dcd8;
+    --info: #24508a; --info-soft: #dde7f5;
+    --eos: #1f5f4a; --lms: #6a3d9a; --cc: #b0521b; --pt: #24508a;
+    --hero: repeating-linear-gradient(0deg, transparent 0 27px, rgba(255,255,255,.05) 27px 28px), linear-gradient(160deg, #1d3a30 0%, #234536 60%, #2d4a3a 100%);
+    --display: "Avenir Next Condensed", "Avenir Next", Futura, "Segoe UI", sans-serif;
+    --body: "Iowan Old Style", Palatino, Georgia, serif;
+    --mono: Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17150f; --surface: #201d16; --ink: #ece5d6; --muted: #a89e8c; --line: #3a352a;
+      --accent: #7fcaa8; --accent-soft: #1f3a2e; --warn: #e8c06a; --warn-soft: #3a2f17;
+      --bad: #f0958b; --bad-soft: #3d201c; --info: #93b9ec; --info-soft: #1c2a3d;
+      --eos: #7fcaa8; --lms: #c3a2ea; --cc: #f0a274; --pt: #93b9ec;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.65 var(--body); }
+  main { max-width: 900px; margin: 0 auto; padding: 0 16px 5rem; }
+  header.hero { background: var(--hero); color: #f2ecdc; padding: 3.5rem 16px 2.5rem; margin-bottom: 2rem; border-bottom: 6px solid #a8875a; }
+  .hero-inner { max-width: 900px; margin: 0 auto; }
+  h1 { font: 700 2.5rem/1.1 var(--display); letter-spacing: -.01em; margin: 0 0 .6rem; }
+  .kicker { font: 600 .8rem var(--display); text-transform: uppercase; letter-spacing: .2em; color: #d8c08f; margin-bottom: .75rem; }
+  .meta { color: #cfc6b2; font: .92rem var(--display); margin: 0; }
+  .meta span + span::before { content: "·"; margin: 0 .5rem; }
+  .lede { font-size: 1.1rem; max-width: 70ch; color: #ece4d0; margin: 1rem 0 0; }
+  h2 { font: 700 1.45rem var(--display); margin: 2.75rem 0 .75rem; padding-bottom: .35rem; border-bottom: 2px solid var(--line); }
+  h3 { font: 650 1.08rem var(--display); margin: 1.5rem 0 .5rem; }
+  p { margin: .5rem 0 1rem; max-width: 75ch; }
+  .badge { display: inline-block; padding: .12rem .6rem; border-radius: 999px; font: 600 .72rem var(--display); letter-spacing: .03em; vertical-align: middle; }
+  .badge.draft { background: #d8c08f; color: #1d3a30; }
+  .badge.done { background: var(--accent-soft); color: var(--accent); }
+  .badge.todo { background: var(--line); color: var(--muted); }
+  .badge.risk { background: var(--warn-soft); color: var(--warn); }
+  .badge.blocked { background: var(--bad-soft); color: var(--bad); }
+  .tag { display: inline-block; font: 700 .7rem var(--display); letter-spacing: .06em; text-transform: uppercase; padding: .1rem .5rem; border-radius: 4px; color: var(--surface); }
+  .tag.eos { background: var(--eos); } .tag.lms { background: var(--lms); } .tag.cc { background: var(--cc); } .tag.pt { background: var(--pt); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .75rem; margin: 1.5rem 0; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.1rem; }
+  .stat b { display: block; font: 800 2rem/1.1 var(--display); color: var(--accent); }
+  .stat span { color: var(--muted); font: .78rem var(--display); text-transform: uppercase; letter-spacing: .08em; }
+  .progress { display: flex; gap: 4px; height: 10px; margin: .75rem 0 2rem; }
+  .progress i { flex: 1; border-radius: 5px; background: var(--line); }
+  .progress i.active { background: var(--info); }
+  .products { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .75rem; margin: 1rem 0; }
+  .product { background: var(--surface); border: 1px solid var(--line); border-top: 5px solid; border-radius: 8px; padding: .9rem 1rem; font-size: .93rem; }
+  .product.eos { border-top-color: var(--eos); } .product.lms { border-top-color: var(--lms); } .product.cc { border-top-color: var(--cc); } .product.pt { border-top-color: var(--pt); }
+  .product h3 { margin: 0 0 .35rem; }
+  .product p { margin: .25rem 0; }
+  .timeline { list-style: none; margin: 1rem 0; padding: 0 0 0 1.4rem; border-left: 2px solid var(--line); }
+  .timeline li { position: relative; padding: 0 0 1.1rem; }
+  .timeline li::before { content: ""; position: absolute; left: -1.75rem; top: .4rem; width: .65rem; height: .65rem; border-radius: 50%; background: var(--bg); border: 2px solid var(--muted); }
+  .timeline li.active::before { border-color: var(--info); background: var(--info-soft); }
+  .timeline b { font-family: var(--display); }
+  .frame { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin: .75rem 0 1.25rem; font-size: .9rem; }
+  th { text-align: left; color: var(--muted); font: 600 .74rem var(--display); text-transform: uppercase; letter-spacing: .06em; }
+  th, td { padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  code { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: .05rem .3rem; font: .82em var(--mono); word-break: break-word; }
+  pre { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; overflow-x: auto; font: .8rem/1.5 var(--mono); }
+  pre code { border: none; background: none; padding: 0; }
+  ul { padding-left: 1.3rem; max-width: 75ch; }
+  li { margin: .2rem 0; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.25rem; margin: 1rem 0; }
+  .goals { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 640px) { .goals { grid-template-columns: 1fr; } h1 { font-size: 2rem; } }
+  .goals h3 { margin-top: 0; }
+  details { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .9rem; margin: .6rem 0; background: var(--surface); }
+  summary { cursor: pointer; font: 600 1em var(--display); }
+  .callout { border-left: 4px solid var(--warn); background: var(--warn-soft); border-radius: 0 8px 8px 0; padding: .75rem 1rem; margin: 1rem 0; }
+  .callout.info { border-left-color: var(--info); background: var(--info-soft); }
+  figure.diagram { margin: 1.25rem 0 .25rem; background: #fffdf7; border: 1px solid var(--line); border-radius: 10px; padding: 1.25rem; overflow-x: auto; text-align: center; }
+  figure.diagram svg { max-width: 100%; height: auto; }
+  figure.diagram figcaption { color: #6d6456; font: .85rem var(--display); margin-top: .75rem; }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero-inner">
+    <div class="kicker">Architecture plan · product family</div>
+    <h1>One school, four products: baseLMS, ClassCheck and PlayTrek around a thin EducateOS <span class="badge draft">Draft</span></h1>
+    <p class="meta"><span>2026-11-23</span><span>repo: <code>school-os</code> @ <code>main</code></span><span>author: Claude</span></p>
+    <p class="lede">EducateOS keeps only the parts that tie the Cloudflare OS AI workspace into the classroom: identity, roster, policy, student safety, AI guidance. The LMS (baseLMS), attendance (ClassCheck) and game-based learning (PlayTrek) each become their own Cloudflare product. Each one exposes an MCP server that EducateOS's agents call, and uses LTI and OneRoster for system-to-system traffic.</p>
+  </div>
+</header>
+<main>
+
+  <div class="stats">
+    <div class="stat"><b>4</b><span>Products</span></div>
+    <div class="stat"><b>7</b><span>Phases</span></div>
+    <div class="stat"><b>3</b><span>LMSes, still</span></div>
+    <div class="stat"><b>59</b><span>MCP tools to re-home</span></div>
+  </div>
+  <div class="progress" aria-label="Phase progress"><i class="active"></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+
+  <h2>Overview</h2>
+  <p>The district Worker currently holds every LMS record. The Nov 22 validation (<code>docs/educateos/mcp-validation/three-lms.html</code>) shows EducateOS on three LMSes: <b>LMS-lite</b> (its own; the system of record), <b>Google Classroom</b> and <b>Canvas over LTI</b>. This plan keeps the number at three. What changes is that LMS-lite moves out of the district Worker into its own product. EducateOS then reaches it through the same connections it already uses for Classroom and Canvas: LTI, OneRoster, grade return and MCP. ClassCheck narrows to attendance. PlayTrek stays the game-based learning product. All three are connected through MCP servers that EducateOS calls with the user's own delegated identity.</p>
+
+  <div class="products">
+    <div class="product eos"><h3><span class="tag eos">EducateOS</span></h3><p><b>Keeps:</b> identity, roster directory, policy and approvals, AI guard and Hall Monitor, AI workspace and agents, guidance, planner, Assessment CI suggestions, audit, installer.</p><p><b>Role:</b> the safety and AI layer every other product plugs into.</p></div>
+    <div class="product lms"><h3><span class="tag lms">baseLMS</span></h3><p><b>Owns:</b> courses, modules, pages, assignments, submissions, gradebook, quizzes, discussions, announcements, course packages.</p><p><b>Role:</b> optional. Districts that use Canvas or Classroom skip it.</p></div>
+    <div class="product cc"><h3><span class="tag cc">ClassCheck</span></h3><p><b>Owns:</b> attendance events (class and bus), attendance reporting, chronic-absence analytics, the attendance-taking mobile app.</p><p><b>Role:</b> attendance engine, rostered from EducateOS.</p></div>
+    <div class="product pt"><h3><span class="tag pt">PlayTrek</span></h3><p><b>Owns:</b> game play, per-standard mastery, play evidence, game content.</p><p><b>Role:</b> an LTI tool launched from EducateOS or any LMS. Its evidence comes back as suggestions.</p></div>
+  </div>
+
+  <h2>Architecture</h2>
+  <figure class="diagram">
+<svg id="pf-arch" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="flowchart" style="max-width: 882.716px; background-color: transparent;" viewBox="4 4 882.7156372070312 1075" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#pf-arch{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;fill:#000000;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#pf-arch .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#pf-arch .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#pf-arch .error-icon{fill:#552222;}#pf-arch .error-text{fill:#552222;stroke:#552222;}#pf-arch .edge-thickness-normal{stroke-width:1px;}#pf-arch .edge-thickness-thick{stroke-width:3.5px;}#pf-arch .edge-pattern-solid{stroke-dasharray:0;}#pf-arch .edge-thickness-invisible{stroke-width:0;fill:none;}#pf-arch .edge-pattern-dashed{stroke-dasharray:3;}#pf-arch .edge-pattern-dotted{stroke-dasharray:2;}#pf-arch .marker{fill:#666;stroke:#666;}#pf-arch .marker.cross{stroke:#666;}#pf-arch svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;}#pf-arch p{margin:0;}#pf-arch .label{font-family:"trebuchet ms",verdana,arial,sans-serif;color:#000000;}#pf-arch .cluster-label text{fill:#333;}#pf-arch .cluster-label span{color:#333;}#pf-arch .cluster-label span p{background-color:transparent;}#pf-arch .label text,#pf-arch span{fill:#000000;color:#000000;}#pf-arch .node rect,#pf-arch .node circle,#pf-arch .node ellipse,#pf-arch .node polygon,#pf-arch .node path{fill:#eee;stroke:#999;stroke-width:1px;}#pf-arch .rough-node .label text,#pf-arch .node .label text,#pf-arch .image-shape .label,#pf-arch .icon-shape .label{text-anchor:middle;}#pf-arch .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#pf-arch .rough-node .label,#pf-arch .node .label,#pf-arch .image-shape .label,#pf-arch .icon-shape .label{text-align:center;}#pf-arch .node.clickable{cursor:pointer;}#pf-arch .root .anchor path{fill:#666!important;stroke-width:0;stroke:#666;}#pf-arch .arrowheadPath{fill:#333333;}#pf-arch .edgePaths .path{stroke:#666;stroke-width:1px;}#pf-arch .flowchart-link{stroke:#666;fill:none;}#pf-arch .edgeLabel{background-color:white;text-align:center;}#pf-arch .edgeLabel p{background-color:white;}#pf-arch .edgeLabel rect{opacity:0.5;background-color:white;fill:white;}#pf-arch .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#pf-arch .cluster rect{fill:hsl(0, 0%, 98.9215686275%);stroke:#707070;stroke-width:1px;}#pf-arch .cluster text{fill:#333;}#pf-arch .cluster span{color:#333;}#pf-arch .node .collapsed-indicator{fill:#707070;stroke:none;opacity:0.6;}#pf-arch .node .collapsed-separator{stroke:#707070;stroke-width:0.75px;}#pf-arch div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:12px;background:hsl(-160, 0%, 93.3333333333%);border:1px solid #707070;border-radius:2px;pointer-events:none;z-index:100;}#pf-arch .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#000000;}#pf-arch rect.text{fill:none;stroke-width:0;}#pf-arch .icon-shape,#pf-arch .image-shape{background-color:white;text-align:center;}#pf-arch .icon-shape p,#pf-arch .image-shape p{background-color:white;padding:2px;}#pf-arch .icon-shape .label rect,#pf-arch .image-shape .label rect{opacity:0.5;background-color:white;fill:white;}#pf-arch .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#pf-arch .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#pf-arch .node .neo-node{stroke:#999;}#pf-arch [data-look="neo"].node rect,#pf-arch [data-look="neo"].cluster rect,#pf-arch [data-look="neo"].node polygon{stroke:url(#pf-arch-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#pf-arch [data-look="neo"].swimlane.cluster rect{filter:none;}#pf-arch [data-look="neo"].node path{stroke:url(#pf-arch-gradient);stroke-width:1px;}#pf-arch [data-look="neo"].node .outer-path{filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#pf-arch [data-look="neo"].node .neo-line path{stroke:#999;filter:none;}#pf-arch [data-look="neo"].node circle{stroke:url(#pf-arch-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#pf-arch [data-look="neo"].node circle .state-start{fill:#000000;}#pf-arch [data-look="neo"].icon-shape .icon{fill:url(#pf-arch-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#pf-arch [data-look="neo"].icon-shape .icon-neo path{stroke:url(#pf-arch-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#pf-arch :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style><g><marker id="pf-arch_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"/></marker><marker id="pf-arch_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"/></marker><marker id="pf-arch_flowchart-v2-pointEnd-margin" class="marker flowchart-v2" viewBox="0 0 11.5 14" refX="11.5" refY="7" markerUnits="userSpaceOnUse" markerWidth="10.5" markerHeight="14" orient="auto"><path d="M 0 0 L 11.5 7 L 0 14 z" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"/></marker><marker id="pf-arch_flowchart-v2-pointStart-margin" class="marker flowchart-v2" viewBox="0 0 11.5 14" refX="1" refY="7" markerUnits="userSpaceOnUse" markerWidth="11.5" markerHeight="14" orient="auto"><polygon points="0,7 11.5,14 11.5,0" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"/></marker><marker id="pf-arch_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"/></marker><marker id="pf-arch_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"/></marker><marker id="pf-arch_flowchart-v2-circleEnd-margin" class="marker flowchart-v2" viewBox="0 0 10 10" refY="5" refX="12.25" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"/></marker><marker id="pf-arch_flowchart-v2-circleStart-margin" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-2" refY="5" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"/></marker><marker id="pf-arch_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"/></marker><marker id="pf-arch_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"/></marker><marker id="pf-arch_flowchart-v2-crossEnd-margin" class="marker cross flowchart-v2" viewBox="0 0 15 15" refX="17.7" refY="7.5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M 1,1 L 14,14 M 1,14 L 14,1" class="arrowMarkerPath" style="stroke-width: 2.5;"/></marker><marker id="pf-arch_flowchart-v2-crossStart-margin" class="marker cross flowchart-v2" viewBox="0 0 15 15" refX="-3.5" refY="7.5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M 1,1 L 14,14 M 1,14 L 14,1" class="arrowMarkerPath" style="stroke-width: 2.5; stroke-dasharray: 1, 0;"/></marker><g class="root"><g class="clusters"><g class="cluster" id="pf-arch-EOS" data-look="neo"><rect style="" x="180.74843749999994" y="270" width="465.7" height="399"/><g class="cluster-label" transform="translate(301.49687499999993, 270)"><foreignObject width="224.203125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="nodeLabel"><p>EducateOS · thin layer on CFOS</p></span></div></foreignObject></g></g></g><g class="edges edgePaths"><path d="M280.74843749999997,441L280.74843749999997,533" id="pf-arch-L_WS_GK_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 88 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_WS_GK_0" data-points="W3sieCI6MjgwLjc0ODQzNzQ5OTk5OTk3LCJ5Ijo0NDF9LHsieCI6MjgwLjc0ODQzNzQ5OTk5OTk3LCJ5Ijo1Mzd9XQ==" data-look="neo" marker-end="url(#pf-arch_flowchart-v2-pointEnd-margin)"/><path d="M313.348,633 L313.348,679 L313.348,731.929 Q313.348,739 306.277,739 L140.459,739 Q133.388,739 133.388,746.071 L133.388,835.929 Q133.388,843 140.459,843 L225.231,843 A6,6 0 0 1 237.231,843 L385.153,843 A6,6 0 0 1 397.153,843 L562.106,843 A6,6 0 0 1 574.106,843 L660.41,843 Q667.481,843 667.481,850.071 L667.481,899" id="pf-arch-L_GK_LMS_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 985.9534301757812 4; stroke-dashoffset: 0;" data-edge="true" data-et="edge" data-id="L_GK_LMS_0" data-points="W3sieCI6MzEzLjM0ODQzNzQ5OTk5OTkzLCJ5Ijo2MzN9LHsieCI6MzEzLjM0ODQzNzQ5OTk5OTkzLCJ5Ijo2Nzl9LHsieCI6MzEzLjM0ODQzNzQ5OTk5OTkzLCJ5Ijo3Mzl9LHsieCI6MTMzLjM4NzUwMDAwMDAwMDA1LCJ5Ijo3Mzl9LHsieCI6MTMzLjM4NzUwMDAwMDAwMDA1LCJ5Ijo4NDN9LHsieCI6NjY3LjQ4MTI1LCJ5Ijo4NDN9LHsieCI6NjY3LjQ4MTI1LCJ5Ijo5MDN9XQ==" data-look="neo" marker-end="url(#pf-arch_flowchart-v2-pointEnd-margin)"/><path d="M248.14843749999994,633L248.14843749999994,679L248.14843749999994,691.9289321881345Q248.14843749999994,699 241.07736968813447,699L34.071067811865476,699Q27,699 27,706.0710678118655L27,875.9289321881345Q27,883 34.071067811865476,883L98.35549468813457,883Q105.42656250000005,883 105.42656250000005,890.0710678118655L105.42656250000005,899" id="pf-arch-L_GK_CC_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 550.9185180664062 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_GK_CC_0" data-points="W3sieCI6MjQ4LjE0ODQzNzQ5OTk5OTk0LCJ5Ijo2MzN9LHsieCI6MjQ4LjE0ODQzNzQ5OTk5OTk0LCJ5Ijo2Nzl9LHsieCI6MjQ4LjE0ODQzNzQ5OTk5OTk0LCJ5Ijo2OTl9LHsieCI6MjcsInkiOjY5OX0seyJ4IjoyNywieSI6ODgzfSx7IngiOjEwNS40MjY1NjI1MDAwMDAwNSwieSI6ODgzfSx7IngiOjEwNS40MjY1NjI1MDAwMDAwNSwieSI6OTAzfV0=" data-look="neo" marker-end="url(#pf-arch_flowchart-v2-pointEnd-margin)"/><path d="M280.748,633 L280.748,679 L280.748,711.929 Q280.748,719 273.677,719 L90.615,719 Q83.544,719 83.544,726.071 L83.544,855.929 Q83.544,863 90.615,863 L225.231,863 A6,6 0 0 1 237.231,863 L351.082,863 Q358.153,863 358.153,870.071 L358.153,899" id="pf-arch-L_GK_PT_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 730.0089721679688 4; stroke-dashoffset: 0;" data-edge="true" data-et="edge" data-id="L_GK_PT_0" data-points="W3sieCI6MjgwLjc0ODQzNzQ5OTk5OTk3LCJ5Ijo2MzN9LHsieCI6MjgwLjc0ODQzNzQ5OTk5OTk3LCJ5Ijo2Nzl9LHsieCI6MjgwLjc0ODQzNzQ5OTk5OTk3LCJ5Ijo3MTl9LHsieCI6ODMuNTQzNzUwMDAwMDAwMDUsInkiOjcxOX0seyJ4Ijo4My41NDM3NTAwMDAwMDAwNSwieSI6ODYzfSx7IngiOjM1OC4xNTMxMjUsInkiOjg2M30seyJ4IjozNTguMTUzMTI1LCJ5Ijo5MDN9XQ==" data-look="neo" marker-end="url(#pf-arch_flowchart-v2-pointEnd-margin)"/><path d="M515.3484374999999,441L515.3484374999999,463.9289321881345Q515.3484374999999,471 522.4195053118654,471L627.3773696881344,471Q634.4484375,471 634.4484375,478.0710678118655L634.4484375,679L634.4484375,691.9289321881345Q634.4484375,699 641.5195053118655,699L808.7226821881345,699Q815.79375,699 815.79375,706.0710678118655L815.79375,835.9289321881345Q815.79375,843 808.7226821881345,843L740.5523178118656,843Q733.48125,843 733.48125,850.0710678118655L733.48125,899" id="pf-arch-L_SAFE_LMS_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 820.7728881835938 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_SAFE_LMS_0" data-points="W3sieCI6NTE1LjM0ODQzNzQ5OTk5OTksInkiOjQ0MX0seyJ4Ijo1MTUuMzQ4NDM3NDk5OTk5OSwieSI6NDcxfSx7IngiOjYzNC40NDg0Mzc1LCJ5Ijo0NzF9LHsieCI6NjM0LjQ0ODQzNzUsInkiOjY3OX0seyJ4Ijo2MzQuNDQ4NDM3NSwieSI6Njk5fSx7IngiOjgxNS43OTM3NSwieSI6Njk5fSx7IngiOjgxNS43OTM3NSwieSI6ODQzfSx7IngiOjczMy40ODEyNSwieSI6ODQzfSx7IngiOjczMy40ODEyNSwieSI6OTAzfV0=" data-look="neo" marker-end="url(#pf-arch_flowchart-v2-pointEnd-margin)"/><path d="M450.14843749999994,441L450.14843749999994,463.9289321881345Q450.14843749999994,471 443.07736968813447,471L431.9195053118654,471Q424.84843749999993,471 424.84843749999993,478.0710678118655L424.84843749999993,679L424.84843749999993,751.9289321881345Q424.84843749999993,759 417.77736968813446,759L238.30231781186552,759Q231.23125000000005,759 231.23125000000005,766.0710678118655L231.23125000000005,875.9289321881345Q231.23125000000005,883 224.16018218813457,883L156.49763031186552,883Q149.42656250000005,883 149.42656250000005,890.0710678118655L149.42656250000005,899" id="pf-arch-L_SAFE_CC_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 738.7369995117188 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_SAFE_CC_0" data-points="W3sieCI6NDUwLjE0ODQzNzQ5OTk5OTk0LCJ5Ijo0NDF9LHsieCI6NDUwLjE0ODQzNzQ5OTk5OTk0LCJ5Ijo0NzF9LHsieCI6NDI0Ljg0ODQzNzQ5OTk5OTkzLCJ5Ijo0NzF9LHsieCI6NDI0Ljg0ODQzNzQ5OTk5OTkzLCJ5Ijo2Nzl9LHsieCI6NDI0Ljg0ODQzNzQ5OTk5OTkzLCJ5Ijo3NTl9LHsieCI6MjMxLjIzMTI1MDAwMDAwMDA1LCJ5Ijo3NTl9LHsieCI6MjMxLjIzMTI1MDAwMDAwMDA1LCJ5Ijo4ODN9LHsieCI6MTQ5LjQyNjU2MjUwMDAwMDA1LCJ5Ijo4ODN9LHsieCI6MTQ5LjQyNjU2MjUwMDAwMDA1LCJ5Ijo5MDN9XQ==" data-look="neo" marker-end="url(#pf-arch_flowchart-v2-pointEnd-margin)"/><path d="M482.74843749999997,441L482.74843749999997,463.9289321881345Q482.74843749999997,471 475.6773696881345,471L464.51950531186543,471Q457.44843749999995,471 457.44843749999995,478.0710678118655L457.4484375,679L457.4484375,771.9289321881345Q457.4484375,779 450.37736968813454,779L398.22419281186546,779Q391.153125,779 391.153125,786.0710678118655L391.153125,899" id="pf-arch-L_SAFE_PT_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 534.938720703125 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_SAFE_PT_0" data-points="W3sieCI6NDgyLjc0ODQzNzQ5OTk5OTk3LCJ5Ijo0NDF9LHsieCI6NDgyLjc0ODQzNzQ5OTk5OTk3LCJ5Ijo0NzF9LHsieCI6NDU3LjQ0ODQzNzQ5OTk5OTk1LCJ5Ijo0NzF9LHsieCI6NDU3LjQ0ODQzNzUsInkiOjY3OX0seyJ4Ijo0NTcuNDQ4NDM3NSwieSI6Nzc5fSx7IngiOjM5MS4xNTMxMjUsInkiOjc3OX0seyJ4IjozOTEuMTUzMTI1LCJ5Ijo5MDN9XQ==" data-look="neo" marker-end="url(#pf-arch_flowchart-v2-pointEnd-margin)"/><path d="M424.153125,903L424.153125,870.0710678118655Q424.153125,863 431.22419281186546,863L561.0351821881345,863Q568.10625,863 568.10625,855.9289321881345L568.10625,746.0710678118655Q568.10625,739 561.0351821881345,739L531.7861719785321,739Q524.7151041666666,739 524.7151041666666,731.9289321881345L524.7151041666666,679L524.7151041666666,649" id="pf-arch-L_PT_GUIDE_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 426.6877746582031 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_PT_GUIDE_0" data-points="W3sieCI6NDI0LjE1MzEyNSwieSI6OTAzfSx7IngiOjQyNC4xNTMxMjUsInkiOjg2M30seyJ4Ijo1NjguMTA2MjUsInkiOjg2M30seyJ4Ijo1NjguMTA2MjUsInkiOjczOX0seyJ4Ijo1MjQuNzE1MTA0MTY2NjY2NiwieSI6NzM5fSx7IngiOjUyNC43MTUxMDQxNjY2NjY2LCJ5Ijo2Nzl9LHsieCI6NTI0LjcxNTEwNDE2NjY2NjYsInkiOjY0NX1d" data-look="neo" marker-end="url(#pf-arch_flowchart-v2-pointEnd-margin)"/><path d="M700.48125,903L700.48125,726.0710678118655Q700.48125,719 693.4101821881345,719L575.2528386451988,719Q568.1817708333333,719 568.1817708333333,711.9289321881345L568.1817708333333,679L568.1817708333333,649" id="pf-arch-L_LMS_GUIDE_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 376.97119140625 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_LMS_GUIDE_0" data-points="W3sieCI6NzAwLjQ4MTI1LCJ5Ijo5MDN9LHsieCI6NzAwLjQ4MTI1LCJ5Ijo3MTl9LHsieCI6NTY4LjE4MTc3MDgzMzMzMzMsInkiOjcxOX0seyJ4Ijo1NjguMTgxNzcwODMzMzMzMywieSI6Njc5fSx7IngiOjU2OC4xODE3NzA4MzMzMzMzLCJ5Ijo2NDV9XQ==" data-look="neo" marker-end="url(#pf-arch_flowchart-v2-pointEnd-margin)"/><path d="M482.74843749999997,156L482.74843749999997,260L482.74843749999997,317" id="pf-arch-L_EXT_SAFE_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 157 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_EXT_SAFE_0" data-points="W3sieCI6NDgyLjc0ODQzNzQ5OTk5OTk3LCJ5IjoxNTZ9LHsieCI6NDgyLjc0ODQzNzQ5OTk5OTk3LCJ5IjoyNjB9LHsieCI6NDgyLjc0ODQzNzQ5OTk5OTk3LCJ5IjozMjF9XQ==" data-look="neo" marker-end="url(#pf-arch_flowchart-v2-pointEnd-margin)"/></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(133.30937500000005, 811)"><g class="label" data-id="L_GK_LMS_0" transform="translate(-14.921875, -12)"><foreignObject width="29.84375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel"><p>MCP</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(26.921875, 811)"><g class="label" data-id="L_GK_CC_0" transform="translate(-14.921875, -12)"><foreignObject width="29.84375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel"><p>MCP</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(83.46562500000005, 811)"><g class="label" data-id="L_GK_PT_0" transform="translate(-14.921875, -12)"><foreignObject width="29.84375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel"><p>MCP</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(815.7546875, 811)"><g class="label" data-id="L_SAFE_LMS_0" transform="translate(-62.9609375, -12)"><foreignObject width="125.921875" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel"><p>OneRoster + OIDC</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(231.19218750000005, 811)"><g class="label" data-id="L_SAFE_CC_0" transform="translate(-62.9609375, -12)"><foreignObject width="125.921875" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel"><p>OneRoster + OIDC</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(391.12968750000005, 811)"><g class="label" data-id="L_SAFE_PT_0" transform="translate(-76.9765625, -12)"><foreignObject width="153.953125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel"><p>LTI 1.3 launch + NRPS</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(567.79375, 811)"><g class="label" data-id="L_PT_GUIDE_0" transform="translate(-79.6875, -12)"><foreignObject width="159.375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel"><p>AGS scores / evidence</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(700.1375, 811)"><g class="label" data-id="L_LMS_GUIDE_0" transform="translate(-32.65625, -12)"><foreignObject width="65.3125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel"><p>LTI / AGS</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(482.47499999999997, 208)"><g class="label" data-id="L_EXT_SAFE_0" transform="translate(-57.2265625, -12)"><foreignObject width="114.453125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel"><p>LTI · NRPS · AGS</p></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default" id="pf-arch-flowchart-WS-0" data-look="neo" transform="translate(280.74843749999997, 393)"><rect class="basic label-container" style="" x="-76" y="-48" width="152" height="96"/><g class="label" style="" transform="translate(-60, -36)"><rect/><foreignObject width="120" height="72"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>AI Workspace + agents<br />(CFOS kernel)</p></span></div></foreignObject></g></g><g class="node default" id="pf-arch-flowchart-SAFE-1" data-look="neo" transform="translate(482.74843749999997, 381)"><rect class="basic label-container" style="" x="-76" y="-60" width="152" height="120"/><g class="label" style="" transform="translate(-60, -48)"><rect/><foreignObject width="120" height="96"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>Identity · roster · policy<br />AI guard · Hall Monitor · audit</p></span></div></foreignObject></g></g><g class="node default" id="pf-arch-flowchart-GUIDE-2" data-look="neo" transform="translate(546.4484375, 573)"><rect class="basic label-container" style="" x="-76" y="-72" width="152" height="144"/><g class="label" style="" transform="translate(-60, -60)"><rect/><foreignObject width="120" height="120"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>Guidance · planner · Assessment CI<br />(suggestions only)</p></span></div></foreignObject></g></g><g class="node default" id="pf-arch-flowchart-GK-3" data-look="neo" transform="translate(280.74843749999997, 585)"><rect class="basic label-container" style="" x="-76" y="-48" width="152" height="96"/><g class="label" style="" transform="translate(-60, -36)"><rect/><foreignObject width="120" height="72"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>gatekeeper-mcp<br />delegated user tokens</p></span></div></foreignObject></g></g><g class="node default" id="pf-arch-flowchart-LMS-4" data-look="neo" transform="translate(700.48125, 987)"><rect class="basic label-container" style="" x="-76" y="-84" width="152" height="168"/><g class="label" style="" transform="translate(-60, -72)"><rect/><foreignObject width="120" height="144"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>LMS-lite<br />courses · assignments · gradebook<br />quizzes · discussions</p></span></div></foreignObject></g></g><g class="node default" id="pf-arch-flowchart-CC-5" data-look="neo" transform="translate(127.42656250000005, 975)"><rect class="basic label-container" style="" x="-76" y="-72" width="152" height="144"/><g class="label" style="" transform="translate(-60, -60)"><rect/><foreignObject width="120" height="120"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>ClassCheck<br />attendance events · reporting · analytics</p></span></div></foreignObject></g></g><g class="node default" id="pf-arch-flowchart-PT-6" data-look="neo" transform="translate(391.153125, 963)"><rect class="basic label-container" style="" x="-76" y="-60" width="152" height="120"/><g class="label" style="" transform="translate(-60, -48)"><rect/><foreignObject width="120" height="96"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>PlayTrek<br />game play · mastery per standard</p></span></div></foreignObject></g></g><g class="node default" id="pf-arch-flowchart-EXT-7" data-look="neo" transform="translate(482.74843749999997, 84)"><rect class="basic label-container" style="" x="-76" y="-72" width="152" height="144"/><g class="label" style="" transform="translate(-60, -60)"><rect/><foreignObject width="120" height="120"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>Canvas · Classroom · Schoology<br />(existing LMS, optional)</p></span></div></foreignObject></g></g></g></g></g><defs><filter id="pf-arch-drop-shadow" height="130%" width="130%"><feDropShadow dx="4" dy="4" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"/></filter></defs><defs><filter id="pf-arch-drop-shadow-small" height="150%" width="150%"><feDropShadow dx="2" dy="2" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"/></filter></defs><linearGradient id="pf-arch-gradient" gradientUnits="objectBoundingBox" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="hsl(0, 0%, 83.3333333333%)" stop-opacity="1"/><stop offset="100%" stop-color="hsl(0, 0%, 88.9215686275%)" stop-opacity="1"/></linearGradient></svg>
+    <figcaption>Agents reach products through MCP. Rosters, launches and grades use the education standards.</figcaption>
+  </figure>
+  <details class="mermaid-source">
+    <summary>Diagram source (mermaid)</summary>
+    <pre><code>flowchart TB
+  subgraph EOS[&quot;EducateOS · thin layer on CFOS&quot;]
+    WS[&quot;AI Workspace + agents&lt;br/&gt;(CFOS kernel)&quot;]
+    SAFE[&quot;Identity · roster · policy&lt;br/&gt;AI guard · Hall Monitor · audit&quot;]
+    GUIDE[&quot;Guidance · planner · Assessment CI&lt;br/&gt;(suggestions only)&quot;]
+    GK[&quot;gatekeeper-mcp&lt;br/&gt;delegated user tokens&quot;]
+  end
+  LMS[&quot;LMS-lite&lt;br/&gt;courses · assignments · gradebook&lt;br/&gt;quizzes · discussions&quot;]
+  CC[&quot;ClassCheck&lt;br/&gt;attendance events · reporting · analytics&quot;]
+  PT[&quot;PlayTrek&lt;br/&gt;game play · mastery per standard&quot;]
+  EXT[&quot;Canvas · Classroom · Schoology&lt;br/&gt;(existing LMS, optional)&quot;]
+  WS --&gt; GK
+  GK -- MCP --&gt; LMS
+  GK -- MCP --&gt; CC
+  GK -- MCP --&gt; PT
+  SAFE -- &quot;OneRoster + OIDC&quot; --&gt; LMS
+  SAFE -- &quot;OneRoster + OIDC&quot; --&gt; CC
+  SAFE -- &quot;LTI 1.3 launch + NRPS&quot; --&gt; PT
+  PT -- &quot;AGS scores / evidence&quot; --&gt; GUIDE
+  LMS -- &quot;LTI / AGS&quot; --&gt; GUIDE
+  EXT -- &quot;LTI · NRPS · AGS&quot; --&gt; SAFE
+</code></pre>
+  </details>
+
+  <h3>Rules of the boundary</h3>
+  <ul>
+    <li><b>MCP is for agents; standards are for systems.</b> Launch and single sign-on use LTI 1.3 or OIDC. Rosters use OneRoster 1.2, with EducateOS as the <em>provider</em>. Grades use AGS, and play or attendance events use xAPI or Caliper. MCP is how the AI workspace and outside AI clients act on a product.</li>
+    <li><b>Every MCP call carries a user.</b> EducateOS calls a product's MCP server only through <code>gatekeeper-mcp</code>, after its policy engine allows the call, and with a delegated, DPoP-bound token for the signed-in person (ADR-0017). Products must reject service-account calls on student data and enforce their own scopes as well.</li>
+    <li><b>EducateOS holds the roster for everyone.</b> People, schools, terms and enrollments stay in <code>educateos-academics</code>, <code>-identity</code> and <code>-integrations</code>, because a Canvas district still needs them without LMS-lite.</li>
+    <li><b>Grading split.</b> AI evidence and grade suggestions stay in EducateOS. Teacher-approved grades are written to whichever LMS the class uses. A score from a product is never official until the teacher approves it.</li>
+    <li><b>Contracts are copies, not code.</b> Shared tool lists, scopes and event shapes are versioned documents plus a conformance test kit, as with the AI Gateway conventions. No product imports another's packages (ADR-0006).</li>
+    <li><b>Everything runs in the customer's Cloudflare account.</b> LMS-lite and ClassCheck install per district through <code>launch-educate-os</code>, like EducateOS. PlayTrek stays a hosted SaaS tool under a DPA, like any outside LTI tool.</li>
+  </ul>
+
+  <h2>Goals &amp; Non-goals</h2>
+  <div class="goals">
+    <div class="card"><h3>Goals</h3><ul>
+      <li>EducateOS shrinks to its safety and AI layer, with a smaller kernel delta and package count.</li>
+      <li>LMS-lite, Classroom and Canvas behave the same from EducateOS's side, behind one LMS port.</li>
+      <li>Each product has a published MCP tool list, scope vocabulary and conformance suite.</li>
+      <li>PlayTrek launches inside EducateOS, and its mastery reaches teachers as suggestions.</li>
+      <li>ClassCheck takes attendance against the EducateOS roster with EducateOS sign-in.</li>
+    </ul></div>
+    <div class="card"><h3>Non-goals</h3><ul>
+      <li>Rebuilding ClassBack as a 400-operation SIS (RFC 0002).</li>
+      <li>Bringing health, discipline, cafeteria or transport records into the core.</li>
+      <li>Merging the products into one repo or one shared database.</li>
+      <li>Changing the CFOS kernel to fit any product.</li>
+      <li>Delaying pilot gate G1 for the split (phases 1–3 run alongside it).</li>
+    </ul></div>
+  </div>
+
+  <h2>Milestones</h2>
+  <ul class="timeline">
+    <li class="active"><b>Phase 0: Decisions and licensing.</b> ADR-0018 drafted; baseLMS is the placeholder name; LICENSE files in progress.</li>
+    <li><b>Phase 1: The LMS seam inside school-os.</b> LMS-lite behind the same port as Canvas and Classroom.</li>
+    <li><b>Phase 2: Shared contracts.</b> MCP tool lists, scopes, delegated identity, events, conformance kit.</li>
+    <li><b>Phase 3: PlayTrek connected.</b> LTI Platform launch, MCP and mastery evidence on one demo district.</li>
+    <li><b>Phase 4: LMS-lite spun out as baseLMS.</b> New repo, its own Workers and DOs, an installer component, data move.</li>
+    <li><b>Phase 5: ClassCheck refocused.</b> Attendance service on Workers, app pointed at it, EducateOS sign-in.</li>
+    <li><b>Phase 6: Thin the fork.</b> Delete moved code, then update maturity, docs and the kernel-delta inventory.</li>
+  </ul>
+
+  <h2>Phase 0: Decisions and licensing <span class="badge todo">Todo</span></h2>
+  <p>Write down the boundary so later PRs can point to it, and remove the license block on ClassBack.</p>
+  <div class="frame"><table>
+    <thead><tr><th>Task</th><th>Files</th><th>Verification</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>ADR-0018 "Product family boundary": what each product owns, the six boundary rules above, deployment model</td><td><code>docs/educateos/adr/0018-product-family-boundary.md</code>, <code>docs/educateos/README.md</code></td><td>ADR accepted; README decision list updated (it is also missing ADR-0017)</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Revise RFC 0002 §A: ClassBack's LMS features feed LMS-lite and its attendance goes to ClassCheck, so neither belongs in core</td><td><code>docs/educateos/rfc/0002-integration-fabric.md</code></td><td>Doc review</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Add an explicit LICENSE to ClassBack and ClassCheck; audit dependencies and assets</td><td>ClassBack and <code>classcheck-app</code> repos</td><td><code>docs/educateos/licensing.md</code> updated; the copy ban is lifted for licensed paths</td><td><span class="badge blocked">Needs owner</span></td></tr>
+      <tr><td>Name the LMS product and its repo</td><td>n/a</td><td>Placeholder <b>baseLMS</b> recorded in ADR-0018; repo <code>gmackie/baselms</code></td><td><span class="badge done">Done</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Phase 1: The LMS seam inside school-os <span class="badge todo">Todo</span></h2>
+  <p>Before anything moves, make the district Worker treat LMS-lite as one provider among three. Every gap the seam exposes is also a gap for Canvas and Classroom districts, so fixing it pays off with or without the spin-out.</p>
+  <div class="frame"><table>
+    <thead><tr><th>Task</th><th>Files</th><th>Verification</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Define an <code>LmsProvider</code> port (courses, modules, assignments, submissions, grade write, quizzes, discussions, announcements) with capability flags per provider</td><td><code>packages/educateos-contracts</code>, <code>educateos-district-app/src/adapters.ts</code></td><td>Unit tests; port is typed off existing route schemas, no mirrored interfaces</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Implement it three times: LMS-lite (in-process for now), Classroom (<code>classroom-course.ts</code>, <code>classroom-grades.ts</code>), Canvas (LTI NRPS and AGS)</td><td><code>educateos-district-app</code>, <code>educateos-lti-district</code></td><td>Harness tests across Northfield, Riverbend and Harbor fixtures</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Route the LMS routes and LMS MCP tools through the port, so guidance, planner and Assessment CI stop reading LMS-lite stores directly</td><td><code>routes.ts</code>, <code>quizzes.ts</code>, <code>course-authoring.ts</code>, <code>planner-*.ts</code>, <code>educateos-external-mcp</code></td><td>A lint rule or architecture check forbids non-LMS modules from importing LMS-lite stores</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Split the 59-tool MCP catalog into <em>school</em> (EducateOS) and <em>lms</em> groups (see table below)</td><td><code>educateos-external-mcp</code>, <code>gatekeeper-educateos</code></td><td>Tool count per group snapshot-tested</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Re-run the three-LMS validation through the port</td><td><code>docs/educateos/mcp-validation/</code></td><td>New evidence JSONL; matrix unchanged or better</td><td><span class="badge todo">Todo</span></td></tr>
+    </tbody>
+  </table></div>
+  <details>
+    <summary>Proposed split of today's MCP tools</summary>
+    <div class="frame"><table>
+      <thead><tr><th>Group</th><th>Tools</th></tr></thead>
+      <tbody>
+        <tr><td><span class="tag lms">baseLMS</span></td><td><code>list_modules</code> <code>create_module</code> <code>update_module</code> <code>place_module_activity</code> <code>add_course_page</code> <code>update_course_page</code> <code>list_assignments</code> <code>get_assignment</code> <code>update_assignment</code> <code>list_submissions</code> <code>get_submitted_work</code> <code>get_gradebook</code> <code>list_pending_grades</code> <code>list_quizzes</code> <code>get_quiz</code> <code>create_quiz</code> <code>update_quiz</code> <code>publish_quiz</code> <code>get_quiz_attempt</code> <code>get_quiz_results</code> <code>grade_quiz_item</code> <code>list_discussions</code> <code>get_discussion_thread</code> <code>create_discussion_topic</code> <code>update_discussion_topic</code> <code>create_discussion_post</code> <code>list_announcements</code> <code>create_announcement</code> <code>get_my_calendar</code></td></tr>
+        <tr><td><span class="tag eos">EducateOS</span></td><td><code>get_my_profile</code> <code>list_principals</code> <code>list_my_teaching_offerings</code> <code>get_roster_sync_status</code> <code>run_roster_sync</code> <code>get_class_guidance</code> <code>get_class_planner</code> <code>get_class_recipes</code> <code>list_learning_goals</code> <code>propose_grade</code> <code>score_submission_criterion</code> <code>add_feedback_comment</code> <code>release_feedback</code> <code>get_submission_feedback</code> <code>get_moderation_queue</code> <code>moderate_discussion_post</code> <code>list_class_workspaces</code> <code>list_workspace_artifacts</code> <code>list_course_library</code> <code>install_activity</code> <code>create_activity</code> <code>get_activity</code> <code>publish_activity</code> <code>list_resource_review_queue</code> <code>list_resource_releases</code> <code>get_resource_report</code> <code>get_weekly_note</code> <code>set_weekly_note</code> <code>list_my_notifications</code></td></tr>
+        <tr><td>Provider-specific (stay as adapters)</td><td><code>get_classroom_grades</code>, plus the Canvas-only <code>list_lms_connections</code>, <code>get_lms_roster</code>, <code>return_grade_to_lms</code></td></tr>
+      </tbody>
+    </table></div>
+    <p>Feedback and grading tools stay in EducateOS: they produce teacher-approved grade versions that are then <em>written to</em> the LMS. Moderation stays too, because it is a student-safety function even when the post lives in LMS-lite.</p>
+  </details>
+
+  <h2>Phase 2: Shared contracts <span class="badge todo">Todo</span></h2>
+  <p>One versioned document set and a conformance kit that every product's MCP server and integration endpoints must pass.</p>
+  <div class="frame"><table>
+    <thead><tr><th>Task</th><th>Files</th><th>Verification</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Scope vocabulary per product (<code>lms:*</code>, <code>attendance:*</code>, <code>play:*</code>), mapped onto ADR-0005 authorization terms</td><td><code>docs/educateos/product-contracts/scopes.md</code></td><td>Doc review; scopes compile into <code>educateos-contracts</code> types</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Delegated identity profile: OAuth token exchange from an EducateOS principal to a product audience, DPoP binding, mandate revocation, and service accounts refused for student data</td><td><code>docs/educateos/product-contracts/identity.md</code>, <code>educateos-identity</code></td><td>Conformance test: a service-account call on student data is refused</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>MCP tool lists per product (names, input and output schemas, approval requirement, autoApprovable verdict)</td><td><code>docs/educateos/product-contracts/{lms,attendance,play}-mcp.md</code></td><td>JSON Schema files validate</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Event shapes: xAPI profiles for attendance marks and play evidence</td><td><code>docs/educateos/product-contracts/events.md</code></td><td>Sample statements validate</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Conformance kit runnable against any product URL, built on <code>educateos-provider-fakes</code></td><td><code>packages/educateos-product-conformance</code> (new)</td><td>Passes against in-repo LMS-lite; fakes for the other two</td><td><span class="badge todo">Todo</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Phase 3: PlayTrek connected <span class="badge todo">Todo</span></h2>
+  <p>PlayTrek is closest to ready: it already has an LTI 1.3 tool, dynamic registration, AGS, and a live MCP server with OAuth 2.1. That makes it the first real outside product running end to end.</p>
+  <div class="frame"><table>
+    <thead><tr><th>Task</th><th>Files</th><th>Verification</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Turn on the LTI Platform for one demo district and register PlayTrek by dynamic registration, scoped to chosen classes</td><td><code>educateos-district-worker/src/lti-platform*.ts</code>, district config</td><td>A teacher deep-links a PlayTrek class launch; a student launches it</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Give the <code>playtrek</code> pack a runtime: implement the <code>experience-catalog-loaded</code> probe, the launch path and the activity picker</td><td><code>educateos-config/src/packs.ts</code>, <code>educateos-teacher-ui</code></td><td>Pack goes from <code>disabled</code> to healthy in the admin dry run</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>PlayTrek consumes EducateOS as a OneRoster provider (or NRPS) instead of a separate Clever link</td><td>PlayTrek <code>integration_configs</code></td><td>Roster matches with no duplicate identities</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Connect <code>gatekeeper-mcp</code> to PlayTrek's MCP with delegated tokens; <code>reports:read</code> tools appear in the teacher's workspace</td><td><code>packages/mcp-shared</code>, gatekeeper config</td><td>A student-scoped token cannot read another class's mastery</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>AGS scores and mastery come in as evidence and suggestions, never as official grades</td><td><code>educateos-assessment-ci</code>, <code>guidance.ts</code></td><td>The teacher approves before anything reaches the gradebook</td><td><span class="badge todo">Todo</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Phase 4: LMS-lite spun out as baseLMS <span class="badge todo">Todo</span></h2>
+  <p>After Phase 1, the move is packaging work: the port's LMS-lite implementation changes from in-process to remote.</p>
+  <div class="frame"><table>
+    <thead><tr><th>Task</th><th>Files</th><th>Verification</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>New repo on Workers plus one SQLite Durable Object per district (same pattern as the district Worker)</td><td>New repo</td><td>CI green; deploys from source to a test account</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Move the packages: <code>educateos-assessment</code> (submissions and gradebook part), <code>-quizzes</code>, <code>-discussions</code>, <code>-cartridge</code>, <code>-ocs</code>, plus LMS screens from <code>teacher-ui</code> and <code>student-ui</code>. Keep git history (subtree split)</td><td>Those packages</td><td>Unit and harness suites pass in the new repo</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>LMS-lite becomes an LTI platform for EducateOS (launch into the AI workspace) and a OneRoster consumer of EducateOS. It serves its own MCP server</td><td>New repo</td><td>Phase 2 conformance kit passes</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Add LMS-lite as an optional component in <code>launch-educate-os</code>, with service bindings when it is in the same account</td><td><code>educateos-installer</code>, <code>scripts/release</code></td><td>Clean install of EducateOS plus LMS-lite; an install without it still works</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Migrate the Riverbend and Prairie demo data, and add export and import for existing LMS-lite districts</td><td><code>district-export.ts</code></td><td>Before and after record counts and digests match</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Bring in ClassBack LMS features (assignments, grades, communications) by reimplementing against licensed source</td><td>New repo</td><td>Golden fixtures from RFC 0002 IF-01</td><td><span class="badge blocked">Needs license</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Phase 5: ClassCheck refocused on attendance <span class="badge todo">Todo</span></h2>
+  <div class="frame"><table>
+    <thead><tr><th>Task</th><th>Files</th><th>Verification</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Attendance service on Workers and Durable Objects: marks, corrections, bulk upsert, codes per district, reporting rollups</td><td>New service in the ClassCheck repo</td><td>Port ClassCheck's attendance tests</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Rostered from EducateOS OneRoster; sign-in through EducateOS OIDC with PKCE (<code>expo-auth-session</code> is already a dependency); the password login is removed</td><td><code>src/store/authStore.ts</code>, <code>src/services/apiClient.ts</code></td><td>Maestro flows for teacher, parent and admin pass against the demo district</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Remove non-attendance modules from the app (LMS, grades, homework, the AI services and mocked LMS connectors); keep the offline queue and the parent multi-child view</td><td><code>src/screens/**</code>, <code>src/services/**</code></td><td>Bundle size and screen count drop; no mocked services remain</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Attendance MCP server (<code>get_class_attendance</code>, <code>get_chronic_absence_report</code>, <code>record_attendance</code> with approval) plus xAPI events to EducateOS</td><td>ClassCheck service</td><td>Phase 2 conformance kit passes</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Bus tracking over MQTT becomes an optional, separately approved module</td><td>ClassCheck service</td><td>Off by default</td><td><span class="badge todo">Todo</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Phase 6: Thin the fork <span class="badge todo">Todo</span></h2>
+  <div class="frame"><table>
+    <thead><tr><th>Task</th><th>Files</th><th>Verification</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Delete moved packages and the in-process LMS-lite adapter; the LMS port has only remote implementations</td><td><code>packages/</code></td><td><code>pnpm lint</code> and <code>pnpm test</code> pass</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Update the maturity table, the README package list, the kernel-delta inventory and <code>exceptions.json</code></td><td><code>docs/educateos/maturity.md</code>, <code>scripts/education-architecture/</code></td><td>Architecture check passes; package count drops</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Point <code>apps/mobile</code> at student, teacher and family AI use only; attendance links out to ClassCheck</td><td><code>apps/mobile</code></td><td>Role tabs unchanged except the deep link to ClassCheck</td><td><span class="badge todo">Todo</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Risks &amp; Mitigations</h2>
+  <div class="frame"><table>
+    <thead><tr><th>Risk</th><th>Severity</th><th>Mitigation</th></tr></thead>
+    <tbody>
+      <tr><td>The split slows pilot gate G1, which is still not met</td><td><span class="badge risk">High</span></td><td>Phases 1–3 happen in-repo and also help the Canvas and Classroom paths. Phase 4 starts only after G1, or once the Phase 1 seam is proven.</td></tr>
+      <tr><td>Products accept service-account MCP calls, which bypasses per-student policy</td><td><span class="badge risk">High</span></td><td>Delegated identity is a conformance requirement, and a service-account call on student data fails the kit.</td></tr>
+      <tr><td>Data ownership weakens when student work leaves the district Worker</td><td><span class="badge risk">Medium</span></td><td>LMS-lite and ClassCheck install in the district's own account (ADR-0013/14/15). PlayTrek is treated as an outside tool under a DPA.</td></tr>
+      <tr><td>Two systems of record for grades (LMS-lite and the EducateOS gradebook)</td><td><span class="badge risk">Medium</span></td><td>EducateOS keeps suggestions and approved versions only; the LMS keeps the official grade.</td></tr>
+      <tr><td>MCP-only integration leaves gaps in launch, roster and grade flows</td><td><span class="badge risk">Medium</span></td><td>Boundary rule 1: LTI, OneRoster and xAPI for system-to-system, MCP for agents.</td></tr>
+      <tr><td>ClassBack still has no license</td><td><span class="badge blocked">Blocking</span></td><td>Phase 0 owner task. Until then, reimplement from concepts only.</td></tr>
+      <tr><td>Rewriting the attendance backend from Go to Workers takes longer than expected</td><td><span class="badge risk">Medium</span></td><td>The attendance slice is small. As a fallback, run ClassBack behind a Cloudflare Tunnel as an external provider (RFC 0002).</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Verification</h2>
+  <ul>
+    <li><b>Automated:</b> <code>pnpm lint</code> and <code>pnpm test</code> in each repo; the product conformance kit against every product's MCP and integration endpoints; the architecture check that keeps non-LMS modules from importing LMS stores.</li>
+    <li><b>End to end:</b> re-run the three-LMS validation after Phase 1 and again after Phase 4, with the same matrix and new evidence files. A <code>pnpm cf-os api</code> agent turn in which a teacher's agent reads LMS-lite, PlayTrek mastery and ClassCheck attendance for one class, and is refused another class.</li>
+    <li><b>Install:</b> a clean <code>launch-educate-os</code> run with and without LMS-lite and ClassCheck, in a fresh Cloudflare account.</li>
+  </ul>
+
+  <h2>Open Questions</h2>
+  <div class="callout"><strong>Deployment of LMS-lite.</strong> Default: installs per district in the customer's Cloudflare account, as an optional component of <code>launch-educate-os</code>, and can also run on its own for schools without EducateOS. The alternative, hosted SaaS, would mean rewriting ADR-0001's data-ownership argument.</div>
+  <div class="callout"><strong>Which mobile app does what.</strong> Default: ClassCheck becomes the attendance-taking and attendance-reporting app. <code>apps/mobile</code> stays the student, teacher and family AI app. One merged app is the alternative.</div>
+  <div class="callout"><strong>ClassCheck backend.</strong> Default: rewrite the attendance slice on Workers. Alternative: keep the Go ClassBack and connect it through a tunnel.</div>
+  <div class="callout info"><strong>Final name for baseLMS</strong> (placeholder), and whether its repo goes public under Apache-2.0 like school-os. It starts private.</div>
+</main>
+</body>
+</html>
