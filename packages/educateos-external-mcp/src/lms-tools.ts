@@ -4,6 +4,9 @@ import type { Action, ActivityDefinitionId, ActivityId, ApprovalPolicy, ContentI
 import type { DistrictApp, McpToolCatalogEntry } from "@educateos/district-app";
 import { ROUTES, type RouteName } from "@educateos/district-app/routes";
 import { academicSchoolTools, defineSchoolTool, type SchoolTool, type SchoolToolContext, type ToolTarget } from "@educateos/policy";
+import { toolProduct, type ToolProduct } from "./tool-products.ts";
+
+export { TOOL_PRODUCTS, type ToolProduct } from "./tool-products.ts";
 
 /** Metadata attached alongside each SchoolTool for the Management UI catalog browser. */
 export interface LmsToolDescriptor {
@@ -24,6 +27,14 @@ const DIRECTORY_ALLOWED: ReadonlySet<string> = new Set([
   "my_enrollments", "get_enrollment", "get_roster", "create_enrollment", "deactivate_enrollment",
   "update_principal", "set_principal_status", "reactivate_principal",
 ]);
+
+/**
+ * The product that owns the named school tool under ADR-0018: `educateos`, `lms` (moves to baseLMS)
+ * or `lms-bridge` (EducateOS's adapter to an outside LMS). Throws for an unclassified tool.
+ */
+export function productOf(name: string): ToolProduct {
+  return toolProduct(name, DIRECTORY_ALLOWED);
+}
 
 /** Looks up an offering's scope and term state from live district storage. */
 async function offeringTarget(
@@ -908,7 +919,7 @@ export function lmsSchoolToolDescriptors(
     }),
   ];
 
-  return [
+  const descriptors = [
     ...selfTools,
     ...directoryTools,
     ...moduleTools,
@@ -920,6 +931,9 @@ export function lmsSchoolToolDescriptors(
     ...resourceTools,
     ...learningTools,
   ];
+  // Fails fast when a tool has not been placed on a side of the ADR-0018 product boundary.
+  for (const { tool } of descriptors) productOf(tool.name);
+  return descriptors;
 }
 
 /** Convenience helper returning only the `SchoolTool[]` array for `SchoolToolRunner`. */

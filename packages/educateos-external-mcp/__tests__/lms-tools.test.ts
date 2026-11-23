@@ -3,7 +3,7 @@ import { NORTHFIELD } from "@educateos/fixtures";
 import { AcademicDirectory } from "@educateos/academics";
 import { authorityFor, createDistrictApp, inMemoryDistrictStores } from "@educateos/district-app";
 import { DelegableKind, Delegations, SchoolToolRunner } from "@educateos/policy";
-import { describeMcpCatalog, lmsSchoolToolDescriptors } from "../src/lms-tools.ts";
+import { describeMcpCatalog, lmsSchoolToolDescriptors, productOf, TOOL_PRODUCTS, type ToolProduct } from "../src/lms-tools.ts";
 
 const MORGAN = NORTHFIELD.principals.find((p) => p.id === "prn_nf-morgan-lee")!;
 const BIO = NORTHFIELD.offerings.find((o) => o.id === "off_nf-bio-fall-p2")!;
@@ -191,5 +191,34 @@ describe("full LMS-lite MCP tool catalog", () => {
       { confirmWrites: true, allowDrafts: false },
     );
     expect(strictDraft.status).toBe("approval-required");
+  });
+});
+
+describe("ADR-0018 product groups", () => {
+  it("places every tool on one side of the product boundary", async () => {
+    const { descriptors } = await setupLmsTools();
+    const names = descriptors.map((d) => d.tool.name);
+    const byProduct: Record<ToolProduct, string[]> = { educateos: [], lms: [], "lms-bridge": [] };
+    for (const name of names) byProduct[productOf(name)].push(name);
+    expect(Object.fromEntries(Object.entries(byProduct).map(([k, v]) => [k, v.length]))).toEqual({
+      educateos: 57,
+      lms: 28,
+      "lms-bridge": 1,
+    });
+    // Feedback, grade proposals and moderation stay in EducateOS even though they sit beside LMS records.
+    expect(byProduct.educateos).toEqual(expect.arrayContaining(["propose_grade", "release_feedback", "moderate_discussion_post"]));
+    expect(byProduct.lms).toEqual(expect.arrayContaining(["get_gradebook", "create_quiz", "create_discussion_post", "create_module"]));
+  });
+
+  it("keeps the table free of names no catalog builds", async () => {
+    const { descriptors } = await setupLmsTools();
+    const names = new Set(descriptors.map((d) => d.tool.name));
+    // The three Canvas & LTI tools are built by the district Worker, not this catalog.
+    expect(Object.keys(TOOL_PRODUCTS).filter((name) => !names.has(name)).toSorted())
+      .toEqual(["get_lms_roster", "list_lms_connections", "return_grade_to_lms"]);
+  });
+
+  it("refuses a tool nobody has classified", () => {
+    expect(() => productOf("made_up_tool")).toThrow(/ADR-0018/);
   });
 });
