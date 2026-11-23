@@ -33,7 +33,7 @@ import {
   type DelegationStore,
   type VerifiedClientGrant,
 } from "@educateos/policy";
-import type { McpAuthenticator } from "./index.ts";
+import type { McpAuthenticator, McpTokenPresentation } from "./index.ts";
 
 /** Default maximum lifetime for Nathan NATH-14 remote MCP access tokens (300 s). */
 export const NATHAN_MCP_MAX_TOKEN_SECONDS = 300;
@@ -316,7 +316,9 @@ export class NathanMcpAuthority implements McpAuthenticator {
    * As {@link authenticate}, with the live grant's client, scopes and expiry for binding an Attest
    * mandate chain. Nathan tokens are bearer tokens (`cnf` is refused), so no holder key is proven.
    */
-  async authenticateWithGrant(token: string): Promise<{ principal: VerifiedPrincipal & { delegationId: DelegationId }; grant?: VerifiedClientGrant }> {
+  async authenticateWithGrant(token: string, presentation?: McpTokenPresentation): Promise<{ principal: VerifiedPrincipal & { delegationId: DelegationId }; grant?: VerifiedClientGrant }> {
+    // Nathan issues bearer tokens only, so a mandate's delegate binds by `client_id` alone (ADR-0017).
+    if (presentation?.scheme === "DPoP") throw new EducateOsError("unauthenticated", "The access token was not accepted.");
     const { principal, status } = await this.#authenticate(token);
     if (status.exp === undefined) return { principal };
     return {

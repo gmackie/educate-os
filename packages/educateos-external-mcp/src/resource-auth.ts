@@ -86,8 +86,13 @@ export class DelegatedResourceAuthority {
     return (await this.authenticateWithGrant(token)).principal;
   }
 
-  /** As {@link authenticate}, with the token's client, scopes and expiry for binding an Attest mandate chain. */
-  async authenticateWithGrant(token: string): Promise<{ principal: VerifiedPrincipal & { delegationId: DelegationId }; grant: VerifiedClientGrant }> {
+  /**
+   * As {@link authenticate}, with the token's client, scopes and expiry for binding an Attest
+   * mandate chain. This authority checks no DPoP proofs, so it accepts bearer presentations only
+   * and refuses a sender-constrained token (one with `cnf`), which it cannot hold to its key.
+   */
+  async authenticateWithGrant(token: string, presentation?: { scheme: string }): Promise<{ principal: VerifiedPrincipal & { delegationId: DelegationId }; grant: VerifiedClientGrant }> {
+    if (presentation !== undefined && presentation.scheme !== "Bearer") throw unauthenticated();
     const { issuer, resource, now } = this.#options;
     let payload;
     try {
@@ -103,9 +108,10 @@ export class DelegatedResourceAuthority {
     } catch {
       throw unauthenticated();
     }
-    const { sub, iat, exp, aud, scope, client_id: clientId } = payload;
+    const { sub, iat, exp, aud, scope, client_id: clientId, cnf } = payload;
     const nowSeconds = now() / 1000;
     if (
+      cnf !== undefined ||
       typeof sub !== "string" || sub === "" ||
       typeof iat !== "number" || typeof exp !== "number" ||
       iat > nowSeconds + CLOCK_SKEW_SECONDS || exp - iat > this.#options.maxLifetimeSeconds ||
