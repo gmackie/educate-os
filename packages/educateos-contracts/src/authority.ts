@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { OfferingId } from "./ids.ts";
 import { ProviderName } from "./primitives.ts";
 
 /**
@@ -31,6 +32,31 @@ export type AuthorityMap = z.infer<typeof AuthorityMap>;
 export const GradeAuthority = z.union([z.literal("local"), z.templateLiteral(["lms:", ProviderName])]);
 /** A grade authority. */
 export type GradeAuthority = z.infer<typeof GradeAuthority>;
+
+/**
+ * An offering's grade route as a reader of it needs it (ADR-0018): whether EducateOS keeps the
+ * offering's official grades or which LMS they are returned to, and through what. The services a
+ * grade sink uses to deliver are left out; `@educateos/lti`'s `GradeRoute` carries those and is
+ * assignable to this.
+ */
+export type GradeRouteSummary =
+  | { readonly authority: "local" }
+  | {
+    readonly authority: Exclude<GradeAuthority, "local">;
+    readonly via: "lti-ags" | "google-classroom" | "clever-lms-connect";
+    /** The Google Classroom course, for a route `via` Classroom. */
+    readonly courseId?: string;
+  };
+
+/**
+ * Reads an offering's grade route. `undefined` means nobody has set one, which is not the same as
+ * `local`: an offering without a route sends grades nowhere, and EducateOS has not been told it
+ * keeps them either.
+ */
+export interface GradeRouteReader {
+  /** The offering's grade route, or `undefined` when none was set. */
+  routeFor(offeringId: OfferingId): Promise<GradeRouteSummary | undefined>;
+}
 
 /**
  * The data domains a source of record is bound for (RFC 0002 §4): the directory's record types,

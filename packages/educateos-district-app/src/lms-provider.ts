@@ -1,5 +1,5 @@
 import { assessmentRecordQueries, type AssessmentRecordQueries, type AssessmentRecordStore, type AssignmentBinding } from "@educateos/assessment";
-import type { DistrictId, OfferingId, PrincipalId } from "@educateos/contracts";
+import type { DistrictId, GradeAuthority, GradeRouteReader, GradeRouteSummary, OfferingId, PrincipalId } from "@educateos/contracts";
 
 /**
  * The LMS seam (ADR-0018). Code outside LMS-lite's own services reaches the LMS's course records
@@ -11,6 +11,47 @@ export interface LmsProvider {
   readonly kind: "lms-lite";
   /** The LMS's course records: lookups and narrow queries. */
   readonly records: LmsRecords;
+  /** Where one offering's course records live and where its teacher-approved grades go. */
+  bindingFor(offeringId: OfferingId): Promise<LmsBinding>;
+}
+
+/** Where one offering's course records live and where its teacher-approved grades go (ADR-0018). */
+export interface LmsBinding {
+  /** The offering. */
+  readonly offeringId: OfferingId;
+  /** Which LMS holds the course records. Only the built-in LMS-lite exists so far. */
+  readonly records: "lms-lite";
+  /** Where official grades are kept or sent, from the offering's grade route. */
+  readonly officialGrades: OfficialGradesBinding;
+}
+
+/**
+ * Where an offering's official grades are kept or sent:
+ * - `unset`: nobody has set a grade route, so nothing is sent anywhere. Never read as `kept`.
+ * - `kept`: an administrator chose to keep them in EducateOS.
+ * - `returned`: teacher-approved grades are returned to the named LMS through `via`.
+ */
+export type OfficialGradesBinding =
+  | { readonly state: "unset" }
+  | { readonly state: "kept"; readonly authority: "local" }
+  | {
+    readonly state: "returned";
+    readonly authority: Exclude<GradeAuthority, "local">;
+    readonly via: Extract<GradeRouteSummary, { via: string }>["via"];
+    /** The Google Classroom course, when grades are returned to Classroom. */
+    readonly courseId?: string;
+  };
+
+/** The binding a grade route gives, or `unset` without one. */
+export function officialGradesBinding(route: GradeRouteSummary | undefined): OfficialGradesBinding {
+  if (route === undefined) return { state: "unset" };
+  if (route.authority === "local") return { state: "kept", authority: "local" };
+  return {
+    state: "returned",
+    authority: route.authority,
+    via: route.via,
+    ...(route.courseId === undefined ? {} : { courseId: route.courseId }),
+  };
 }
 
 /**
@@ -28,10 +69,16 @@ export interface LmsRecords extends AssessmentRecordQueries {
   assignmentsIn(districtId: DistrictId, offeringId: string): Promise<readonly AssignmentBinding[]>;
 }
 
-/** The {@link LmsProvider} over the built-in LMS-lite's assessment records. */
-export function lmsLiteProvider(store: Pick<AssessmentRecordStore, "load">): LmsProvider {
+/**
+ * The {@link LmsProvider} over the built-in LMS-lite's assessment records. Without `gradeRoutes`
+ * (a deployment with no grade routes), every offering's official grades are `unset`.
+ */
+export function lmsLiteProvider(store: Pick<AssessmentRecordStore, "load">, gradeRoutes?: GradeRouteReader): LmsProvider {
   return {
     kind: "lms-lite",
+    async bindingFor(offeringId) {
+      return { offeringId, records: "lms-lite", officialGrades: officialGradesBinding(await gradeRoutes?.routeFor(offeringId)) };
+    },
     records: {
       ...assessmentRecordQueries(store),
       async assignmentOffering(assignmentId) {

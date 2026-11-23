@@ -59,7 +59,7 @@ import type { DiscussionScreening, DiscussionScreeningSettings } from "@educateo
 // LTI 1.3 Tool (SCHO-177)
 import { startDistrictLti, type DistrictLti, type DistrictLtiOptions } from "./lti.ts";
 import { ltiPlatformEnabled } from "./lti-platform.ts";
-import { platformToolPolicySources, TablePlatformAgsStore, TablePlatformToolStore } from "@educateos/lti-district";
+import { platformToolPolicySources, TableGradeRouteStore, TablePlatformAgsStore, TablePlatformToolStore } from "@educateos/lti-district";
 import { DurableObjectRecordTable } from "@educateos/lti-district/durable-object";
 // Demo showcase (SCHO-326)
 import { showcaseEnabled, startDistrictShowcase, withShowcaseReadings, type DistrictShowcase, type ShowcaseEvent } from "./showcase.ts";
@@ -489,6 +489,8 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
   const app = await createDistrictApp({
     stores,
     verifyRequest,
+    // The offerings' grade routes live in the LTI tables, on this same storage (ADR-0018).
+    gradeRoutes: new TableGradeRouteStore(runtimeTable),
     plannerAi: seams.plannerRuntime?.(() => readDistrictWorkerConfig(settings.config).plannerAi, runtimeTable, { districtId: config.directory.district.id, lifecycle: stores.studentLearningLifecycle }),
     // IT review (SCHO-376): how sign-ins are verified, for the console's read-only settings. The
     // audience tags themselves are not passed, only how many there are.

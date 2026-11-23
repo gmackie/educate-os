@@ -14,6 +14,7 @@ import {
   type Caller,
   type DistrictDirectorySnapshot,
   type DistrictId,
+  type GradeRouteReader,
   type OfferingId,
   type PolicySettings,
   type Principal,
@@ -288,6 +289,11 @@ export interface DistrictAppOptions {
    * `classroomGrades` routes answer `not-connected` and the panels show nothing.
    */
   classroomGrades?: ClassroomGradeSource;
+  /**
+   * The offerings' grade routes (ADR-0018), which `DistrictApp.lms.bindingFor` reports and the
+   * Classroom grade panel reads its course from. Without it, every offering's grades are `unset`.
+   */
+  gradeRoutes?: GradeRouteReader;
   /** Told why a Classroom grade read was unavailable, for the Worker to log. */
   onClassroomGradesUnavailable?: (failure: { surface: "student" | "teacher"; error: unknown }) => void;
 
@@ -519,7 +525,7 @@ function agentSuggestion(caller: Caller): { suggestedBy?: { kind: "ai"; modelId:
 
 export async function createDistrictApp(options: DistrictAppOptions): Promise<DistrictApp> {
   const { stores } = options;
-  const lms = lmsLiteProvider(stores.assessment);
+  const lms = lmsLiteProvider(stores.assessment, options.gradeRoutes);
   const districtId = (await stores.directory.load()).snapshot.district.id;
   const now = options.now ?? (() => new Date());
   const authority = authorityFor(options.authority);
@@ -793,9 +799,16 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     return { provider, settings, source: built.source };
   }
 
-  /** What a Classroom grade read needs (SCHO-403): the source, whether the roster is Classroom, and its source map. */
+  /**
+   * What a Classroom grade read needs (SCHO-403): the source, whether the roster is Classroom, its
+   * source map, and the course each offering's grades are returned to (ADR-0018).
+   */
   async function classroomGradesInput(): Promise<ClassroomGradesInput> {
-    const base = { source: options.classroomGrades, onUnavailable: options.onClassroomGradesUnavailable };
+    const routedCourse = async (offeringId: OfferingId) => {
+      const { officialGrades } = await lms.bindingFor(offeringId);
+      return officialGrades.state === "returned" && officialGrades.via === "google-classroom" ? officialGrades.courseId : undefined;
+    };
+    const base = { source: options.classroomGrades, onUnavailable: options.onClassroomGradesUnavailable, routedCourse };
     if (options.classroomGrades === undefined) return { ...base, classroomRostered: false, sources: oneroster.EMPTY_SOURCE_MAP };
     const head = (await stores.config.list()).at(-1);
     const desired = head === undefined ? undefined : DesiredState.safeParse(head.desired);
