@@ -36,3 +36,4 @@ export * from "./student-learning-lifecycle.ts";
 export * from "./classroom-course.ts";
 export * from "./mcp-tokens.ts";
 export * from "./clr.ts";
+export * from "./competency-attainment.ts";
