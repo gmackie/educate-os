@@ -1,6 +1,6 @@
 import { EducateOsError, type PrincipalId, type ResourceId, type Scope } from "@educateos/contracts";
 import type { AcademicStore } from "@educateos/academics";
-import type { AssessmentRecordStore, AssessmentState, FeedbackState } from "@educateos/assessment";
+import type { AssessmentRecordQueries, FeedbackState } from "@educateos/assessment";
 import { MEDIA_TYPES, type ContentStudioStorage, type StudioRelease } from "@educateos/content-studio";
 import type { ResourceDescriptor } from "@educateos/registry";
 import type { SourceRights } from "./archive.ts";
@@ -8,8 +8,8 @@ import type { FeedbackSourceRecord, ResourceSourceRecord, StudentRecordSource, S
 
 /** What a {@link DistrictStudentRecordSource} reads. It writes nothing. */
 export interface DistrictStudentRecordSourceOptions {
-  /** The district's assessment records (E01): submissions and their feedback. */
-  assessment: AssessmentRecordStore;
+  /** The district's assessment records (E01): a learner's submissions and their feedback, through the LMS seam (ADR-0018). */
+  assessment: Pick<AssessmentRecordQueries, "studentSubmissions">;
   /** The district's Content Studio storage (C03): resource releases, their class bindings and snapshots. */
   studio: ContentStudioStorage;
   /** The district's academic directory, for the learner's enrollments. */
@@ -37,7 +37,7 @@ const FEEDBACK_ORDER: readonly FeedbackState[] = ["draft", "shared-with-student"
  * only has to describe the records faithfully.
  */
 export class DistrictStudentRecordSource implements StudentRecordSource {
-  readonly #assessment: AssessmentRecordStore;
+  readonly #assessment: Pick<AssessmentRecordQueries, "studentSubmissions">;
   readonly #studio: ContentStudioStorage;
   readonly #directory: AcademicStore;
 
@@ -48,24 +48,21 @@ export class DistrictStudentRecordSource implements StudentRecordSource {
   }
 
   async submissions(principalId: PrincipalId): Promise<SubmissionSourceRecord[]> {
-    const { state } = await this.#assessment.load();
-    return liveSubmissionsOf(state, principalId).map((submission) => ({
+    return (await this.#assessment.studentSubmissions(principalId)).map(({ submission, assignment }) => ({
       id: submission.id,
       ownerPrincipalId: submission.studentPrincipalId,
       offeringId: submission.offeringId,
-      activityTitle: assignmentOf(state, submission.assignmentId).title,
+      activityTitle: assignment.title,
       submittedAt: submission.submittedAt,
       revisions: submission.items.map(({ artifactId, revisionId, digest }) => ({ artifactId, revisionId, digest })),
     }));
   }
 
   async feedback(principalId: PrincipalId): Promise<FeedbackSourceRecord[]> {
-    const { state } = await this.#assessment.load();
     const records: FeedbackSourceRecord[] = [];
-    for (const submission of liveSubmissionsOf(state, principalId)) {
-      const feedback = state.feedback.find((f) => f.submissionId === submission.id);
+    for (const { submission, assignment, feedback } of await this.#assessment.studentSubmissions(principalId)) {
       if (feedback === undefined) continue;
-      const visibleFrom: FeedbackState = assignmentOf(state, submission.assignmentId).feedbackVisibility === "when-final" ? "final" : "shared-with-student";
+      const visibleFrom: FeedbackState = assignment.feedbackVisibility === "when-final" ? "final" : "shared-with-student";
       const released = FEEDBACK_ORDER.indexOf(feedback.state) >= FEEDBACK_ORDER.indexOf(visibleFrom);
       for (const comment of feedback.comments) {
         records.push({
@@ -146,16 +143,6 @@ export function rightsOf(descriptor: ResourceDescriptor): SourceRights {
   if (uses.includes("excerpt")) return { mode: "permitted-excerpt", redistribution, license };
   if (uses.includes("embed")) return { mode: "embed" };
   return { mode: "link" };
-}
-
-function liveSubmissionsOf(state: AssessmentState, principalId: PrincipalId) {
-  return state.submissions.filter((s) => s.studentPrincipalId === principalId && s.withdrawnAt === undefined);
-}
-
-function assignmentOf(state: AssessmentState, assignmentId: string) {
-  const assignment = state.assignments.find((a) => a.id === assignmentId);
-  if (assignment === undefined) throw new Error(`submission names a missing assignment ${assignmentId}`);
-  return assignment;
 }
 
 /** A resource record's ID: the resource and the release version, `res_…@1.0.0`. */

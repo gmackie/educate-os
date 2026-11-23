@@ -18,7 +18,7 @@ import {
   type AssignmentBinding,
   type FeedbackComment,
   type SubmissionSnapshot,
-} from "@educateos/assessment";
+ assessmentRecordQueries } from "@educateos/assessment";
 import { compileDistrictConfig, SHIPPED_REGISTRY } from "@educateos/config";
 import { InMemoryContentStudioStorage, type ContentItem } from "@educateos/content-studio";
 import { sha256Digest, type ArtifactView } from "@educateos/learning-artifacts";
@@ -171,7 +171,7 @@ async function amarasRecords(options: { resourceExport: boolean }) {
   const studio = new InMemoryContentStudioStorage();
   const env = setup({
     rules: withLearnerResourceExport(DEFAULT_POLICY_RULES, options.resourceExport),
-    source: (directory) => new DistrictStudentRecordSource({ assessment, studio, directory }),
+    source: (directory) => new DistrictStudentRecordSource({ assessment: assessmentRecordQueries(assessment), studio, directory }),
   });
   const bio = await env.workspaces.ensureCourseWorkspace(P.amara, O.bioFall);
   // The draft stays her work, exported as an artifact; only the submission she withdrew is left out.

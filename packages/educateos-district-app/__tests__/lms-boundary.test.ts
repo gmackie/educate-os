@@ -15,12 +15,12 @@ import { describe, expect, it } from "vitest";
  */
 const ALLOWED_DIRECT_READS: Readonly<Record<string, number>> = {
   // Composition root: builds the LMS-lite services and the LmsProvider. Still read directly: the
-  // student archive, CLR, competency attainments, admin health and the screening log.
-  "packages/educateos-district-app/src/app.ts": 16,
+  // discussion screening log.
+  "packages/educateos-district-app/src/app.ts": 12,
   // Whole-district export reads every LMS store; moves to the provider's export with baseLMS.
   "packages/educateos-district-app/src/district-export.ts": 7,
-  // LTI grade approvals and the Classroom and LTI admin services take the store itself.
-  "packages/educateos-district-worker/src/lti.ts": 3,
+  // The Classroom and LTI admin services take the store itself.
+  "packages/educateos-district-worker/src/lti.ts": 2,
   // Public demo gradebooks.
   "packages/educateos-demo/src/grades/gradebooks.ts": 4,
 };

@@ -61,12 +61,12 @@ async function offeringTarget(
 
 /** Looks up an assignment's offering through the LMS seam (ADR-0018). */
 async function assignmentOfferingId(app: DistrictApp, assignmentId: string): Promise<string | undefined> {
-  return await app.lms.assignmentOffering(assignmentId);
+  return await app.lms.records.assignmentOffering(assignmentId);
 }
 
 /** Looks up a submission's offering and student through the LMS seam (ADR-0018). */
 async function submissionOfferingId(app: DistrictApp, submissionId: string): Promise<{ offeringId: string; studentId: string } | undefined> {
-  const owner = await app.lms.submissionOwner(submissionId);
+  const owner = await app.lms.records.submissionOwner(submissionId);
   return owner && { offeringId: owner.offeringId, studentId: owner.studentPrincipalId };
 }
 

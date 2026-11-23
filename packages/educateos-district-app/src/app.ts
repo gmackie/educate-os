@@ -830,7 +830,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
       workspaces: ctx.workspaces(),
       directory: stores.directory,
       policy: ctx.decider,
-      records: new DistrictStudentRecordSource({ assessment: stores.assessment, studio: stores.contentStudio, directory: stores.directory }),
+      records: new DistrictStudentRecordSource({ assessment: lms.records, studio: stores.contentStudio, directory: stores.directory }),
       mappings: stores.exportMappings,
       now,
     });
@@ -866,7 +866,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
       return districtClrSubject(
         ctx.snapshot,
         await stores.rosterSources.load(),
-        (await stores.assessment.load()).state,
+        await lms.records.studentGradeVersions(learner),
         learner,
         await stores.competencyAttainments.listForStudent(learner),
         offerings,
@@ -886,7 +886,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
       store: stores.competencyAttainments,
       policy: ctx.decider,
       snapshot: ctx.snapshot,
-      assessment: async () => (await stores.assessment.load()).state,
+      submissionOwner: (submissionId) => lms.records.submissionOwner(submissionId),
       approvedGoals: async (offeringId) => {
         const offering = ctx.snapshot.offerings.find((o) => o.id === offeringId);
         const course = ctx.snapshot.courses.find((c) => c.id === offering?.courseId);
@@ -1227,7 +1227,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
         channel: this.caller.channel,
         storage: stores.discussions,
         courseContent: stores.courseContent,
-        assignmentsIn: async (offeringId) => (await lms.assignmentsIn(districtId, offeringId)).map((a) => a.id),
+        assignmentsIn: async (offeringId) => (await lms.records.assignmentsIn(districtId, offeringId)).map((a) => a.id),
         ...(options.discussionScreening === undefined ? {} : { screening: options.discussionScreening }),
         ...(options.unscreenedStudentPosts === undefined ? {} : { unscreenedStudentPosts: options.unscreenedStudentPosts }),
         now: () => now().toISOString(),
@@ -1811,7 +1811,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
       const { snapshot } = ctx;
       const workspaces = (await stores.workspaces.load()).state;
       const artifacts = (await stores.artifactRecords.load()).state;
-      const assessment = (await stores.assessment.load()).state;
+      const assessment = await lms.records.counts();
       const items = await stores.contentStudio.listItems();
       const revisions = await stores.config.list();
       const head = revisions.at(-1);
@@ -1829,8 +1829,8 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
         work: {
           workspaces: workspaces.workspaces.length,
           artifacts: artifacts.artifacts.filter((a) => a.deletedAt === undefined).length,
-          submissions: assessment.submissions.length,
-          installedActivities: assessment.assignments.length,
+          submissions: assessment.submissions,
+          installedActivities: assessment.assignments,
         },
         content: {
           awaitingReview: items.filter((item) => item.state === "reviewed").length,

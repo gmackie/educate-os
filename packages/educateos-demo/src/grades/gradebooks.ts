@@ -13,7 +13,7 @@
 import { CLASSROOM_ISSUER, ClassroomAdapter, ClassroomGradeSink, CleverLmsConnectAdapter, CleverLmsConnectClient, CleverLmsConnectGradeSink, GradePassback, InMemoryPassbackLedger, type ClassroomGradeRoute, type CleverLmsConnectGradeRoute, type GradePassbackRequest, type GradeRoute, type GradeRouteStore } from "@educateos/lti";
 import { InMemoryRecordTable, OfficialGradeApprovals, TableGradeColumnStore, type GradeColumnBinding, type GradeColumnStore } from "@educateos/lti-district";
 import { DistrictDirectorySnapshot, EducateOsError, type GradeAuthority, type OfferingId, type PrincipalId } from "@educateos/contracts";
-import type { DistrictAppStores } from "@educateos/district-app";
+import { lmsLiteProvider, type DistrictAppStores } from "@educateos/district-app";
 import { classroomSeed, districtSeed, type DemoDistrict as FixtureDistrict } from "@educateos/fixtures";
 import { googleclassroom, RosterSyncError } from "@educateos/integrations";
 import { GoogleClassroomFake, type CleverDataFake, type DistrictSeed } from "@educateos/provider-fakes";
@@ -159,7 +159,7 @@ export function createDemoGradebooks(options: DemoGradebooksOptions): DemoGradeb
     districtId,
     directory: async () => (await linkedDirectory()).directory,
     routes,
-    approvals: new OfficialGradeApprovals({ districtId, columns, assessments: stores.assessment }),
+    approvals: new OfficialGradeApprovals({ districtId, columns, grades: lmsLiteProvider(stores.assessment).records }),
     ledger: new InMemoryPassbackLedger(),
     sinks: [new ClassroomGradeSink(provider), new CleverLmsConnectGradeSink({ client: cleverClient, issuer: options.cleverIssuer })],
   });

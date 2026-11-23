@@ -16,7 +16,7 @@
 import { z } from "zod";
 import { ERROR_STATUS } from "@educateos/academics";
 import { EducateOsError, type ActivityId, type Caller, type DistrictId, type OfferingId } from "@educateos/contracts";
-import type { DistrictApp, DistrictAppStores, LmsProvider, RequestVerifier } from "@educateos/district-app";
+import type { DistrictApp, DistrictAppStores, LmsRecords, RequestVerifier } from "@educateos/district-app";
 import { createDirectoryPrincipalResolver } from "@educateos/identity";
 import { recordPendingIdentityLink } from "@educateos/identity-links";
 import {
@@ -149,7 +149,7 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
     pending: lti.pendingRegistrations,
     fetch,
   });
-  const approvals = new OfficialGradeApprovals({ districtId, columns: lti.gradeColumns, assessments: stores.assessment });
+  const approvals = new OfficialGradeApprovals({ districtId, columns: lti.gradeColumns, grades: app.lms.records });
   const sinks: GradeSink[] = [new LtiAgsGradeSink({ services, registrations: lti.registrations })];
   if (options.classroom !== undefined) sinks.push(new ClassroomGradeSink(options.classroom.provider));
   const classroomAdmin = options.classroom === undefined ? undefined : new ClassroomGradeAdminService({
@@ -231,7 +231,7 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
 
   /** The content picker: the activities assigned in the launch's offering, posted with the session. */
   async function pickerPage(launch: ResolvedLaunch, session: string): Promise<string> {
-    const choices = await offeringActivities(app.lms, activities, districtId, launch.offeringId);
+    const choices = await offeringActivities(app.lms.records, activities, districtId, launch.offeringId);
     const items = choices.map(({ activityId, title }) =>
       `<li><label><input type="checkbox" name="activity" value="${escapeHtml(activityId)}"> ${escapeHtml(title)}</label></li>`);
     return [
@@ -357,7 +357,7 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
 
 /** The activities assigned in `offeringId`, each once, with the titles the catalog gives them. */
 async function offeringActivities(
-  lms: LmsProvider,
+  lms: LmsRecords,
   activities: ActivityCatalog,
   districtId: DistrictId,
   offeringId: string,

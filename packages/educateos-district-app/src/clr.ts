@@ -3,7 +3,7 @@
 // it. The issuer itself, its keys and its status list are the deployment's (`DistrictClr`, built by
 // the district Worker).
 import type { DistrictDirectorySnapshot, GuardianRelationship, OfferingId, PrincipalId } from "@educateos/contracts";
-import type { AssessmentState } from "@educateos/assessment";
+import type { OfficialGradeVersion } from "@educateos/assessment";
 import type { oneroster } from "@educateos/integrations";
 import type { ClrAssertionInput, ClrIssuer, ClrLearnerIdentitySource, DistrictClrIssuerOptions } from "@educateos/portability";
 import type { CompetencyAttainment } from "./competency-attainment.ts";
@@ -75,7 +75,7 @@ export function holdsMinorsRights(relationship: GuardianRelationship, at: Date):
 export function districtClrSubject(
   snapshot: DistrictDirectorySnapshot,
   sources: oneroster.OneRosterSourceMap,
-  assessment: AssessmentState,
+  gradeVersions: readonly OfficialGradeVersion[],
   principalId: PrincipalId,
   attainments: readonly CompetencyAttainment[] = [],
   offerings?: ReadonlySet<OfferingId>,
@@ -91,7 +91,7 @@ export function districtClrSubject(
     const term = snapshot.terms.find((t) => t.id === offering?.termId);
     const course = snapshot.courses.find((c) => c.id === offering?.courseId);
     if (offering === undefined || term === undefined || course === undefined || term.state !== "completed") continue;
-    const approvals = assessment.gradeVersions
+    const approvals = gradeVersions
       .filter((g) => g.studentPrincipalId === principalId && g.offeringId === offeringId)
       .map((g) => g.approval.approvedAt)
       .toSorted();

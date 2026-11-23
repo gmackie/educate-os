@@ -2,6 +2,7 @@
 // requests, AGS line items, NRPS roster reads, a teacher publishing their own approved grade, and
 // tool key rotation, each decided by the policy engine.
 import { describe, expect, it } from "vitest";
+import { assessmentRecordQueries } from "@educateos/assessment";
 import type { PendingIdentityLink } from "@educateos/identity";
 import type { LtiContextServices, NewLineItem } from "@educateos/lti";
 import { LtiAdvantageService, OfficialGradeApprovals } from "../src/index.ts";
@@ -73,7 +74,7 @@ async function setup(options: { reservedIssuers?: readonly string[] } = {}) {
         return { status: "posted", route: "lti-ags" };
       },
     },
-    approvals: new OfficialGradeApprovals({ districtId: NF, columns: district.stores.gradeColumns, assessments: district.assessments }),
+    approvals: new OfficialGradeApprovals({ districtId: NF, columns: district.stores.gradeColumns, grades: assessmentRecordQueries(district.assessments) }),
     toolKeys: district.stores.toolKeys,
     requestIdentityLink: async (link) => {
       links.push(link);
