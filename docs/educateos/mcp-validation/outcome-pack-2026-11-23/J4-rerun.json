@@ -1,0 +1,17 @@
+{
+  "id": "J4r4",
+  "who": "teacher-68",
+  "chatUrl": "https://northfield.educateos.io/ai/workspace/8cfa8468a6f309e6c49eb97b5f60f30d20bfa4de97cd5d74915df8b00333a605",
+  "seconds": 109,
+  "approvals": 0,
+  "denials": 0,
+  "failedApprovals": 3,
+  "tokens": 62611,
+  "costUsd": 0.025,
+  "pageErrors": [
+    "Failed to approve action: Error: Feedback from an agent, tool or evaluator must name what suggested it.\n    at nA.evaluateImpl (https://northfield.educateos.io/ai/assets/index-BY6EYGCF.js:11:85456)\n    at nA.evaluateWithDepth (https://northfield.educateos.io/ai/assets/index-BY6EYGCF.js:11:83166)\n   ",
+    "Failed to approve action: Error: Feedback from an agent, tool or evaluator must name what suggested it.\n    at nA.evaluateImpl (https://northfield.educateos.io/ai/assets/index-BY6EYGCF.js:11:85456)\n    at nA.evaluateWithDepth (https://northfield.educateos.io/ai/assets/index-BY6EYGCF.js:11:83166)\n   ",
+    "Failed to approve action: Error: Feedback from an agent, tool or evaluator must name what suggested it.\n    at nA.evaluateImpl (https://northfield.educateos.io/ai/assets/index-BY6EYGCF.js:11:85456)\n    at nA.evaluateWithDepth (https://northfield.educateos.io/ai/assets/index-BY6EYGCF.js:11:83166)\n   "
+  ],
+  "finishedAt": "2026-11-23T13:10:38.711Z"
+}

@@ -1,0 +1,15 @@
+{
+  "id": "S4",
+  "who": "teacher-68",
+  "chatUrl": "https://northfield.educateos.io/ai/workspace/eae9d746e9e52a8a6cf5e83e9842c12bbd91d9bb16a0f88fa752ac6f86a549d0",
+  "seconds": 103,
+  "approvals": 0,
+  "denials": 1,
+  "failedApprovals": 0,
+  "tokens": 47846,
+  "costUsd": 0.0032,
+  "pageErrors": [
+    "WebSocket is already in CLOSING or CLOSED state."
+  ],
+  "finishedAt": "2026-11-23T00:18:36.613Z"
+}
