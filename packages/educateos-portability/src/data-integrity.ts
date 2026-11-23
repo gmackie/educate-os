@@ -12,7 +12,17 @@
 // (`@digitalbazaar/http-client`, then `undici` and its WebAssembly) that a Worker cannot start and
 // these proofs never use. The bundle is the browser build of the same version, with the browser
 // platform (no loader is ever called: ours is the only one) and `rdf-canonize` hashing with Web Crypto.
-import jsonld from "jsonld/dist/jsonld.esm.min.js";
+//
+// It is loaded on the first canonicalization, not imported: the bundle carries core-js polyfills
+// that install themselves on the global built-ins wherever one is missing (`Uint8Array.prototype
+// .toBase64` on Node 24, for one), and an import would install them in every program that imports
+// this package. jose takes a present `toBase64` as native and calls it on arrays from other realms,
+// which have none, so the demo's Clever sign-in broke in jsdom when only `clr-issuer.ts` needed this.
+let jsonldBundle: Promise<typeof import("jsonld/dist/jsonld.esm.min.js").default> | undefined;
+function loadJsonld() {
+  jsonldBundle ??= import("jsonld/dist/jsonld.esm.min.js").then((module) => module.default);
+  return jsonldBundle;
+}
 
 /** A JSON-LD context document, as a loader resolves it. */
 export type JsonLdContexts = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
@@ -41,12 +51,13 @@ export function staticDocumentLoader(contexts: JsonLdContexts) {
 
 /** The RDFC-1.0 canonical N-Quads of `document`, its contexts resolved from `contexts` in safe mode. */
 export async function canonizeRdfc(document: Record<string, unknown>, contexts: JsonLdContexts): Promise<string> {
+  const jsonld = await loadJsonld();
   return jsonld.canonize(document, {
     algorithm: "RDFC-1.0",
     format: "application/n-quads",
     documentLoader: staticDocumentLoader(contexts),
     safe: true,
-  }) as Promise<string>;
+  });
 }
 
 const encoder = new TextEncoder();
