@@ -526,6 +526,18 @@ export function lmsSchoolToolDescriptors(
       },
     }),
     routeTool(app, {
+      name: "get_submitted_work",
+      domain: "Assignments & Gradebook",
+      description: "Read the content a student submitted for one item of a submission (its text or file), as the teacher sees it. Find the submission and artifact IDs with list_submissions.",
+      route: "teacher.submittedContent",
+      action: "read",
+      effect: "read",
+      resource: async (i) => {
+        const sub = await submissionOfferingId(app, String(i.submissionId));
+        return sub ? offeringTarget(store, sub.offeringId, "submission", "course", String(i.submissionId)) : undefined;
+      },
+    }),
+    routeTool(app, {
       name: "add_feedback_comment",
       domain: "Assignments & Gradebook",
       description: "Add a draft teacher feedback comment to a student submission.",
