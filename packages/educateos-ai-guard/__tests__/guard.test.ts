@@ -9,6 +9,7 @@ import { LEDGER_ENTRIES_TABLE } from "@educateos/ai-governance/durable-object-st
 import { DEFAULT_COACHING_INSTRUCTIONS, DEFAULT_EDUCATOR_MESSAGES, DEFAULT_GUARD_MESSAGES, guardMessages, readGuardConfig } from "../src/config.ts";
 import { StaticGuardContextResolver } from "../src/context.ts";
 import { AiCallGuardService } from "../src/guard.ts";
+import type { RefusalRecord } from "../src/ledger-object.ts";
 import { hallMonitorClient, serviceTokenSource } from "../src/hall-monitor.ts";
 import { CHECK_COST, MODERATOR, SAFETY_ALLOCATION, SONNET, TEST_CONFIG, USERS } from "./fixtures.ts";
 
@@ -518,6 +519,88 @@ async function admitted() {
   expect(await guard.beforeModelCall(descriptor)).toEqual({ action: "proceed" });
   return { guard, ledger, callId: descriptor.callId };
 }
+
+describe("refusal counters", () => {
+  /** A guard over a fresh ledger that counts its refusals there, keeping each recording's promise. */
+  function counting() {
+    const { guard: _unused, ledger, resolver } = setup();
+    const pending: Promise<void>[] = [];
+    const recorded: RefusalRecord[] = [];
+    const guard = new AiCallGuardService({
+      config, ledger, resolver, hallMonitor: hallMonitorClient(env, config),
+      recordRefusal: (refusal) => {
+        recorded.push(refusal);
+        pending.push(ledger.recordRefusal(refusal).then(() => undefined));
+      },
+    });
+    return { guard, ledger, recorded, settled: () => Promise.all(pending) };
+  }
+
+  it("count every refused call and withheld response by reason and principal, and never what was said", async () => {
+    const { guard, ledger, recorded, settled } = counting();
+    const student = config.principals.find((p) => p.workshopUserId === USERS.student)!.principalId;
+    await guard.beforeModelCall(call("stranger@example.com", ["my secret question"]));
+    await guard.beforeModelCall(call(USERS.student, ["hi"], { model: { provider: "openai", id: "gpt-unpriced" } }));
+    await guard.beforeModelCall(call(USERS.student, ["hi"], { maxOutputTokens: 300_000 }));
+    await guard.beforeModelCall(call(USERS.student, ["my secret essay [[hold]]"]));
+    await guard.beforeModelCall(call(USERS.student, ["again [[hold]]"]));
+    const admitted = call(USERS.student, ["fine"]);
+    expect(await guard.beforeModelCall(admitted)).toEqual(SCREENED);
+    expect(await guard.screenModelOutput(admitted.callId, { parts: [{ type: "text", text: "a secret answer [[block]]" }] })).toMatchObject({ action: "withhold" });
+    await settled();
+
+    expect(recorded).toStrictEqual([
+      { reason: "unknown_principal" },
+      { reason: "model_unpriced", principalId: student },
+      { reason: "ledger_principal_cap_reached", principalId: student },
+      { reason: "moderation_hold", principalId: student },
+      { reason: "moderation_hold", principalId: student },
+      { reason: "output_moderation_block", principalId: student },
+    ]);
+    const report = await ledger.refusals();
+    expect(report).toStrictEqual({
+      period: new Date().toISOString().slice(0, 7),
+      district: { total: 6, byReason: { unknown_principal: 1, model_unpriced: 1, ledger_principal_cap_reached: 1, moderation_hold: 2, output_moderation_block: 1 } },
+      byPrincipal: { [student]: { total: 5, byReason: { model_unpriced: 1, ledger_principal_cap_reached: 1, moderation_hold: 2, output_moderation_block: 1 } } },
+      unattributed: { total: 1, byReason: { unknown_principal: 1 } },
+    });
+    // Counters only: no text, and not even the unknown caller's Workshop identity.
+    expect(JSON.stringify(report)).not.toMatch(/secret|stranger|@/);
+  });
+
+  it("are not counted for an admitted call or a released response", async () => {
+    const { guard, recorded } = counting();
+    const admitted = call(USERS.student, ["fine"]);
+    expect(await guard.beforeModelCall(admitted)).toEqual(SCREENED);
+    expect(await guard.screenModelOutput(admitted.callId, { parts: [{ type: "text", text: "fine" }] })).toEqual({ action: "release" });
+    expect(recorded).toStrictEqual([]);
+  });
+
+  it("never change or delay the refusal when counting fails", async () => {
+    const { ledger, resolver } = setup();
+    const throwing = new AiCallGuardService({ config, ledger, resolver, hallMonitor: null, recordRefusal: () => { throw new Error("storage down"); } });
+    const stranger = call("stranger@example.com", ["hi"]);
+    expect(await throwing.beforeModelCall(stranger)).toEqual({ action: "deny", reason: "unknown_principal", message: DEFAULT_GUARD_MESSAGES.unknownPrincipal });
+    let finish!: () => void;
+    const hanging = new AiCallGuardService({ config, ledger, resolver, hallMonitor: null, recordRefusal: () => void new Promise<void>((resolve) => { finish = resolve; }) });
+    expect(await hanging.beforeModelCall(stranger)).toMatchObject({ action: "deny", reason: "unknown_principal" });
+    finish();
+  });
+
+  it("refuse a reason that is not a machine code, and count a malformed principal as unattributed", async () => {
+    const ledger = env.AI_LEDGER.getByName(`ledger-${ledgers++}`);
+    expect(await ledger.recordRefusal({ reason: "Please write my essay" })).toBe(false);
+    expect(await ledger.recordRefusal({ reason: "unknown_principal", principalId: "someone@example.com" })).toBe(true);
+    expect(await ledger.refusals()).toMatchObject({ district: { total: 1 }, byPrincipal: {}, unattributed: { total: 1 } });
+  });
+
+  it("are counted on the district ledger when the Workshop reaches the guard through its binding", async () => {
+    const district = env.AI_LEDGER.getByName(config.districtId);
+    const before = (await district.refusals()).district.byReason.agent_initiator ?? 0;
+    expect(await env.AI_CALL_GUARD.beforeModelCall(call("gpt-5", ["hi"], { initiator: { type: "agent", id: USERS.student } }))).toMatchObject({ action: "deny", reason: "agent_initiator" });
+    await vi.waitFor(async () => expect((await district.refusals()).district.byReason.agent_initiator).toBe(before + 1));
+  });
+});
 
 /** One base64url segment of a JWS, as JSON. */
 function decodeSegment(part: string): unknown {

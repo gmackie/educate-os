@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  mergeCostSummaries, mergeUsageReports, NO_ACCOUNT_FACTS_REASON, parseCostExportCsv, parseCostExportJson, SPLIT_LEDGER_NET_REASON, sumUsdNano, usageReport,
+  mergeCostSummaries, mergeUsageReports, NO_ACCOUNT_FACTS_REASON, parseCostExportCsv, parseCostExportJson, refusalReport, RefusalReason, SPLIT_LEDGER_NET_REASON, sumUsdNano, usageReport,
   type AdjustmentEntry, type AiCostSummary, type UsageReport, type UsageTotals,
 } from "../src/index.ts";
 import { AMARA, BIO_FALL, c, DMITRI, ELENA, ENG9, harness, MINI, MORGAN, paid, PERSONAL, SONNET, tokens, USHIST } from "./setup.ts";
@@ -109,6 +109,35 @@ describe("merged cost summaries", () => {
     expect(mergeCostSummaries(unused, used).net).toStrictEqual(estimated);
     expect(mergeCostSummaries(used, unused).net).toStrictEqual(estimated);
     expect(() => mergeCostSummaries(used, { ...unused, period: "2026-11" } as AiCostSummary)).toThrow(/cannot merge/);
+  });
+});
+
+describe("refusal reports", () => {
+  it("count each refusal once in the district total and once by principal or as unattributed", () => {
+    const report = refusalReport("2026-10", [
+      { reason: "ledger_principal_cap_reached", principalId: "prn_a", count: 3 },
+      { reason: "moderation_hold", principalId: "prn_a", count: 1 },
+      { reason: "output_moderation_block", principalId: "prn_b", count: 2 },
+      { reason: "unknown_principal", principalId: null, count: 4 },
+      { reason: "model_unpriced", principalId: "prn_b", count: 0 },
+    ]);
+    expect(report).toStrictEqual({
+      period: "2026-10",
+      district: { total: 10, byReason: { ledger_principal_cap_reached: 3, moderation_hold: 1, output_moderation_block: 2, unknown_principal: 4 } },
+      byPrincipal: {
+        prn_a: { total: 4, byReason: { ledger_principal_cap_reached: 3, moderation_hold: 1 } },
+        prn_b: { total: 2, byReason: { output_moderation_block: 2 } },
+      },
+      unattributed: { total: 4, byReason: { unknown_principal: 4 } },
+    });
+    expect(refusalReport("2026-10", [])).toStrictEqual({ period: "2026-10", district: { total: 0, byReason: {} }, byPrincipal: {}, unattributed: { total: 0, byReason: {} } });
+  });
+
+  it("accept only machine reason codes, never free text", () => {
+    expect(RefusalReason.safeParse("ledger_principal_cap_reached").success).toBe(true);
+    for (const text of ["", "Please help me with my essay", "moderation-hold", "a".repeat(81), "x@example.com"]) {
+      expect(RefusalReason.safeParse(text).success).toBe(false);
+    }
   });
 });
 

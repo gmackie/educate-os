@@ -68,6 +68,28 @@ describe("AI budgets", () => {
     expect(within(projection).getByText(/continued at the same daily rate to the end of the month/)).toBeTruthy();
   });
 
+  it("shows the AI call guard's Workshop pools apart, read-only, and projects them with the district's", async () => {
+    renderConsole(fakeDistrict({ aiGuard: true }).client, "ai-budgets");
+    const guard = await screen.findByRole("region", { name: "Workshop AI pools" });
+    expect(within(guard).getByText(/set in the AI call guard's configuration, not with the allocations below/)).toBeTruthy();
+    const workshop = within(guard).getByRole("row", { name: /Workshop teachers/ });
+    for (const text of ["$40.00", "$30.00", "$10.00", "75%", "70% used"]) expect(within(workshop).getByText(text)).toBeTruthy();
+    expect(within(guard).getByRole("row", { name: /Workshop moderation/ })).toBeTruthy();
+    // The district's own pools and allocation form are unchanged: the guard's pools are not among them.
+    expect(within(screen.getByRole("region", { name: "Class and personal pools" })).queryByText("Workshop teachers")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /Workshop teachers/ })).toBeNull();
+
+    const projection = screen.getByRole("region", { name: "Month-end projection" });
+    expect(within(projection).getByText("Workshop teachers (Workshop AI) is projected to use 502.7% of its allocation")).toBeTruthy();
+    expect(within(projection).getByRole("row", { name: /Workshop moderation \(Workshop AI\)/ })).toBeTruthy();
+  });
+
+  it("shows no Workshop pools when the AI call guard does not run for the district", async () => {
+    renderConsole(fakeDistrict().client, "ai-budgets");
+    await screen.findByRole("region", { name: "Month-end projection" });
+    expect(screen.queryByRole("region", { name: "Workshop AI pools" })).toBeNull();
+  });
+
   it("validates amounts and the district cap before anything is sent", async () => {
     const district = fakeDistrict();
     const { user } = renderConsole(district.client, "ai-budgets");

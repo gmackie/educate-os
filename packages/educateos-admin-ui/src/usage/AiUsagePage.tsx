@@ -8,6 +8,7 @@ import { useLoad } from "../app/useLoad.ts";
 import type { DistrictConfigState } from "../app/useDistrictConfig.ts";
 import { formatCents, formatUsdNano } from "../policies/policySettings.ts";
 import { TableScroll } from "../app/TableScroll.tsx";
+import { RefusalSummary } from "./RefusalSummary.tsx";
 
 type UsageReport = RouteResponse<"admin.aiUsage">;
 type UsageTotals = UsageReport["district"];
@@ -55,8 +56,9 @@ export function capStatus(report: UsageReport, capCents: number): { atCap: numbe
 }
 
 /**
- * AI usage by class, funding pool and model, with the per-person cap status. Per-person figures are
- * only ever counted, and no prompt or response is shown.
+ * AI usage by class, funding pool and model, with the per-person cap status and, when the AI call
+ * guard runs for the district, the requests it refused. Per-person figures are only ever counted,
+ * and no prompt or response is shown.
  */
 export const AiUsagePage = ({ state }: { state: DistrictConfigState }) => {
   const usage = useLoad("usage", (c) => c.call("admin.aiUsage"));
@@ -85,6 +87,7 @@ export const AiUsagePage = ({ state }: { state: DistrictConfigState }) => {
                   <Meter label="People who reached the cap" value={status.atCap} max={Math.max(status.people, 1)} customValue={`${status.atCap} of ${status.people}`} />
                 </section>
               )}
+              {report.refusals !== undefined && <RefusalSummary refusals={report.refusals} />}
               <UsageTable caption="By class" label="Class" rows={Object.entries(report.byOffering).map(([id, t]) => [names.offering(id), t])} />
               <UsageTable caption="By funding pool" label="Pool" rows={Object.entries(report.byPool)} />
               <UsageTable caption="By model" label="Model" rows={Object.entries(report.byModel)} />

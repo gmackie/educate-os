@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PrincipalId } from "@educateos/contracts";
-import { cloudflareAccountFacts, NO_ACCOUNT_FACTS_REASON, usdNanoFromCents, usdNanoValue, type FundingPool, type ModelRef } from "@educateos/ai-governance";
+import { cloudflareAccountFacts, NO_ACCOUNT_FACTS_REASON, refusalReport, usdNanoFromCents, usdNanoValue, type FundingPool, type ModelRef } from "@educateos/ai-governance";
 import type { GuardLedgerReader } from "../src/guard-directory.ts";
 import { bootDistrict, expectError, NF, NORTHFIELD, recordAiRequest, type TestDistrict } from "./support.ts";
 
@@ -58,6 +58,29 @@ async function spend(district: TestDistrict): Promise<void> {
     await governor.afterResponse({ status: "completed", requestId: id, usage, actualUsdNano: CHECK_COST });
   }
 }
+
+/**
+ * A {@link GuardLedgerReader} over another booted district's ledger, standing in for the AI call
+ * guard's, whose pools are `GUARD_POOLS` and whose refusals are `refused`.
+ */
+function guardReader(guard: TestDistrict, districtId: () => string, refused = refusalReport("2026-10", [])): GuardLedgerReader {
+  return {
+    usageReport: async () => ({ districtId: districtId(), report: await guard.app.ledger.report() }),
+    costSummary: async () => ({ districtId: districtId(), summary: await guard.app.ledger.costSummary() }),
+    fundingPools: async () => {
+      const { period, pools, safety } = await guard.app.ledger.fundingReport();
+      return { districtId: districtId(), funding: { period, pools: [...pools, ...(safety.pool === undefined ? [] : [safety.pool])] } };
+    },
+    projection: async () => ({ districtId: districtId(), projection: await guard.app.ledger.projection() }),
+    refusals: async () => ({ districtId: districtId(), refusals: refused }),
+  };
+}
+
+/** The guard's own pools: a $40 Workshop pool and a $6 safety reserve. */
+const GUARD_POOLS: FundingPool[] = [
+  { id: "fpl_workshop" as never, name: "Workshop AI", purpose: "personal", scope: DISTRICT, monthlyAllocationUsdNano: usdNanoFromCents(4_000), allowedModels: [SYNTHETIC] },
+  { id: "fpl_guard_safety" as never, name: "Guard safety reserve", purpose: "safety", scope: DISTRICT, monthlyAllocationUsdNano: usdNanoFromCents(600), allowedModels: [MODERATOR] },
+];
 
 describe("AI budget routes", () => {
   it("answer only district administrators", async () => {
@@ -139,6 +162,7 @@ describe("AI budget routes", () => {
     let guardFor = NORTHFIELD.district.id as string;
     const reads: string[] = [];
     const guardLedger: GuardLedgerReader = {
+      ...guardReader(guardDistrict, () => guardFor),
       usageReport: async () => (reads.push("usage"), { districtId: guardFor, report: await guardDistrict.app.ledger.report() }),
       costSummary: async () => (reads.push("cost"), { districtId: guardFor, summary: await guardDistrict.app.ledger.costSummary() }),
     };
@@ -172,6 +196,65 @@ describe("AI budget routes", () => {
     expectError(await district.call(district.tokenFor(NF.rivera), "admin.aiUsage"), 403, "forbidden");
     expectError(await district.call(district.tokenFor(NF.rivera), "admin.aiCostSummary"), 403, "forbidden");
     expect(reads).toStrictEqual([]);
+  });
+
+  it("show the AI call guard's own pools beside the district's, in funding and projection, and its refusals in usage", async () => {
+    const guardDistrict = await boot({ fundingPools: GUARD_POOLS });
+    await guardDistrict.app.aiGovernor.beforeRequest({
+      requestId: "call-1",
+      principal: { principalId: NF.rivera as PrincipalId, districtId: guardDistrict.app.districtId },
+      workspace: { kind: "personal" },
+      model: SYNTHETIC,
+      estimatedMaxUsdNano: usdNanoFromCents(50),
+    });
+    await guardDistrict.app.aiGovernor.afterResponse({
+      status: "completed", requestId: "call-1", usage: { inputTokens: 900, outputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 0 }, actualUsdNano: usdNanoFromCents(3_000),
+    });
+    const refused = refusalReport("2026-10", [
+      { reason: "ledger_principal_cap_reached", principalId: NF.amara, count: 2 },
+      { reason: "output_moderation_hold", principalId: NF.amara, count: 1 },
+      { reason: "unknown_principal", principalId: null, count: 3 },
+    ]);
+    let guardFor = NORTHFIELD.district.id as string;
+    const district = await boot({ guardLedger: guardReader(guardDistrict, () => guardFor, refused) });
+    await spend(district);
+    const admin = district.tokenFor(NF.admin);
+
+    // Funding: the district's own pools are unchanged, and the guard's, which paid for the Workshop's call, stand apart.
+    const funding = await district.ok(admin, "admin.aiFunding");
+    expect(funding.report.pools.map((pool) => pool.poolId)).toStrictEqual(["fpl_courses", "fpl_personal"]);
+    expect(funding.guard).toMatchObject({
+      period: "2026-10",
+      pools: [
+        { poolId: "fpl_workshop", monthlyAllocationUsdNano: "40000000000", chargedUsdNano: "30000000000", remainingUsdNano: "10000000000", utilizationPercent: 75, threshold: "info" },
+        { poolId: "fpl_guard_safety", purpose: "safety", chargedUsdNano: "0", remainingUsdNano: "6000000000" },
+      ],
+    });
+
+    // Projection: the guard's pools, projected the same way from its ledger. $30 × 31 / 4.625 = $201.08, over five times $40.
+    const projection = await district.ok(admin, "admin.aiProjection");
+    expect(projection.pools.map((pool) => pool.poolId)).toStrictEqual(["fpl_courses", "fpl_personal", "fpl_safety"]);
+    expect(projection.guard).toMatchObject({
+      period: "2026-10", elapsedDays: 4.625,
+      pools: [{ poolId: "fpl_workshop", projectedUsdNano: "201081081082", flagged: true }, { poolId: "fpl_guard_safety", projectedUsdNano: "0", flagged: false }],
+    });
+
+    // Usage: the guard's refusals, by reason and by principal; counts only.
+    const usage = await district.ok(admin, "admin.aiUsage");
+    expect(usage.refusals).toStrictEqual(refused);
+    expect(usage.refusals!.byPrincipal[NF.amara]).toStrictEqual({ total: 3, byReason: { ledger_principal_cap_reached: 2, output_moderation_hold: 1 } });
+
+    // A guard for another district adds nothing.
+    guardFor = "dst_elsewhere";
+    expect((await district.ok(admin, "admin.aiFunding")).guard).toBeUndefined();
+    expect((await district.ok(admin, "admin.aiProjection")).guard).toBeUndefined();
+    expect((await district.ok(admin, "admin.aiUsage")).refusals).toBeUndefined();
+
+    // Nor does a guard whose month is another (the turn of a month).
+    guardFor = NORTHFIELD.district.id;
+    const nextMonth = await boot({ guardLedger: guardReader(guardDistrict, () => guardFor), now: () => new Date("2026-11-01T00:30:00.000Z") });
+    expect((await nextMonth.ok(nextMonth.tokenFor(NF.admin), "admin.aiFunding")).guard).toBeUndefined();
+    expect((await nextMonth.ok(nextMonth.tokenFor(NF.admin), "admin.aiProjection")).guard).toBeUndefined();
   });
 
   it("project month-end spend by run rate and flag pools projected above 80%", async () => {

@@ -12,19 +12,24 @@ export type ProjectionReport = RouteResponse<"admin.aiProjection">;
  * 80% of its allocation, and how the projection is made.
  */
 export const ProjectionTable = ({ projection }: { projection: ProjectionReport }) => {
-  const flagged = projection.pools.filter((pool) => pool.flagged);
+  // The AI call guard's Workshop pools are projected the same way from its own ledger.
+  const rows = [
+    ...projection.pools.map((pool) => ({ key: pool.poolId, name: pool.name, pool })),
+    ...(projection.guard?.pools ?? []).map((pool) => ({ key: `guard:${pool.poolId}`, name: `${pool.name} (Workshop AI)`, pool })),
+  ];
+  const flagged = rows.filter((row) => row.pool.flagged);
   return (
     <section aria-labelledby="projection-heading" className="flex flex-col gap-2">
       <Text as="h3" variant="heading" id="projection-heading">Month-end projection</Text>
       <Text variant="secondary">
         Each pool's spend so far this month, charged and held, continued at the same daily rate to the end of the month ({projection.elapsedDays.toLocaleString("en-US", { maximumFractionDigits: 1 })} of {projection.monthDays} days so far, counting at least one). Breaks and quiet weeks make it run high.
       </Text>
-      {flagged.map((pool) => (
+      {flagged.map(({ key, name, pool }) => (
         <Banner
-          key={pool.poolId}
+          key={key}
           variant="alert"
           icon={<Warning weight="fill" />}
-          title={`${pool.name} is projected to use ${formatPercent(pool.projectedUtilizationPercent)} of its allocation`}
+          title={`${name} is projected to use ${formatPercent(pool.projectedUtilizationPercent)} of its allocation`}
           description={`At this rate it spends ${formatUsdNanoExact(pool.projectedUsdNano)} of ${formatUsdNanoExact(pool.monthlyAllocationUsdNano)} this month, over the ${projection.warningPercent}% warning level. Requests are refused once a pool is used up.`}
         />
       ))}
@@ -39,9 +44,9 @@ export const ProjectionTable = ({ projection }: { projection: ProjectionReport }
             </Table.Row>
           </Table.Header>
           <Table.Body>
-            {projection.pools.map((pool) => (
-              <Table.Row key={pool.poolId}>
-                <Table.Cell>{pool.name}</Table.Cell>
+            {rows.map(({ key, name, pool }) => (
+              <Table.Row key={key}>
+                <Table.Cell>{name}</Table.Cell>
                 <Table.Cell>{formatUsdNanoExact(pool.monthToDateUsdNano)}</Table.Cell>
                 <Table.Cell>{formatUsdNanoExact(pool.projectedUsdNano)}</Table.Cell>
                 <Table.Cell>{formatPercent(pool.projectedUtilizationPercent)}{pool.flagged ? ` (over ${projection.warningPercent}%)` : ""}</Table.Cell>

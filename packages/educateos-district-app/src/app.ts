@@ -161,7 +161,8 @@ export interface DistrictAppOptions {
   /**
    * The AI call guard's ledger, when the guard runs for this district. `admin.aiUsage` and
    * `admin.aiCostSummary` then add its spend to the district ledger's, since the Workshop's model
-   * calls are recorded there rather than here.
+   * calls are recorded there rather than here; `admin.aiUsage` adds its refusals, and
+   * `admin.aiFunding` and `admin.aiProjection` its own funding pools, beside the district's.
    */
   guardLedger?: GuardLedgerReader;
   /** The district gateway's model catalog. */
@@ -2043,12 +2044,19 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     },
     "admin.aiUsage": async (ctx) => {
       await ctx.requireDistrict("read", "ai-budget");
-      const [own, guard] = await Promise.all([ledger.report(), options.guardLedger?.usageReport()]);
-      return guard === undefined || guard.districtId !== districtId ? own : mergeUsageReports(own, guard.report);
+      const [own, guard, refused] = await Promise.all([ledger.report(), options.guardLedger?.usageReport(), options.guardLedger?.refusals()]);
+      const usage = guard === undefined || guard.districtId !== districtId ? own : mergeUsageReports(own, guard.report);
+      // Only the guard refuses calls; the district's own ledger records none.
+      return refused === undefined || refused.districtId !== districtId ? usage : { ...usage, refusals: refused.refusals };
     },
     "admin.aiFunding": async (ctx) => {
       await ctx.requireDistrict("read", "ai-budget");
-      return fundingBody();
+      const [body, guard] = await Promise.all([fundingBody(), options.guardLedger?.fundingPools()]);
+      // The guard's pools stand beside the district's rather than among them: they are other pools,
+      // with their own allocations, set in the guard's configuration. Like the cost summary, they
+      // are left out at the turn of a month when the two disagree on which month it is.
+      if (guard === undefined || guard.districtId !== districtId || guard.funding.period !== body.report.period) return body;
+      return { ...body, guard: guard.funding };
     },
     "admin.aiCostSummary": async (ctx) => {
       await ctx.requireDistrict("read", "ai-budget");
@@ -2059,7 +2067,9 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     },
     "admin.aiProjection": async (ctx) => {
       await ctx.requireDistrict("read", "ai-budget");
-      return ledger.projection();
+      const [own, guard] = await Promise.all([ledger.projection(), options.guardLedger?.projection()]);
+      if (guard === undefined || guard.districtId !== districtId || guard.projection.period !== own.period) return own;
+      return { ...own, guard: guard.projection };
     },
     "admin.updateFundingPools": async (ctx, { body }) => {
       await ctx.requireDistrict("configure", "ai-budget");

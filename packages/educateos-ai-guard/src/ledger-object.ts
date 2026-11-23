@@ -4,11 +4,16 @@
 // policy or models apply.
 
 import { DurableObject } from "cloudflare:workers";
-import { DistrictDirectorySnapshot, EducateOsError, type Scope } from "@educateos/contracts";
+import { DistrictDirectorySnapshot, EducateOsError, PrincipalId, type Scope } from "@educateos/contracts";
 import {
   AiLedger,
   billingPeriodOf,
+  poolStatuses,
+  refusalReport,
+  RefusalReason,
   type AiCostSummary,
+  type AiProjectionReport,
+  type AiRefusalReport,
   type AiGovernanceSource,
   type BilledCost,
   type BillingPeriod,
@@ -25,6 +30,7 @@ import {
   type VoidResult,
 } from "@educateos/ai-governance";
 import { DurableObjectLedgerStore } from "@educateos/ai-governance/durable-object-store";
+import type { GuardFundingPools } from "@educateos/district-app/guard-directory";
 import { createLogger } from "@gadgets/observability/logger";
 import { onLegacyTableMigrated, type LegacyTableReport } from "@educateos/contracts/legacy-tables";
 
@@ -111,6 +117,28 @@ export interface AllocationSnapshot {
 
 const ALLOCATION_SNAPSHOT_PREFIX = "allocation-snapshot:";
 
+/** One refusal to count: its machine reason code and, when the guard knew it, who was refused. */
+export interface RefusalRecord {
+  /** The reason code the guard returned (see `RefusalReason`). */
+  reason: string;
+  /** The district principal refused, when the guard had resolved one. */
+  principalId?: string;
+}
+
+/**
+ * Refusal counters: one row per month, reason and principal (`''` for none), incremented in place.
+ * Counters only, so the table stays small and nothing a caller said can be stored in it. It is
+ * created on first use; a new table in an existing SQLite Durable Object needs no class migration.
+ */
+const REFUSALS_TABLE = "educateos_ai_guard_refusals";
+const REFUSALS_SCHEMA = `CREATE TABLE IF NOT EXISTS ${REFUSALS_TABLE} (
+  period TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  principal_id TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  PRIMARY KEY (period, reason, principal_id)
+) WITHOUT ROWID`;
+
 /** How a settlement ended, with a settlement the ledger refused reported rather than thrown. */
 export type LedgerSettleResult = SettleResult | { outcome: "not-found" } | { outcome: "conflict" };
 
@@ -121,6 +149,7 @@ export type LedgerSettleResult = SettleResult | { outcome: "not-found" } | { out
  */
 export class DistrictAiLedger extends DurableObject<Cloudflare.Env> {
   #ledger: { text: string; ledger: AiLedger } | undefined;
+  #refusalTableReady = false;
   readonly #store: DurableObjectLedgerStore;
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
@@ -216,6 +245,55 @@ export class DistrictAiLedger extends DurableObject<Cloudflare.Env> {
    */
   async costSummary(): Promise<AiCostSummary> {
     return this.#current().costSummary(readGuardConfig(this.env.AI_GUARD_CONFIG).cloudflareAccount);
+  }
+
+  /**
+   * The configured funding pools' positions this month (`poolStatuses` over this ledger), with no
+   * directory read: the safety reserve's recommendation is the district's to make, not the guard's.
+   */
+  async fundingPools(): Promise<GuardFundingPools> {
+    const period = billingPeriodOf(new Date().toISOString());
+    const pools = readGuardConfig(this.env.AI_GUARD_CONFIG).fundingPools;
+    return { period, pools: poolStatuses(await this.#store.read(), pools, period) };
+  }
+
+  /** Each configured pool's month-end projection by linear run rate (`AiLedger.projection`). */
+  async projection(): Promise<AiProjectionReport> {
+    return this.#current().projection();
+  }
+
+  /**
+   * Counts one refusal for this month: one upsert, no read. A reason that is not a machine code is
+   * not counted (it could carry text), and the answer is `false`; a principal ID that is not one is
+   * counted as unattributed.
+   */
+  async recordRefusal(refusal: RefusalRecord): Promise<boolean> {
+    const reason = RefusalReason.safeParse(refusal.reason);
+    if (!reason.success) return false;
+    const principal = PrincipalId.safeParse(refusal.principalId);
+    this.#refusalTable();
+    this.ctx.storage.sql.exec(
+      `INSERT INTO ${REFUSALS_TABLE} (period, reason, principal_id, count) VALUES (?, ?, ?, 1)
+        ON CONFLICT (period, reason, principal_id) DO UPDATE SET count = count + 1`,
+      billingPeriodOf(new Date().toISOString()), reason.data, principal.success ? principal.data : "",
+    );
+    return true;
+  }
+
+  /** This month's refusals, by reason and by principal (see `AiRefusalReport`). */
+  async refusals(): Promise<AiRefusalReport> {
+    const period = billingPeriodOf(new Date().toISOString());
+    this.#refusalTable();
+    const rows = this.ctx.storage.sql.exec<{ reason: string; principal_id: string; count: number }>(
+      `SELECT reason, principal_id, count FROM ${REFUSALS_TABLE} WHERE period = ?`, period,
+    ).toArray();
+    return refusalReport(period, rows.map((row) => ({ reason: row.reason, principalId: row.principal_id === "" ? null : row.principal_id, count: row.count })));
+  }
+
+  #refusalTable(): void {
+    if (this.#refusalTableReady) return;
+    this.ctx.storage.sql.exec(REFUSALS_SCHEMA);
+    this.#refusalTableReady = true;
   }
 
   /** The month's last recorded allocation snapshot, if any. */

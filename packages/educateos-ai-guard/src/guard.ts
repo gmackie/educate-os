@@ -30,7 +30,7 @@ import { guardMessages, type GuardConfig, type GuardMessages } from "./config.ts
 import { gadgetGradeBand, studentProfileKey, type GuardContext, type GuardContextResolver } from "./context.ts";
 import { receiptAttempts, type GuardHallMonitorClient } from "./hall-monitor.ts";
 import { sourceEligibility } from "./source-governance.ts";
-import type { DistrictAiLedger } from "./ledger-object.ts";
+import type { DistrictAiLedger, RefusalRecord } from "./ledger-object.ts";
 import type { GatewayLogSource } from "./gateway-logs.ts";
 import { estimateMaxUsdNano, priceSettlement, rateFor, tokenUsageOf } from "./pricing.ts";
 
@@ -68,6 +68,12 @@ export interface GuardDependencies {
   hallMonitor: GuardHallMonitorClient | null;
   /** The AI Gateway's logs, when the deployment can read them; settlements then use their costs. */
   gatewayLogs?: GatewayLogSource | null;
+  /**
+   * Counts a refusal on the ledger, for the administrator's usage report. Fire-and-forget: the
+   * guard never waits on it, and anything it throws is swallowed, so recording can neither delay
+   * nor change a decision. `EducateOsAiCallGuard` hands it to `waitUntil`.
+   */
+  recordRefusal?: (refusal: RefusalRecord) => void;
 }
 
 /** Hall Monitor decisions the guard stops a call for, most protective first. */
@@ -137,6 +143,7 @@ export class AiCallGuardService {
   readonly #resolver: GuardContextResolver;
   readonly #hallMonitor: GuardHallMonitorClient | null;
   readonly #gatewayLogs: GatewayLogSource | null;
+  readonly #recordRefusal: ((refusal: RefusalRecord) => void) | undefined;
   /** The user-facing messages for each audience; a call refused before it has one gets the student's. */
   readonly #messages: Record<GuardContext["audience"], GuardMessages>;
 
@@ -146,6 +153,7 @@ export class AiCallGuardService {
     this.#resolver = dependencies.resolver;
     this.#hallMonitor = dependencies.hallMonitor;
     this.#gatewayLogs = dependencies.gatewayLogs ?? null;
+    this.#recordRefusal = dependencies.recordRefusal;
     this.#messages = { student: guardMessages(dependencies.config, "student"), educator: guardMessages(dependencies.config, "educator") };
   }
 
@@ -169,8 +177,17 @@ export class AiCallGuardService {
    *   profile's `failureMode`.
    * - A language-model call whose profile requires output moderation proceeds with `screenOutput`,
    *   so the Workshop holds the response for {@link screenModelOutput}.
+   *
+   * Every denial is counted on the ledger by its reason code and principal (see `recordRefusal`).
    */
   async beforeModelCall(call: AiCallDescriptor): Promise<AiCallDecision> {
+    const refused: { principalId?: string } = {};
+    const decision = await this.#admit(call, refused);
+    if (decision.action === "deny") this.#countRefusal(decision.reason, refused.principalId);
+    return decision;
+  }
+
+  async #admit(call: AiCallDescriptor, refused: { principalId?: string }): Promise<AiCallDecision> {
     const log = logger.with({ callId: call.callId, callSite: call.callSite });
     if (call.initiator.type === "agent") {
       // An agent initiator names a model, not a person, so no principal can be billed or moderated.
@@ -189,6 +206,7 @@ export class AiCallGuardService {
       log.info("AI call refused: initiator is no principal of this deployment", { event: "ai_guard.denied", reason: "unknown_principal" });
       return deny("unknown_principal", this.#messages.student.unknownPrincipal);
     }
+    refused.principalId = context.principal.principalId;
     const contextLog = log.with(contextFields(context));
     try {
       sourceEligibility(this.#config, context, Math.floor(Date.now() / 1000));
@@ -259,8 +277,17 @@ export class AiCallGuardService {
    * - Everything else withholds: an unknown or already settled call, a safety pool that cannot
    *   fund the check, or Hall Monitor unreachable, whatever the profile's `failureMode`, since the
    *   response was meant to be screened.
+   *
+   * Every withheld response is counted on the ledger as `output_<reason>`, by principal.
    */
   async screenModelOutput(callId: string, output: AiCallModelOutput): Promise<AiCallOutputDecision> {
+    const refused: { principalId?: string } = {};
+    const decision = await this.#screen(callId, output, refused);
+    if (decision.action === "withhold") this.#countRefusal(`output_${decision.reason}`, refused.principalId);
+    return decision;
+  }
+
+  async #screen(callId: string, output: AiCallModelOutput, refused: { principalId?: string }): Promise<AiCallOutputDecision> {
     const log = logger.with({ callId });
     const record = await this.#ledger.request(callId);
     const reservation = record?.reservation;
@@ -268,6 +295,7 @@ export class AiCallGuardService {
       log.warn("AI response withheld: its call is not one awaiting release", { event: "ai_guard.output.withheld", reason: "unknown_call" });
       return withhold("unknown_call", this.#messages.student.notAllowed);
     }
+    refused.principalId = reservation.principalId;
     let context = await this.#resolver.resolveAdmitted({ principalId: reservation.principalId, districtId: reservation.districtId }, reservation.workspace);
     if (context !== null && output.initiator?.type === "gadget") context = this.#gadgetContext(context, output.audience);
     if (context === null) {
@@ -342,6 +370,16 @@ export class AiCallGuardService {
       log2.info("AI call settled", { event: "ai_guard.settled", reason: attempt.state, gatewayLookup: priced.gateway });
     } else {
       log2.warn("AI call settlement refused by the ledger", { event: "ai_guard.settle.refused" });
+    }
+  }
+
+  // Counts a refusal without waiting on it or letting it fail the decision already made.
+  #countRefusal(reason: string, principalId: string | undefined): void {
+    if (this.#recordRefusal === undefined) return;
+    try {
+      this.#recordRefusal(principalId === undefined ? { reason } : { reason, principalId });
+    } catch (error) {
+      logger.warn("a refusal could not be counted", { event: "ai_guard.refusal.unrecorded", reason, error: error instanceof Error ? error.name : "unknown" });
     }
   }
 
