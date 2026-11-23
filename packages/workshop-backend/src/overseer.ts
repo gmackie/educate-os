@@ -10,6 +10,7 @@ import { applyCodeChange, changedGadgets, codeChangeSerializedSize, composeCodeC
   requireTextFiles, type FileContent, type CodeContent, type CodeChange } from "@gadgets/workshop-shared/code-change";
 import { type AgentCatalog, type GadgetSourceCheckpoint, Gatekeeper, GatekeeperUserVerifier, HookInitiator, ResourceDescription, ApprovalQueue, ActionDescription, ObservationAuthorizer, ObservationDescription, VendorDescription, SupportedResource, resolveRequestedResource, HookController, HookDescription, ActionKind, GitCache, GitPullHints } from "@gadgets/workshop-shared/gatekeeper";
 import { createGadgetSourceCheckpoint } from "./gadget-source-checkpoint";
+import { issueUserAssertion } from "./user-assertion.js";
 import {
   DurableObject, WorkerEntrypoint, RpcStub as NativeRpcStub,
   RpcTarget as NativeRpcTarget, restore,
@@ -5429,7 +5430,8 @@ class OverseerImpl implements AgentHooks {
       // happen long after the session that queued it, so the queue-time stub is gone) -- the
       // binding that makes buildPack() serve exactly this action's pending-push closure.
       await gatekeeper.applyAction(record.action,
-          new GitCacheImpl(this.gitCache, record.gatekeeperId, record.id));
+          new GitCacheImpl(this.gitCache, record.gatekeeperId, record.id),
+          await this.userAssertionFor(id) ?? undefined);
     }
     record.state = "approved";
     record.appliedAt = new Date();
@@ -7080,6 +7082,15 @@ class OverseerImpl implements AgentHooks {
       throw new Error("Checkpoint Blueprint changed; reopen the committed Gadget.");
     }
     return checkpoint;
+  }
+
+  // ApprovalQueue.getUserAssertion(), and the assertion applyPendingAction hands applyAction(): the
+  // owner, since every call made from a workspace runs on its owner's behalf, named to the
+  // connection's vendor only if the deployment lists it (see user-assertion.ts).
+  userAssertionFor(gatekeeperId: number): Promise<string | null> {
+    let vendorId = gatekeeperVendorId(this.storage.gatekeepers.get(gatekeeperId));
+    if (!this.ownerId || vendorId === undefined) return Promise.resolve(null);
+    return issueUserAssertion(this.env, this.ownerId, vendorId);
   }
 
   // Sessions are authorized and verified only when they open what they hold (the workspace, or
@@ -14654,6 +14665,12 @@ class ApprovalQueueImpl extends RpcTarget implements ApprovalQueue {
 
   getCurrentGadgetCheckpoint(): Promise<GadgetSourceCheckpoint> {
     return this.impl.getCurrentGadgetCheckpoint(this.gatekeeperId, this.caller);
+  }
+
+  getUserAssertion(): Promise<string | null> {
+    if (this.hookId !== undefined) requireLiveHook(this.impl, this.hookId);
+    this.impl.assertGatekeeperUsable(this.gatekeeperId);
+    return this.impl.userAssertionFor(this.gatekeeperId);
   }
 
   submitAction(action: number, description: ActionDescription): Promise<void> {
