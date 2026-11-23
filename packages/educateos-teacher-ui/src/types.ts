@@ -24,6 +24,8 @@ export type TemplateKind = TemplateInput["template"];
 export type AiHelpLevel = TemplateInput["aiHelp"];
 /** A learning goal the district approved for a class, which an activity may gather evidence of. */
 export type LearningGoal = RouteResponse<"teacher.learningGoals">["goals"][number];
+/** A teacher's record that a student attained a competency in a class (ADR-0009 A2). */
+export type CompetencyAttainment = RouteResponse<"teacher.competencyAttainments">[number];
 /** A note in the class context, for students or for teachers only. */
 export type ClassNote = Extract<NonNullable<TemplateInput["codex"]>[number], { kind: "note" }>;
 /** An activity assigned in a class. */

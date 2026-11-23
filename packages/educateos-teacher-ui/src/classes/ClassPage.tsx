@@ -22,6 +22,7 @@ import { useLoad } from "../useLoad.ts";
 import { classLabel } from "./classLabel.ts";
 import { PlannerPage } from "../planner/PlannerPage.tsx";
 import { GuidancePage } from "../guidance/GuidancePage.tsx";
+import { CompetenciesPage } from "../competencies/CompetenciesPage.tsx";
 
 type ClassRoute = Exclude<Route, { screen: "classes" } | { screen: "mcp" }>;
 
@@ -94,6 +95,8 @@ const ClassSection = ({ route, teaching }: { route: Exclude<ClassRoute, { screen
       return <PlannerPage key={teaching.offering.id} teaching={teaching} />;
     case "guidance":
       return <GuidancePage key={teaching.offering.id} teaching={teaching} />;
+    case "competencies":
+      return <CompetenciesPage key={teaching.offering.id} teaching={teaching} />;
     case "roster":
       return <RosterPage teaching={teaching} />;
     case "modules":

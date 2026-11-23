@@ -10,6 +10,7 @@ import { Problem } from "../Problem.tsx";
 import { describeProblem } from "../errorMessage.ts";
 import { routeHref } from "../route.ts";
 import { useLoad } from "../useLoad.ts";
+import { RevokeMandatePanel } from "./RevokeMandatePanel.tsx";
 
 const errorMessage = (error: unknown): string => {
   const problem = describeProblem(error);
@@ -23,7 +24,8 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
 
 /**
  * Teacher Studio MCP & AI access screen: connect Claude / ChatGPT / editors to your classes,
- * review and approve or decline queued MCP writes, and mint or revoke personal scoped tokens.
+ * review and approve or decline queued MCP writes, mint or revoke personal scoped tokens, and
+ * revoke an Attest agent mandate given to an AI agent.
  * `approvalId` is the request an AI client sent the teacher here to decide (MCP 2026-07-28 URL
  * elicitation): it is listed first and scrolled to, or reported as no longer waiting.
  */
@@ -352,6 +354,8 @@ export const TeacherMcpPage = ({ approvalId }: { approvalId?: string }) => {
                 </Table>
               )}
             </section>
+
+            <RevokeMandatePanel />
           </>
         );
       })()}
