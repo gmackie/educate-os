@@ -26,7 +26,19 @@ import {
 } from "@educateos/district-app";
 import type { DistrictSqlStorage } from "@educateos/district-app/durable-stores";
 import type { McpAuthenticator, McpTokenPresentation } from "./index.ts";
-import { DPOP_AUTH_SCHEME, DPOP_HEADER, DPOP_SIGNING_ALGORITHMS, DpopProofError, InMemoryDpopReplayCache, verifyDpopProof, type DpopReplayCache } from "./dpop.ts";
+import {
+  createDpopNonces,
+  DPOP_AUTH_SCHEME,
+  DPOP_HEADER,
+  DPOP_NONCE_HEADER,
+  DPOP_SIGNING_ALGORITHMS,
+  DpopNonceError,
+  DpopProofError,
+  InMemoryDpopReplayCache,
+  refreshedDpopNonce,
+  verifyDpopProof,
+  type DpopReplayCache,
+} from "./dpop.ts";
 
 /** Paths of the built-in Cloudflare OAuth 2.1 server that bypass Cloudflare Access. */
 export const BUILTIN_OAUTH_BYPASS_PATHS: readonly string[] = [
@@ -47,6 +59,8 @@ const CONSENT_TTL_MS = 10 * 60_000;
 const CLOCK_SKEW_SECONDS = 30;
 const MAX_BODY_BYTES = 65_536;
 const CODE_CHALLENGE = /^[A-Za-z0-9_-]{43,128}$/;
+/** An RFC 7638 SHA-256 JWK thumbprint, base64url: the `dpop_jkt` authorization parameter (RFC 9449 §10). */
+const JKT = /^[A-Za-z0-9_-]{43}$/;
 const CLIENT_ID_RE = /^[\x21-\x7e]{1,255}$/;
 const MCP_SCOPE = "mcp:tools";
 
@@ -76,6 +90,8 @@ export interface StoredAuthCode {
   principalId: PrincipalId;
   delegationId: string;
   expiresAt: number;
+  /** The `dpop_jkt` the authorization request named (RFC 9449 §10): the exchange must prove that key. */
+  dpopJkt?: string;
 }
 
 /** One CSRF consent record for GET -> POST `/oauth/authorize`, keyed by SHA-256 of the nonce. */
@@ -89,6 +105,8 @@ export interface StoredConsentNonce {
   scope: string;
   state: string | undefined;
   expiresAt: number;
+  /** The authorization request's `dpop_jkt`, carried to the code. */
+  dpopJkt?: string;
 }
 
 /** One rotating opaque refresh token record, keyed by SHA-256 of the token. */
@@ -299,6 +317,12 @@ export interface BuiltInMcpOAuthOptions {
    * bearer token.
    */
   requireDpop?: boolean;
+  /**
+   * Server-provided DPoP nonces (RFC 9449 §8 and §9). Absent or true, every DPoP proof, at the token
+   * endpoint and on `/mcp`, must carry a current nonce: one without is answered `use_dpop_nonce`
+   * with a `DPoP-Nonce` to retry with. False, freshness rests on the `iat` window alone.
+   */
+  dpopNonces?: boolean;
   /** Clock in milliseconds. */
   now?: () => number;
 }
@@ -307,9 +331,10 @@ export interface BuiltInMcpOAuthOptions {
 export interface BuiltInMcpOAuth extends McpAuthenticator {
   /**
    * As `authenticate`, with the OAuth client the access token was issued to (none for `edum_*`)
-   * and, for a DPoP-bound token, the key the request's proof proved.
+   * and, for a DPoP-bound token, the key the request's proof proved and, when its nonce is near
+   * expiry, a fresh `dpopNonce` for the response.
    */
-  authenticateWithGrant(token: string, presentation?: McpTokenPresentation): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant }>;
+  authenticateWithGrant(token: string, presentation?: McpTokenPresentation): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant; dpopNonce?: string }>;
   /** Handles metadata, JWKS, DCR, `/oauth/authorize`, `/oauth/token` and `/oauth/revoke`. */
   fetch(request: Request): Promise<Response>;
   /** Lists registered OAuth clients for the Admin Management UI. */
@@ -579,11 +604,45 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
     return cachedKey;
   }
 
+  /**
+   * A 32-byte key derived (HKDF-SHA256, `info`) from this district's persisted signing key, so it
+   * survives restarts and needs no configuration of its own.
+   */
+  function derivedKey(info: string): () => Promise<Uint8Array> {
+    let derived: Promise<Uint8Array> | undefined;
+    return () => {
+      derived ??= (async () => {
+        await signingKey();
+        const stored = await options.storage.getSigningKey();
+        if (stored?.privateJwk.d === undefined) throw new Error("No signing key");
+        const material = await crypto.subtle.importKey("raw", base64UrlBytes(stored.privateJwk.d), "HKDF", false, ["deriveBits"]);
+        const bits = await crypto.subtle.deriveBits(
+          { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: new TextEncoder().encode(info) },
+          material,
+          256,
+        );
+        return new Uint8Array(bits);
+      })().catch((error: unknown) => {
+        derived = undefined;
+        throw error;
+      });
+      return derived;
+    };
+  }
+
+  /** The key for sealing MCP `requestState`. */
+  const requestStateKey = derivedKey("educateos-mcp-request-state-v1");
+  /** Server-provided DPoP nonces, bound to this district and origin; undefined when turned off. */
+  const nonces = options.dpopNonces === false
+    ? undefined
+    : createDpopNonces(derivedKey("educateos-mcp-dpop-nonce-v1"), `${options.districtId}\n${origin}`);
+
   function applyCors(request: Request, response: Response): Response {
     const reqOrigin = request.headers.get("origin");
     if (!reqOrigin || !options.allowedOrigins.includes(reqOrigin)) return response;
     const headers = new Headers(response.headers);
     headers.set("access-control-allow-origin", reqOrigin);
+    headers.set("access-control-expose-headers", DPOP_NONCE_HEADER);
     headers.set("vary", "Origin");
     return new Response(response.body, { status: response.status, headers });
   }
@@ -637,6 +696,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
     const state = url.searchParams.get("state") ?? undefined;
     const requestedResource = url.searchParams.get("resource") ?? resource;
     const rawScope = url.searchParams.get("scope") ?? MCP_SCOPE;
+    const dpopJkt = url.searchParams.get("dpop_jkt") ?? undefined;
 
     if (responseType !== "code") {
       return htmlResponse(renderPage("Unsupported request", "<h1>Unsupported response_type</h1><p>Only OAuth 2.1 authorization code flow (<code>response_type=code</code>) is supported.</p>"), 400);
@@ -669,6 +729,9 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
     if (requestedResource !== resource) {
       return htmlResponse(renderPage("Invalid resource", "<h1>Invalid resource</h1><p>Only this district's MCP endpoint is authorized here.</p>"), 400);
     }
+    if (dpopJkt !== undefined && !JKT.test(dpopJkt)) {
+      return htmlResponse(renderPage("Invalid request", "<h1>Invalid dpop_jkt</h1><p>The client sent a malformed DPoP key thumbprint.</p>"), 400);
+    }
     const scopes = rawScope.split(" ").filter(Boolean);
     const scope = scopes.includes(MCP_SCOPE) ? MCP_SCOPE : MCP_SCOPE;
     const optionsList = staffScopeOptions(snapshot, principal.principalId, new Date(now()));
@@ -687,6 +750,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       scope,
       state,
       expiresAt: now() + CONSENT_TTL_MS,
+      ...(dpopJkt === undefined ? {} : { dpopJkt }),
     });
 
     const scopeHtml = optionsList
@@ -812,6 +876,8 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       principalId: principal.principalId,
       delegationId: delegation.id,
       expiresAt: now() + AUTH_CODE_TTL_MS,
+      // RFC 9449 §10: a code requested for a key may only be exchanged by a proof from it.
+      ...(consent.dpopJkt === undefined ? {} : { dpopJkt: consent.dpopJkt }),
     });
 
     redirect.searchParams.set("code", code);
@@ -891,13 +957,30 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
     let proofJkt: string | undefined;
     if (proof !== null) {
       try {
-        proofJkt = await verifyDpopProof({ proof, method: request.method, url: `${origin}${new URL(request.url).pathname}`, replay: options.storage, now: now() });
-      } catch {
+        proofJkt = await verifyDpopProof({
+          proof,
+          method: request.method,
+          url: `${origin}${new URL(request.url).pathname}`,
+          ...(nonces === undefined ? {} : { nonces }),
+          replay: options.storage,
+          now: now(),
+        });
+      } catch (error) {
+        // RFC 9449 §8: retry with this nonce.
+        if (error instanceof DpopNonceError) return jsonResponse({ error: "use_dpop_nonce" }, 400, { [DPOP_NONCE_HEADER]: error.nonce });
         return invalidDpopProof();
       }
     } else if (options.requireDpop === true) {
       return invalidDpopProof();
     }
+    const response = await exchangeGrant(request, proofJkt);
+    const fresh = proof === null || nonces === undefined ? undefined : await refreshedDpopNonce(proof, nonces, now());
+    if (fresh !== undefined) response.headers.set(DPOP_NONCE_HEADER, fresh);
+    return response;
+  }
+
+  /** The grant half of the token endpoint, for a request whose proof (if any) proved `proofJkt`. */
+  async function exchangeGrant(request: Request, proofJkt: string | undefined): Promise<Response> {
     const tokenType = proofJkt === undefined ? "Bearer" : DPOP_AUTH_SCHEME;
     const params = await readTokenParams(request);
     if (params === undefined) return jsonResponse({ error: "invalid_request" }, 400);
@@ -926,6 +1009,10 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       }
       const computedChallenge = await base64urlSha256(codeVerifier);
       if (!timingSafeEqual(computedChallenge, stored.codeChallenge)) {
+        return jsonResponse({ error: "invalid_grant" }, 400);
+      }
+      // RFC 9449 §10.1: a code bound by `dpop_jkt` is exchanged only with a proof by that key.
+      if (stored.dpopJkt !== undefined && proofJkt !== stored.dpopJkt) {
         return jsonResponse({ error: "invalid_grant" }, 400);
       }
       const snapshot = await options.directory();
@@ -1027,7 +1114,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
    * As `authenticate`, with the access token's client, scopes and expiry for binding an Attest
    * mandate chain. A personal `edum_*` token has no OAuth client, so it carries no grant.
    */
-  async function authenticateWithGrant(token: string, presentation?: McpTokenPresentation): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant }> {
+  async function authenticateWithGrant(token: string, presentation?: McpTokenPresentation): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant; dpopNonce?: string }> {
     const at = new Date(now());
     const asDpop = presentation?.scheme === DPOP_AUTH_SCHEME;
     // 1. Scoped personal bearer token (`edum_*`) minted in the Management UI: a bearer token only.
@@ -1089,6 +1176,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
     // RFC 9449 §7.1: a DPoP-bound token is accepted only as `DPoP` with a proof by its key, over
     // this request and this token; an unbound one only as `Bearer`.
     let keyThumbprint: string | undefined;
+    let dpopNonce: string | undefined;
     if (cnf !== undefined) {
       const jkt = (cnf as { jkt?: unknown } | null)?.jkt;
       if (typeof jkt !== "string" || !asDpop) throw unauthenticated();
@@ -1099,9 +1187,11 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
         url: presentation.url,
         accessToken: token,
         jkt,
+        ...(nonces === undefined ? {} : { nonces }),
         replay: options.storage,
         now: now(),
       });
+      if (nonces !== undefined) dpopNonce = await refreshedDpopNonce(presentation.proof, nonces, now());
     } else if (asDpop || options.requireDpop === true) {
       throw unauthenticated();
     }
@@ -1143,31 +1233,8 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
         expiresAt: exp * 1000,
         ...(keyThumbprint === undefined ? {} : { keyThumbprint }),
       },
+      ...(dpopNonce === undefined ? {} : { dpopNonce }),
     };
-  }
-
-  /**
-   * A 32-byte key for sealing MCP `requestState`, derived (HKDF-SHA256) from this district's
-   * persisted signing key, so it survives restarts and needs no configuration of its own.
-   */
-  let stateKey: Promise<Uint8Array> | undefined;
-  function requestStateKey(): Promise<Uint8Array> {
-    stateKey ??= (async () => {
-      await signingKey();
-      const stored = await options.storage.getSigningKey();
-      if (stored?.privateJwk.d === undefined) throw new Error("No signing key");
-      const material = await crypto.subtle.importKey("raw", base64UrlBytes(stored.privateJwk.d), "HKDF", false, ["deriveBits"]);
-      const bits = await crypto.subtle.deriveBits(
-        { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: new TextEncoder().encode("educateos-mcp-request-state-v1") },
-        material,
-        256,
-      );
-      return new Uint8Array(bits);
-    })().catch((error: unknown) => {
-      stateKey = undefined;
-      throw error;
-    });
-    return stateKey;
   }
 
   return {

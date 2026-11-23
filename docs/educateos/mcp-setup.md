@@ -419,7 +419,19 @@ requires it:
   Durable Object storage). A DPoP-bound token presented as `Bearer`, or a bearer token presented as
   `DPoP`, is refused. A refusal answers `401` with `WWW-Authenticate: DPoP error="invalid_dpop_proof"`
   (or `invalid_token`) `, algs="ES256"`.
-- Server-provided DPoP nonces and the `dpop_jkt` authorization request parameter are not used.
+- Server-provided nonces (RFC 9449 §8, §9) are required by default. A proof without a current
+  nonce is answered with a fresh one in a `DPoP-Nonce` header: `400 {"error":"use_dpop_nonce"}`
+  from `/oauth/token`, or `401` with `WWW-Authenticate: DPoP error="use_dpop_nonce"` from `/mcp`.
+  The client retries with a new proof carrying it. A nonce is good for 5 minutes, and a successful
+  response carries a fresh `DPoP-Nonce` once the current one has less than a minute left. Nonces are
+  stateless (issue time plus an HMAC under a key derived from the district's signing key, bound to
+  the district and origin), so they survive restarts and another district's nonce is refused. The
+  `iat` window and the `jti` cache apply as well. `DPoP-Nonce` is exposed to allowed browser origins.
+  Set `"dpopNonces": false` in `DISTRICT_CONFIG.mcp` to turn them off for a DPoP client that cannot
+  follow the retry.
+- An authorization request may carry `dpop_jkt` (RFC 9449 §10), the thumbprint of the client's
+  DPoP key. The code is then bound to that key: exchanging it without a proof by that key fails with
+  `invalid_grant`.
 - Set `"requireDpop": true` in `DISTRICT_CONFIG.mcp` (built-in mode only) to issue and accept only
   DPoP-bound OAuth tokens. Personal `edum_*` tokens are bearer tokens either way.
 - Nathan and external issuers' tokens are checked as bearer tokens: `DPoP` presentations and tokens

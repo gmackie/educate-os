@@ -20,7 +20,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { EducateOsError, type DistrictId, type VerifiedPrincipal } from "@educateos/contracts";
 import { ATTEST_MANDATES_META_KEY, type SchoolToolOutcome, type SchoolToolRunner, type VerifiedClientGrant } from "@educateos/policy";
-import { DPOP_AUTH_SCHEME, DPOP_HEADER, DPOP_SIGNING_ALGORITHMS, DpopProofError } from "./dpop.ts";
+import { DPOP_AUTH_SCHEME, DPOP_HEADER, DPOP_NONCE_HEADER, DPOP_SIGNING_ALGORITHMS, DpopNonceError, DpopProofError } from "./dpop.ts";
 export * from "./auth.ts";
 export * from "./dpop.ts";
 
@@ -87,9 +87,11 @@ export interface McpAuthenticator {
    * As `authenticate`, for a token presented as `presentation` (`Bearer` when absent), also
    * returning what was verified about the token's OAuth client, which binds an Attest agent mandate
    * chain to the caller (ADR-0017). Absent, or without a `grant` (a personal token), a call that
-   * carries a mandate chain is refused; absent, a `DPoP` presentation is refused.
+   * carries a mandate chain is refused; absent, a `DPoP` presentation is refused. `dpopNonce`, when
+   * returned, is sent back as `DPoP-Nonce` (RFC 9449 §8.2); a proof refused only for its nonce throws
+   * `DpopNonceError`, answered `use_dpop_nonce` with that error's nonce.
    */
-  authenticateWithGrant?(token: string, presentation?: McpTokenPresentation): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant }>;
+  authenticateWithGrant?(token: string, presentation?: McpTokenPresentation): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant; dpopNonce?: string }>;
   /** The narrow JSON token exchange behind POST `/token`; absent, `/token` is not served. */
   exchange?(assertion: string): Promise<unknown>;
 }
@@ -327,7 +329,7 @@ export function createSchoolMcpApi(options: {
       const origin = request.headers.get("origin");
       if (origin && options.allowedOrigins.includes(origin)) {
         headers.set("access-control-allow-origin", origin);
-        headers.set("access-control-expose-headers", "WWW-Authenticate, MCP-Protocol-Version");
+        headers.set("access-control-expose-headers", `WWW-Authenticate, MCP-Protocol-Version, ${DPOP_NONCE_HEADER}`);
       }
       return new Response(response.body, { status: response.status, headers });
     },
@@ -378,6 +380,7 @@ export function createSchoolMcpApi(options: {
       }
       let principal: VerifiedPrincipal;
       let grant: VerifiedClientGrant | undefined;
+      let dpopNonce: string | undefined;
       // `Bearer <token>`, or `DPoP <token>` with its proof in the `DPoP` header (RFC 9449 §7.1).
       const credential = /^(Bearer|DPoP) ([^\s]+)$/i.exec(request.headers.get("authorization") ?? "");
       const scheme: McpTokenPresentation["scheme"] = credential?.[1]?.toLowerCase() === "dpop" ? DPOP_AUTH_SCHEME : "Bearer";
@@ -387,7 +390,7 @@ export function createSchoolMcpApi(options: {
         if (!bearer || bearer.length > 16384) throw new Error("Missing bearer");
         const presentation: McpTokenPresentation = { scheme, method: request.method, url: request.url, ...(proof === null ? {} : { proof }) };
         if (options.tokens.authenticateWithGrant !== undefined) {
-          ({ principal, grant } = await options.tokens.authenticateWithGrant(bearer, presentation));
+          ({ principal, grant, dpopNonce } = await options.tokens.authenticateWithGrant(bearer, presentation));
         } else {
           if (scheme === DPOP_AUTH_SCHEME) throw new Error("DPoP is not supported by this authenticator");
           principal = await options.tokens.authenticate(bearer);
@@ -405,16 +408,19 @@ export function createSchoolMcpApi(options: {
         // A good token whose client may not act here: 403, so the client does not loop on sign-in.
         if (error instanceof EducateOsError && error.code === "forbidden") return json({ error: "forbidden" }, 403);
         if (scheme === DPOP_AUTH_SCHEME || error instanceof DpopProofError) {
-          // RFC 9449 §7.1: a DPoP challenge, naming the proof as the fault when it was.
+          // RFC 9449 §7.1: a DPoP challenge, naming the proof as the fault when it was, and §9:
+          // `use_dpop_nonce` with the nonce to retry with when only the nonce was missing or stale.
           const algs = (options.resource?.dpop?.algorithms ?? DPOP_SIGNING_ALGORITHMS).join(" ");
           const metadata = options.resource
             ? `, resource_metadata="${options.resource.origin}/.well-known/oauth-protected-resource/mcp", scope="${options.resource.scopes.join(" ")}"`
             : "";
+          const code = error instanceof DpopNonceError ? "use_dpop_nonce" : error instanceof DpopProofError ? "invalid_dpop_proof" : "invalid_token";
           return new Response(null, {
             status: 401,
             headers: {
-              "www-authenticate": `DPoP error="${error instanceof DpopProofError ? "invalid_dpop_proof" : "invalid_token"}", algs="${algs}"${metadata}`,
+              "www-authenticate": `DPoP error="${code}", algs="${algs}"${metadata}`,
               "cache-control": "no-store",
+              ...(error instanceof DpopNonceError ? { [DPOP_NONCE_HEADER]: error.nonce } : {}),
             },
           });
         }
@@ -427,9 +433,13 @@ export function createSchoolMcpApi(options: {
       }
       // The SDK never derives authInfo from headers: it carries only the subject verified above.
       const authInfo: AuthInfo = { token: "", clientId: "", scopes: [], extra: { principal, bearerToken: bearer, ...(grant === undefined ? {} : { grant }) } };
-      return (await isLegacyRequest(request, undefined, { maxRequestBodySize: MAX_BODY_BYTES }))
-        ? legacy(request, authInfo)
-        : modern.fetch(request, { authInfo });
+      const response = (await isLegacyRequest(request, undefined, { maxRequestBodySize: MAX_BODY_BYTES }))
+        ? await legacy(request, authInfo)
+        : await modern.fetch(request, { authInfo });
+      if (dpopNonce === undefined) return response;
+      const headers = new Headers(response.headers);
+      headers.set(DPOP_NONCE_HEADER, dpopNonce);
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   }
 }
 

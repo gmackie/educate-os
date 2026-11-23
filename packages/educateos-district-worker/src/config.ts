@@ -37,6 +37,12 @@ export const BuiltInDistrictMcpSettings = z.strictObject({
    * choice. Personal `edum_*` tokens are bearer tokens either way.
    */
   requireDpop: z.boolean().optional(),
+  /**
+   * Server-provided DPoP nonces (RFC 9449 §8 and §9). Absent or true, every DPoP proof must carry a
+   * current nonce, which a client learns from a `use_dpop_nonce` answer's `DPoP-Nonce` header.
+   * False turns them off, for a DPoP client that cannot follow the nonce retry.
+   */
+  dpopNonces: z.boolean().optional(),
 });
 
 /**
