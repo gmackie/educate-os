@@ -3,6 +3,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
 import { McpFacetBase } from "../src/facet.js";
 import { McpSessionBase } from "../src/session.js";
+import { USER_ASSERTION_HEADER } from "../src/pdp.js";
 import { classifyTool, type ServerTrust } from "../src/tools.js";
 import type { McpClient, McpTool } from "../src/client.js";
 import type { ToolScope } from "../src/scope.js";
@@ -278,6 +279,46 @@ describe("outbound policy at apply time", () => {
     await expect(auto.subject.applyAction(autoApproved.id)).rejects.toThrow(/requires a person/);
     expect(auto.subject.remoteCalls).toBe(0);
   });
+
+  it("sends the assertion the Workshop handed applyAction", async () => {
+    const headers: Array<Record<string, string>> = [];
+    const subject = facetWith({
+      MCP_PDP_ORIGIN: "https://gatekeeper.example.com",
+      MCP_PDP_TENANT: "district-1",
+      MCP_PDP_TOKEN: "pep-token",
+      MCP_PDP: {
+        fetch: async (_url: string, init: RequestInit) => {
+          headers.push(init.headers as Record<string, string>);
+          return Response.json({ outcome: "allow" });
+        },
+      },
+    });
+    const assertion = `e30.${btoa(JSON.stringify({ sub: "u1" })).replaceAll("=", "")}.c2ln`;
+    const staged = subject.stageAction("create_issue", {}, write);
+    await subject.applyAction(staged.id, undefined, assertion);
+    expect(headers[0]).toMatchObject({
+      authorization: "Bearer pep-token", [USER_ASSERTION_HEADER]: assertion });
+
+    const unnamed = subject.stageAction("create_issue", {}, write);
+    await subject.applyAction(unnamed.id);
+    expect(headers[1]).not.toHaveProperty(USER_ASSERTION_HEADER);
+  });
+
+  it("refuses a call when the Workshop fails to give an assertion, and asks for none unconfigured",
+    async () => {
+      const { subject, asked } = governed([{ outcome: "allow" }]);
+      await expect(subject.authorizeToolCall("create_issue", "write", async () => {
+        throw new Error("no");
+      })).resolves.toEqual({ outcome: "indeterminate", reason: "user_assertion_unavailable" });
+      expect(asked).toHaveLength(0);
+
+      let fetched = false;
+      await expect(facetWith({}).authorizeToolCall("create_issue", "write", async () => {
+        fetched = true;
+        return "x";
+      })).resolves.toEqual({ outcome: "allow" });
+      expect(fetched).toBe(false);
+    });
 
   it("applies without asking anything when no policy is configured", async () => {
     const subject = facetWith({});

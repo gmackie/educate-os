@@ -102,9 +102,14 @@ export interface McpSessionHost {
 
   /**
    * Asks the deployment's outbound policy (`pdp.ts`) about one call, or allows it when none is
-   * configured. A verdict can only narrow what `tools.ts` decided.
+   * configured. A verdict can only narrow what `tools.ts` decided. `userAssertion` fetches the
+   * Workshop's assertion of who the call is for, and is called only when a policy is configured.
    */
-  authorizeToolCall(toolName: string, classification: "read" | "write"): Promise<ToolPolicyVerdict>;
+  authorizeToolCall(
+    toolName: string,
+    classification: "read" | "write",
+    userAssertion: () => Promise<string | null | undefined>,
+  ): Promise<ToolPolicyVerdict>;
 
   stageAction(
     toolName: string, args: Record<string, unknown>, submission: StagedSubmission): StoredAction;
@@ -226,7 +231,8 @@ export class McpSessionBase extends RpcTarget {
     // Before anything is sent or queued, so a refused call is neither performed nor left waiting
     // on an approval that could not be applied. `applyAction` asks again before sending.
     const classification = entry.mode === "read" ? "read" : "write";
-    const verdict = await host.authorizeToolCall(name, classification);
+    const verdict = await host.authorizeToolCall(
+      name, classification, async () => this.#queue.getUserAssertion?.());
     if (verdict.outcome === "deny" || verdict.outcome === "indeterminate") {
       throw new Error(toolPolicyRefusal(verdict, name, host.serverName));
     }
