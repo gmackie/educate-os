@@ -144,6 +144,19 @@ describe("LtiAdminService grade routes (SCHO-76)", () => {
     expect(await district.stores.gradeRoutes.routeFor(BIO)).toEqual({ offeringId: BIO, authority: "local" });
   });
 
+  it("refuses a route to the LMS when the district keeps grades in EducateOS (ADR-0018), but still keeps them local", async () => {
+    const district = await withCanvas();
+    await recordLaunchServices(district.stores.contextServices, launchFrom(BIO_CONTEXT, true), district.clock.now);
+    district.grades.returnToLms = false;
+    const route = { offeringId: BIO, issuer: NF_CANVAS, clientId: "10000000000001", contextId: BIO_CONTEXT };
+    expect(await rejection(district.admin.routeGradesToPlatform(as(ADMIN), route))).toBe("conflict");
+    expect(await district.stores.gradeRoutes.routeFor(BIO)).toBeUndefined();
+    await district.admin.keepGradesLocal(as(ADMIN), BIO);
+    expect(await district.stores.gradeRoutes.routeFor(BIO)).toEqual({ offeringId: BIO, authority: "local" });
+    // Someone who may not configure the class learns nothing about the district's grade policy.
+    expect(await rejection(district.admin.routeGradesToPlatform(as(MORGAN), route))).toBe("forbidden");
+  });
+
   it("refuses a context without AGS, and one the registration maps to another offering", async () => {
     const district = await withCanvas();
     await recordLaunchServices(district.stores.contextServices, launchFrom(BIO_CONTEXT, false), district.clock.now);

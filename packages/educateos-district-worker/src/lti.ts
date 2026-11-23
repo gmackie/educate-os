@@ -16,7 +16,7 @@
 import { z } from "zod";
 import { ERROR_STATUS } from "@educateos/academics";
 import { EducateOsError, type ActivityId, type Caller, type DistrictId, type OfferingId } from "@educateos/contracts";
-import type { DistrictApp, DistrictAppStores, LmsRecords, RequestVerifier } from "@educateos/district-app";
+import { districtGradeBinding, type DistrictApp, type DistrictAppStores, type LmsRecords, type RequestVerifier } from "@educateos/district-app";
 import { createDirectoryPrincipalResolver } from "@educateos/identity";
 import { recordPendingIdentityLink } from "@educateos/identity-links";
 import {
@@ -152,6 +152,8 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
   const approvals = new OfficialGradeApprovals({ districtId, columns: lti.gradeColumns, grades: app.lms.records });
   const sinks: GradeSink[] = [new LtiAgsGradeSink({ services, registrations: lti.registrations })];
   if (options.classroom !== undefined) sinks.push(new ClassroomGradeSink(options.classroom.provider));
+  // Read on every route change, so a configuration change applies at once (ADR-0018).
+  const gradeBinding = () => districtGradeBinding(stores.config);
   const classroomAdmin = options.classroom === undefined ? undefined : new ClassroomGradeAdminService({
     districtId,
     authorizer: app.engine,
@@ -161,9 +163,11 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
     gradeRoutes: lti.gradeRoutes,
     gradeColumns: lti.gradeColumns,
     assessments: stores.assessment,
+    gradeBinding,
   });
   const admin = new LtiAdminService({
     districtId,
+    gradeBinding,
     authorizer: app.engine,
     directory,
     dynamicRegistration,
@@ -175,6 +179,7 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
     assessments: stores.assessment,
   });
   const advantage = new LtiAdvantageService({
+    gradeBinding,
     districtId,
     reservedIssuers: options.reservedIssuers,
     authorizer: app.engine,
@@ -267,6 +272,12 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
     { method: "POST", path: "identity-links", run: async (caller, request) => ({ requestId: await advantage.requestIdentityLink(caller, await jsonBody(request)) }) },
     { method: "GET", path: "offerings/:offeringId/services", run: (caller, _request, { offeringId }) => admin.listContextServices(caller, offeringId) },
     { method: "POST", path: "grade-routes", run: async (caller, request) => admin.routeGradesToPlatform(caller, await jsonBody(request)) },
+    {
+      method: "POST", path: "offerings/:offeringId/grades-kept-local", run: async (caller, _request, { offeringId }) => {
+        await admin.keepGradesLocal(caller, offeringId);
+        return { offeringId, authority: "local" };
+      },
+    },
     {
       method: "POST", path: "grade-columns", run: async (caller, request) => {
         await admin.bindGradeColumn(caller, await jsonBody(request));

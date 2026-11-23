@@ -1,3 +1,4 @@
+import { localGradeBinding } from "@educateos/academics";
 // The district's LTI Advantage operations (SCHO-177): trusting a platform issuer, identity link
 // requests, AGS line items, NRPS roster reads, a teacher publishing their own approved grade, and
 // tool key rotation, each decided by the policy engine.
@@ -44,6 +45,7 @@ async function setup(options: { reservedIssuers?: readonly string[] } = {}) {
   const links: PendingIdentityLink[] = [];
   const advantage = new LtiAdvantageService({
     districtId: NF,
+    gradeBinding: async () => localGradeBinding(district.grades.returnToLms),
     ...options,
     authorizer: district.engine,
     directory: district.academics,
@@ -187,6 +189,16 @@ describe("LtiAdvantageService", () => {
     expect(await rejection(advantage.publishGrade(as(MORGAN), { ...grade, scoreGiven: 10 }))).toBe("validation-failed");
     expect(await advantage.publishGrade(as(MORGAN), grade)).toEqual({ status: "posted", route: "lti-ags" });
     expect(published).toEqual([{ ...grade, scoreGiven: 8, scoreMaximum: 10 }]);
+  });
+
+  it("returns no grade to the LMS once the district keeps grades in EducateOS (ADR-0018), whatever route was set", async () => {
+    const { advantage, published, district } = await setup();
+    district.grades.returnToLms = false;
+    const grade = { offeringId: BIO, studentId: AMARA, column: COLUMN, gradeVersion: 1 };
+    expect(await rejection(advantage.publishGrade(as(MORGAN), grade))).toBe("conflict");
+    // Policy still decides first: a caller it refuses is told nothing about the district's setting.
+    expect(await rejection(advantage.publishGrade(as(AMARA), grade))).toBe("forbidden");
+    expect(published).toEqual([]);
   });
 
   it("rotates the tool's keys for a district admin, keeping the previous key published", async () => {

@@ -4,6 +4,7 @@ import {
   OfferingId,
   PrincipalId,
   EducateOsError,
+  type AuthorityBinding,
   type Authorizer,
   type Caller,
   type DistrictId,
@@ -98,6 +99,11 @@ export interface LtiAdvantageServiceOptions {
   readonly roster: { rosterProjection(services: LtiContextServices): Promise<RosterProjection> };
   /** The passback gate (`GradePassback`), the only path to a platform gradebook. */
   readonly passback: { publish(input: unknown): Promise<PassbackResult> };
+  /**
+   * The district's binding for official grades (ADR-0018), read on every publish: a district that
+   * keeps grades in EducateOS returns none to an LMS, whatever routes were set before.
+   */
+  readonly gradeBinding: () => Promise<AuthorityBinding>;
   /** The teacher approvals the gate reads (`OfficialGradeApprovals`). */
   readonly approvals: GradeApprovalStore;
   readonly toolKeys: TableToolKeyStore;
@@ -234,6 +240,10 @@ export class LtiAdvantageService {
       classification: "course",
       ownerPrincipalId: input.data.studentId,
     }, forbidden);
+    const { syncDirection } = await this.#options.gradeBinding();
+    if (syncDirection !== "outbound" && syncDirection !== "bidirectional") {
+      throw new EducateOsError("conflict", "This district keeps official grades in EducateOS and does not return them to an LMS.");
+    }
     const approval = await this.#options.approvals.find(input.data);
     if (approval === undefined) throw new EducateOsError("policy-violation", "This grade has not been approved by the class's teacher.");
     if (approval.approverId !== caller.principal.principalId) throw forbidden();
