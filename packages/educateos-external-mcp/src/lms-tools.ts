@@ -59,20 +59,15 @@ async function offeringTarget(
   };
 }
 
-/** Looks up an assignment's offering from live assessment storage. */
+/** Looks up an assignment's offering through the LMS seam (ADR-0018). */
 async function assignmentOfferingId(app: DistrictApp, assignmentId: string): Promise<string | undefined> {
-  const { state } = await app.stores.assessment.load();
-  return state.assignments.find((a) => a.id === assignmentId)?.offeringId;
+  return await app.lms.assignmentOffering(assignmentId);
 }
 
-/** Looks up a submission's offering from live assessment storage. */
+/** Looks up a submission's offering and student through the LMS seam (ADR-0018). */
 async function submissionOfferingId(app: DistrictApp, submissionId: string): Promise<{ offeringId: string; studentId: string } | undefined> {
-  const { state } = await app.stores.assessment.load();
-  const submission = state.submissions.find((s) => s.id === submissionId);
-  if (submission === undefined) return undefined;
-  const assignment = state.assignments.find((a) => a.id === submission.assignmentId);
-  if (assignment === undefined) return undefined;
-  return { offeringId: assignment.offeringId, studentId: submission.studentPrincipalId };
+  const owner = await app.lms.submissionOwner(submissionId);
+  return owner && { offeringId: owner.offeringId, studentId: owner.studentPrincipalId };
 }
 
 /** Looks up a workspace's offering from live workspace storage. */

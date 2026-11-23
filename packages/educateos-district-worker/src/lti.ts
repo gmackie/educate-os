@@ -16,7 +16,7 @@
 import { z } from "zod";
 import { ERROR_STATUS } from "@educateos/academics";
 import { EducateOsError, type ActivityId, type Caller, type DistrictId, type OfferingId } from "@educateos/contracts";
-import type { DistrictApp, DistrictAppStores, RequestVerifier } from "@educateos/district-app";
+import type { DistrictApp, DistrictAppStores, LmsProvider, RequestVerifier } from "@educateos/district-app";
 import { createDirectoryPrincipalResolver } from "@educateos/identity";
 import { recordPendingIdentityLink } from "@educateos/identity-links";
 import {
@@ -231,7 +231,7 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
 
   /** The content picker: the activities assigned in the launch's offering, posted with the session. */
   async function pickerPage(launch: ResolvedLaunch, session: string): Promise<string> {
-    const choices = await offeringActivities(stores, activities, districtId, launch.offeringId);
+    const choices = await offeringActivities(app.lms, activities, districtId, launch.offeringId);
     const items = choices.map(({ activityId, title }) =>
       `<li><label><input type="checkbox" name="activity" value="${escapeHtml(activityId)}"> ${escapeHtml(title)}</label></li>`);
     return [
@@ -357,13 +357,12 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
 
 /** The activities assigned in `offeringId`, each once, with the titles the catalog gives them. */
 async function offeringActivities(
-  stores: DistrictAppStores,
+  lms: LmsProvider,
   activities: ActivityCatalog,
   districtId: DistrictId,
   offeringId: string,
 ): Promise<{ activityId: ActivityId; title: string }[]> {
-  const { state } = await stores.assessment.load();
-  const ids = new Set(state.assignments.filter((a) => a.districtId === districtId && a.offeringId === offeringId).map((a) => a.activityId));
+  const ids = new Set((await lms.assignmentsIn(districtId, offeringId)).map((a) => a.activityId));
   const found = [];
   for (const activityId of ids) {
     const activity = await activities.find(activityId);

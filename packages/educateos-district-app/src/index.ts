@@ -13,6 +13,7 @@ export * from "./guardians.ts";
 export * from "./communication/index.ts";
 
 export * from "./gadget-assessment.ts";
+export * from "./lms-provider.ts";
 // Devices (SCHO-261)
 export * from "./devices.ts";
 export * from "./product-analytics.ts";

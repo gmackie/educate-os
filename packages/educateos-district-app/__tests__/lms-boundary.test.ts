@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 
 /**
  * ADR-0018 ratchet: code outside LMS-lite's own services reaches its records only through those
- * services (and, next, the `LmsProvider` port), never by reading the stores directly.
+ * services or the `LmsProvider` port (`DistrictApp.lms`, `src/lms-provider.ts`), never by reading
+ * the stores directly.
  *
  * LMS-lite's records are the `assessment`, `gradebooks`, `courseContent`, `quizzes` and
  * `discussions` stores and the announcements in `communication`. Each file below still reads them
@@ -13,16 +14,13 @@ import { describe, expect, it } from "vitest";
  * often, lower its count (or delete its row) in the same change so the ratchet only tightens.
  */
 const ALLOWED_DIRECT_READS: Readonly<Record<string, number>> = {
-  // Composition root: builds the LMS-lite services per request. Becomes the LMS-lite LmsProvider.
+  // Composition root: builds the LMS-lite services and the LmsProvider. Still read directly: the
+  // student archive, CLR, competency attainments, admin health and the screening log.
   "packages/educateos-district-app/src/app.ts": 16,
   // Whole-district export reads every LMS store; moves to the provider's export with baseLMS.
   "packages/educateos-district-app/src/district-export.ts": 7,
-  // LTI grade approvals and admin read assignments to resolve offerings.
-  "packages/educateos-district-worker/src/lti.ts": 4,
-  // Showcase seeding.
-  "packages/educateos-district-worker/src/showcase.ts": 1,
-  // MCP tool targets resolve an assignment's or submission's offering.
-  "packages/educateos-external-mcp/src/lms-tools.ts": 2,
+  // LTI grade approvals and the Classroom and LTI admin services take the store itself.
+  "packages/educateos-district-worker/src/lti.ts": 3,
   // Public demo gradebooks.
   "packages/educateos-demo/src/grades/gradebooks.ts": 4,
 };

@@ -55,6 +55,7 @@ import { encodeBase64, exportCourseCartridge, importCourseCartridge, previewCour
 import { Delegations, guardianGuidanceRelationships, guardianRelationships, GuardianRelationships } from "@educateos/policy";
 import { GuardianInvitations, IdentityLinkAdminService } from "@educateos/identity-links";
 import { guardianHandlers, type GuardianRouteName } from "./guardians.ts";
+import { lmsLiteProvider, type LmsProvider } from "./lms-provider.ts";
 import { familyAdults, familyNotice, HomeLearningService, type ChildSession, type HomeLearningPurge } from "@educateos/home-learning";
 import { childSessionToken, deleteCommunityPrincipal, enforceChildSession, homeLearningHandlers, joinCommunity, type HomeLearningOptions, type HomeLearningRouteName } from "./home-learning.ts";
 import { guidanceHandlers, type GuidanceRouteName } from "./guidance-routes.ts";
@@ -391,6 +392,11 @@ export interface DistrictApp {
   readonly catalog: CatalogMirror;
   /** The stores, for operators and tests. */
   readonly stores: DistrictAppStores;
+  /**
+   * The LMS seam (ADR-0018): how code outside LMS-lite's services looks up the LMS's course
+   * records, instead of reading LMS-lite's stores. Lookups only; callers authorize first.
+   */
+  readonly lms: LmsProvider;
   /** The communication jobs (SCHO-189). Not on the `/api` surface. */
   readonly communication: CommunicationJobs;
   /** The roster sync job (SCHO-203). Not on the `/api` surface. */
@@ -513,6 +519,7 @@ function agentSuggestion(caller: Caller): { suggestedBy?: { kind: "ai"; modelId:
 
 export async function createDistrictApp(options: DistrictAppOptions): Promise<DistrictApp> {
   const { stores } = options;
+  const lms = lmsLiteProvider(stores.assessment);
   const districtId = (await stores.directory.load()).snapshot.district.id;
   const now = options.now ?? (() => new Date());
   const authority = authorityFor(options.authority);
@@ -1220,7 +1227,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
         channel: this.caller.channel,
         storage: stores.discussions,
         courseContent: stores.courseContent,
-        assignmentsIn: async (offeringId) => (await stores.assessment.load()).state.assignments.filter((a) => a.offeringId === offeringId).map((a) => a.id),
+        assignmentsIn: async (offeringId) => (await lms.assignmentsIn(districtId, offeringId)).map((a) => a.id),
         ...(options.discussionScreening === undefined ? {} : { screening: options.discussionScreening }),
         ...(options.unscreenedStudentPosts === undefined ? {} : { unscreenedStudentPosts: options.unscreenedStudentPosts }),
         now: () => now().toISOString(),
@@ -2866,6 +2873,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     }),
     catalog,
     stores,
+    lms,
     communication: {
       runNotificationJob: async () => communicationFor(jobDecider).runNotificationJob(await notificationScreen()),
       runWeeklyDigest: () => familyDigest(communicationFor(jobDecider)).runWeeklyJob(),
