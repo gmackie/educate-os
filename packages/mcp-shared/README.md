@@ -111,11 +111,31 @@ time leaves the action `failed` but retryable, since nothing reached the server.
 What is sent: action `<prefix>.<tool name>` (default prefix `workshop.mcp`; Gatekeeper action key
 grammar, so a tool name it cannot represent is refused rather than renamed), resource
 `mcp:<host><path>` of the endpoint (no query or fragment), and purpose `mcp.tool.read` or
-`mcp.tool.write`. Never the tool's arguments; they are not logged either. The subject is the
-Worker's own PEP credential (`MCP_PDP_TOKEN`): Gatekeeper's decision endpoints take identity only
-from a verified credential, and the Workshop gives a gatekeeper no verified identity of the user
-behind a call, so per-user subjects would need a kernel change. Write policy against the deployment
-principal, per tool and per server.
+`mcp.tool.write`. Never the tool's arguments; they are not logged either.
+
+Who is asked about: the Worker's own PEP credential (`MCP_PDP_TOKEN`) always authenticates the
+request, since Gatekeeper's decision endpoints take identity only from a verified credential. When
+the Workshop also issues this connector *user assertions* (`ApprovalQueue.getUserAssertion()`;
+the backend's `USER_ASSERTION_SIGNING_KEY` and `USER_ASSERTION_AUDIENCES`, which must list this
+connector's vendor id), each request carries a fresh one in the `workshop-user-assertion` header:
+an ES256 JWS, valid for 60 seconds, whose `sub` is the opaque Workshop ID of the workspace's owner
+and whose `aud` is the vendor id, verifiable against the Workshop's JWKS at
+`<PUBLIC_BASE_URL><PUBLIC_BASE_PATH>/api/user-assertion/jwks`. It names a user; it authorizes
+nothing. The `callTool` check fetches one from the session's queue, and the `applyAction` check
+uses the one the Workshop passes `applyAction`. A Workshop that fails to give one refuses the call,
+as does a malformed one; a Workshop that issues none to this vendor leaves the request exactly as
+without this feature.
+
+- `tenant-authorize`: the body is unchanged (Gatekeeper accepts no subject in it). A Gatekeeper that
+  is to decide per user must verify the header in its trusted-PEP `authenticate` port (see
+  Gatekeeper's `docs/authzen-trusted-pep.md`); one that ignores it decides for the PEP principal,
+  as before.
+- `authzen`: the subject becomes `{type: "user", id: <sub>}`, so the request needs Gatekeeper's
+  trusted-PEP evaluation facade, which binds the represented subject to a verified delegation. Its
+  self-evaluation profile refuses a subject other than the caller, which fails closed.
+
+The header is never logged. Without assertions, write policy against the deployment principal, per
+tool and per server.
 
 Protocols: Gatekeeper's `POST /api/tenants/:tenant/authorize` (default), or OpenID AuthZEN 1.0
 `POST /api/access/v1/evaluation` (`MCP_PDP_PROTOCOL=authzen`, with `MCP_PDP_AUTHZEN_SUBJECT`),

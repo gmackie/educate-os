@@ -5,6 +5,7 @@ import {
   readToolPolicy,
   toolActionKey,
   toolResourceId,
+  USER_ASSERTION_HEADER,
   type ToolPolicyRequest,
 } from "../src/pdp.js";
 
@@ -159,5 +160,50 @@ describe("readToolPolicy", () => {
     });
     await expect(configured!.evaluate(READ)).resolves.toMatchObject({ outcome: "allow" });
     expect(sent).toEqual([`${ORIGIN}/api/tenants/district-1/authorize`]);
+  });
+});
+
+describe("user assertion", () => {
+  const b64 = (value: object) => btoa(JSON.stringify(value))
+    .replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  const USER = "a".repeat(64);
+  const ASSERTION = `${b64({ alg: "ES256" })}.${b64({ sub: USER, aud: "mcp" })}.c2lnbmF0dXJl`;
+  const headersOf = (sent: Sent) => sent.init.headers as Record<string, string>;
+
+  it("travels beside the PEP credential, leaving the decision body unchanged", async () => {
+    const sent: Sent[] = [];
+    await policy(json({ outcome: "allow" }), sent).evaluate({ ...READ, userAssertion: ASSERTION });
+    expect(headersOf(sent[0]).authorization).toBe("Bearer pep-token");
+    expect(headersOf(sent[0])[USER_ASSERTION_HEADER]).toBe(ASSERTION);
+    // Gatekeeper's decision body accepts no subject; identity comes from verified credentials.
+    expect(JSON.parse(sent[0].init.body as string)).toEqual({
+      action: "workshop.mcp.jira_search",
+      resourceId: "mcp:mcp.example.com/mcp",
+      purpose: "mcp.tool.read",
+    });
+  });
+
+  it("names the AuthZEN subject", async () => {
+    const sent: Sent[] = [];
+    await policy(json({ decision: true }), sent, { protocol: "authzen", authzenSubject: "workshop-pep" })
+      .evaluate({ ...READ, userAssertion: ASSERTION });
+    expect(JSON.parse(sent[0].init.body as string).subject).toEqual({ type: "user", id: USER });
+    expect(headersOf(sent[0])[USER_ASSERTION_HEADER]).toBe(ASSERTION);
+  });
+
+  it("is not sent when absent", async () => {
+    const sent: Sent[] = [];
+    await policy(json({ outcome: "allow" }), sent).evaluate(READ);
+    expect(headersOf(sent[0])).not.toHaveProperty(USER_ASSERTION_HEADER);
+  });
+
+  it("refuses the call, asking nothing, when malformed", async () => {
+    for (const userAssertion of ["", "not-a-jws", `${b64({})}.${b64({ sub: "" })}.x`,
+      `${b64({})}.${b64({ aud: "mcp" })}.x`, `${b64({})}.!!.x`, `${b64({})}.${b64({ sub: "a b" })}.x`]) {
+      const sent: Sent[] = [];
+      await expect(policy(json({ outcome: "allow" }), sent).evaluate({ ...READ, userAssertion }))
+        .resolves.toEqual({ outcome: "indeterminate", reason: "user_assertion_malformed" });
+      expect(sent).toHaveLength(0);
+    }
   });
 });

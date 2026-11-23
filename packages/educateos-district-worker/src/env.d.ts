@@ -130,7 +130,7 @@ declare namespace Cloudflare {
      */
     PRODUCT_ANALYTICS?: string;
     /** Optional same-account service binding to Nathan's `NathanVerifier` entrypoint (NATH-14, ADR-0017). */
-    NATHAN?: import("@educateos/external-mcp/nathan-auth").NathanMcpBinding & import("./nathan.ts").NathanGatewayBinding;
+    NATHAN?: import("@educateos/external-mcp/nathan-auth").NathanMcpBinding;
     /**
      * The district's active Comprehensive Learner Record issuing key (ADR-0009 K1), a Worker
      * secret: a private Ed25519 JWK (`kty`, `crv`, `x`, `d`) with its `kid`. It needs
