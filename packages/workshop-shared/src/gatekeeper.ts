@@ -1307,8 +1307,11 @@ export interface Gatekeeper<Session> extends DurableObject {
    * in the action's `ActionDescription.pushedCommits`. Actions that don't interact with git can
    * ignore this parameter (and can even omit the parameter from their `applyAction()`
    * declaration).
+   *
+   * `userAssertion` is what `ApprovalQueue.getUserAssertion()` would answer now, given since no
+   * queue is at hand; absent when that would be null.
    */
-  applyAction(action: number, cache: RpcStub<GitCache>): Promise<void>;
+  applyAction(action: number, cache: RpcStub<GitCache>, userAssertion?: string): Promise<void>;
 
   /**
    * Indicates that an action was rejected by the user. The gatekeeper should clean up any
@@ -1482,6 +1485,41 @@ export interface GadgetSourceCheckpoint {
   };
 }
 
+/** The JWS `typ` header of a Workshop user assertion (see `UserAssertionClaims`). */
+export const USER_ASSERTION_JWT_TYPE = "workshop-user+jwt";
+
+/**
+ * Where the deployment publishes the public keys its user assertions verify with, as a JWKS,
+ * relative to the assertion's `iss`.
+ */
+export const USER_ASSERTION_JWKS_PATH = "/api/user-assertion/jwks";
+
+/**
+ * The claims of a Workshop user assertion, which `ApprovalQueue.getUserAssertion()` returns and
+ * `Gatekeeper.applyAction()` receives: a compact ES256 JWS whose header has `typ`
+ * `USER_ASSERTION_JWT_TYPE` and a `kid` naming a key published at `iss` +
+ * `USER_ASSERTION_JWKS_PATH`. It tells a verifier the deployment configured, such as a policy
+ * decision point, which user a gatekeeper's call is made for. It names the user and grants nothing:
+ * the Workshop accepts it nowhere.
+ */
+export type UserAssertionClaims = {
+  /** The deployment's public URL: its origin, plus `PUBLIC_BASE_PATH` when it has one. */
+  iss: string;
+  /**
+   * The owner of the workspace the call is made from, as an opaque, stable Workshop user ID (64
+   * lowercase hex digits) that carries no name or email.
+   */
+  sub: string;
+  /** The vendor ID of the gatekeeper it was issued to, lowercase. */
+  aud: string;
+  /** Issued at, in seconds since the epoch. */
+  iat: number;
+  /** Expiry, in seconds since the epoch: 60 seconds after `iat`. */
+  exp: number;
+  /** A unique ID, for a verifier that refuses replays. */
+  jti: string;
+};
+
 /**
  * Used by a gatekeeper to request an action that has side effects (is not read-only). Any such
  * action may be subject to human-in-the-loop approval and audit logging. Whether or not review is
@@ -1497,6 +1535,18 @@ export interface ApprovalQueue extends ObservationAuthorizer {
    * The connector must preview the source and obtain explicit consent before district transfer.
    */
   getCurrentGadgetCheckpoint?(): Promise<GadgetSourceCheckpoint>;
+
+  /**
+   * A fresh user assertion (`UserAssertionClaims`) naming the owner of this workspace, on whose
+   * behalf every call made through it runs, for the gatekeeper to forward to a verifier the
+   * deployment configured. Fetch one per call: it expires within a minute. It is a bearer
+   * statement, so never log it or show it to the Gadget.
+   *
+   * Null unless the deployment has an assertion signing key and lists this gatekeeper's vendor
+   * among the audiences it issues to; a gatekeeper cannot opt itself in. Optional for older
+   * Workshops, whose stubs reject the call.
+   */
+  getUserAssertion?(): Promise<string | null>;
   // TODO: Method to indicate that the gadget tried to perform an action that the gatekeeper itself
   //   hasn't been authorized to do (e.g. the user hasn't authorized the right OAuth scopes). The
   //   system should direct the user to the right UI to authorize the action.

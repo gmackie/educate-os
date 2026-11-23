@@ -162,6 +162,7 @@ export async function startDistrictClr(storage: DistrictSqlStorage, settings: Di
   return {
     issuer: issuerFor,
     revoke: (credentialId) => statusList.revoke(credentialId),
+    ...(settings.config.selfService === undefined ? {} : { selfService: settings.config.selfService }),
     async serve(request) {
       const { pathname } = new URL(request.url);
       if (!CLR_PATHS.includes(pathname)) return undefined;

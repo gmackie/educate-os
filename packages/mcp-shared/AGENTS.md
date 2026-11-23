@@ -13,6 +13,9 @@ and the queued-action store. See `README.md` and each connector's README.
   Gatekeeper PDP (`MCP_PDP_*` vars) asked before a call runs and again before an approved call is
   sent. It may refuse a call or force it into the queue with `autoApprovable: false`, never widen,
   and every unclear answer refuses. Absent config must stay exactly today's behaviour; never send
-  or log tool arguments.
+  or log tool arguments. The Workshop's user assertion (`ApprovalQueue.getUserAssertion()`, or
+  `applyAction`'s third argument) only names the user beside the PEP credential, in the
+  `workshop-user-assertion` header; never log it, never fetch it without a configured policy, and
+  refuse the call if the Workshop fails to give one.
 - OAuth uses the official `@modelcontextprotocol/client`; always give SDK OAuth operations
   `sdkFetch(...)` so every request and redirect retains endpoint and SSRF checks.

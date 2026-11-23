@@ -20,7 +20,16 @@ export interface ClrIssuer {
    * Issues a signed CLR 2.0 credential about `subject` for the achievements in `archive` the
    * district has decided to assert.
    */
-  issue(archive: ValidatedArchive, subject: SubjectRef): Promise<SignedClrCredential>;
+  issue(archive: ValidatedArchive, subject: SubjectRef, options?: ClrIssueOptions): Promise<SignedClrCredential>;
+}
+
+/** How a CLR is to be issued. */
+export interface ClrIssueOptions {
+  /**
+   * The proof format: `application/vc+jwt` (the default) for a compact VC-JWT, or
+   * `application/vc+ld+json` for a JSON-LD credential with an embedded Data Integrity proof.
+   */
+  mediaType?: SignedClrCredential["mediaType"];
 }
 
 /** A signed CLR 2.0 credential as an issuer returns it. */

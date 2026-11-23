@@ -419,7 +419,7 @@ describe("Gatekeeper GATE-12 hash-chained decision ledger and RFC 6962 Merkle pr
 
     // Tampering with a single decision canonical payload breaks leaf verification.
     const tampered = rows.map((r, idx) =>
-      idx === 2 ? { ...r, canonical: r.canonical.replace("teacher.grade.read", "forged.rule") } : r,
+      idx === 2 ? { ...r, canonical: r.canonical!.replace("teacher.grade.read", "forged.rule") } : r,
     );
     const check = await verifyDecisionChain(tampered, 1, LEDGER_GENESIS);
     expect(check.ok).toBe(false);

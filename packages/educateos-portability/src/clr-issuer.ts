@@ -1,9 +1,10 @@
 // District Comprehensive Learner Record (CLR 2.0) / Open Badges 3.0 issuer with Attest-compatible
 // signed education assertions (ADR-0009, ADR-0017).
 //
-// Follows ADR-0009's recommendations, apart from the proof format (see below):
-// - K1: district-owned Ed25519 issuing keys (Web Crypto), published via `/.well-known/did.json`
-//   and `/.well-known/jwks.json`; retired public keys stay published, so old credentials verify.
+// Follows ADR-0009's recommendations:
+// - K1: district-owned Ed25519 issuing keys (Web Crypto), published via `/.well-known/did.json`,
+//   the JWK Set and the issuer profile (as `Multikey` verification methods); retired public keys stay
+//   published, so old credentials verify.
 // - A1 & A2: asserts course completion (`Course`) and competency attainment (`Competency`, aligned
 //   to a CASE `CFItem`), only those a teacher approved: anything else the district's resolver hands
 //   over is left out, and with nothing left there is no CLR. Always `partial: true`.
@@ -13,16 +14,19 @@
 //   GZIP-compressed, multibase-encoded list the district publishes as a signed
 //   `BitstringStatusListCredential`. Nested achievement credentials share their CLR's entry, so a
 //   revoked CLR's achievements do not verify on their own either.
-// - Proof: compact VC-JWT signed `EdDSA`, not ADR-0009's recommended `eddsa-rdfc-2022` Data
-//   Integrity proof, which needs a reviewed RDF canonicalization dependency. CLR 2.0 allows
-//   algorithms beyond its `RS256` minimum, at a cost in interoperability; ADR-0009 records this.
+// - Proof: either an embedded `eddsa-rdfc-2022` Data Integrity proof (`application/vc+ld+json`,
+//   ADR-0009 P1, see data-integrity.ts) or a compact VC-JWT signed `EdDSA` (`application/vc+jwt`),
+//   as the request asks; the JWT stays the default. CLR 2.0 allows JWT algorithms beyond its
+//   `RS256` minimum, at a cost in interoperability; ADR-0009 records this.
 // - Attest interop: `exportAttestEducationAssertions` emits signed canonical field assertions ready
 //   for privacy-preserving selective-disclosure presentations.
 import { z } from "zod";
 import { EducateOsError } from "@educateos/contracts";
 import { attestCanonicalJson, attestSha256Hex } from "@educateos/policy";
 import type { SubjectRef } from "./archive.ts";
-import type { ClrIssuer, SignedClrCredential } from "./clr.ts";
+import type { ClrIssueOptions, ClrIssuer, SignedClrCredential } from "./clr.ts";
+import { addEddsaRdfc2022Proof, ed25519PublicKeyMultibase, type JsonLdDocument } from "./data-integrity.ts";
+import { CLR_JSONLD_CONTEXTS, CLR_V2_CONTEXT_URL, OB_V3_CONTEXT_URL, VC_V2_CONTEXT_URL } from "./jsonld-contexts.ts";
 import type { ValidatedArchive } from "./validate.ts";
 
 /** Minimum W3C Bitstring Status List length (131,072 entries = 16,384 bytes) for group privacy. */
@@ -100,7 +104,13 @@ export const ClrAssertionInput = z.discriminatedUnion("kind", [
     id: z.string().min(1).max(200),
     name: z.string().min(1).max(200),
     description: z.string().min(1).max(1000),
-    caseItemUri: z.url({ protocol: /^https$/ }).max(2048),
+    /**
+     * The CASE `CFItem` the competency is, as the district's approved standards release names it:
+     * the publisher's `https` URI, or the `urn:` the built-in catalog gives the items it ships.
+     */
+    caseItemUri: z.union([z.url({ protocol: /^https$/ }), z.string().regex(/^urn:[A-Za-z0-9][A-Za-z0-9-]{0,31}:[!-~]+$/, "expected a URN")]).refine((uri) => uri.length <= 2048),
+    /** The item's code (CASE `humanCodingScheme`, or the district's label for it), as the alignment's `targetCode`. */
+    code: z.string().min(1).max(200).optional(),
     attainedAt: z.iso.datetime(),
     /** Only `true` is asserted: AI-suggested or unreleased evidence never becomes a district assertion. */
     teacherApproved: z.boolean(),
@@ -411,8 +421,15 @@ export async function verifyClrVcJwt(
   return { valid: true, header: { alg: header.alg, kid: header.kid, typ: header.typ }, payload };
 }
 
-const OB_CONTEXT = "https://purl.imsglobal.org/spec/ob/v3p0/context-3.0.3.json";
-const VC_CONTEXT = "https://www.w3.org/ns/credentials/v2";
+const OB_CONTEXT = OB_V3_CONTEXT_URL;
+const VC_CONTEXT = VC_V2_CONTEXT_URL;
+/** The W3C Controlled Identifiers context the issuer profile names for its verification methods. Served, never resolved here. */
+const CID_CONTEXT = "https://www.w3.org/ns/cid/v1";
+
+/** The raw public key bytes of an Ed25519 JWK's `x`. */
+function rawEd25519(jwk: ClrPublicJwk): Uint8Array<ArrayBuffer> {
+  return unbase64url(jwk.x);
+}
 
 /**
  * District-owned 1EdTech CLR 2.0 / Open Badges 3.0 credential issuer (ADR-0009, ADR-0017).
@@ -488,9 +505,31 @@ export class DistrictClrIssuer implements ClrIssuer {
     };
   }
 
-  /** The issuer `Profile` served at {@link issuerId}. */
+  /** The URL of the verification method of key `kid`: under the issuer profile, which lists it. */
+  verificationMethodId(kid: string): string {
+    return `${this.issuerId}#${kid}`;
+  }
+
+  /**
+   * The issuer `Profile` served at {@link issuerId}. It is also the controller document of every
+   * key's verification method (W3C Controlled Identifiers 1.0): each key as a `Multikey`, with only
+   * the unrevoked ones under `assertionMethod`, so an `eddsa-rdfc-2022` proof's verification method
+   * dereferences to a key the issuer controls.
+   */
   issuerProfile(): Record<string, unknown> {
-    return { "@context": [VC_CONTEXT, OB_CONTEXT], ...this.#profile() };
+    const verificationMethod = this.#published.map((entry) => ({
+      id: this.verificationMethodId(entry.kid),
+      type: "Multikey",
+      controller: this.issuerId,
+      publicKeyMultibase: ed25519PublicKeyMultibase(rawEd25519(entry.publicJwk)),
+    }));
+    return {
+      "@context": [VC_CONTEXT, OB_CONTEXT, CID_CONTEXT],
+      ...this.#profile(),
+      verificationMethod,
+      // A revoked key stays listed, so it is recognized, but asserts nothing.
+      assertionMethod: this.#published.filter((entry) => !entry.revoked).map((entry) => this.verificationMethodId(entry.kid)),
+    };
   }
 
   #profile() {
@@ -551,8 +590,13 @@ export class DistrictClrIssuer implements ClrIssuer {
     return { learner: learner.data, assertions };
   }
 
-  /** Issues a signed CLR 2.0 `application/vc+jwt` credential for the approved achievements in `archive`. */
-  async issue(archive: ValidatedArchive, subject: SubjectRef): Promise<SignedClrCredential> {
+  /**
+   * Issues a signed CLR 2.0 credential for the approved achievements in `archive`: a compact
+   * `application/vc+jwt` unless `options.mediaType` asks for `application/vc+ld+json`, whose
+   * credentials (the CLR and each nested achievement) carry an embedded `eddsa-rdfc-2022` proof.
+   */
+  async issue(archive: ValidatedArchive, subject: SubjectRef, options: ClrIssueOptions = {}): Promise<SignedClrCredential> {
+    const mediaType = options.mediaType ?? "application/vc+jwt";
     const key = this.#activeKey();
     const { learner, assertions } = await this.#approved(archive, subject);
     const issuedAt = new Date(this.#now()).toISOString();
@@ -579,7 +623,8 @@ export class DistrictClrIssuer implements ClrIssuer {
 
     // Nest each signed AchievementCredential (OB 3.0) inside ClrSubject.verifiableCredential. Each
     // carries the CLR's status entry, so revoking the CLR revokes what was extracted from it too.
-    const nestedAchievements: string[] = [];
+    const nestedAchievements: (string | JsonLdDocument)[] = [];
+    const signer = { privateKey: key.privateKey, verificationMethod: this.verificationMethodId(key.kid), created: issuedAt.replace(/\.\d{3}Z$/, "Z") };
     for (const assertion of assertions) {
       const credentialId = `${this.#origin}/credentials/achievements/${crypto.randomUUID()}`;
       const achievement = assertion.kind === "course-completion"
@@ -598,7 +643,13 @@ export class DistrictClrIssuer implements ClrIssuer {
           name: assertion.name,
           description: assertion.description,
           criteria: { narrative: "Teacher-approved competency attainment recorded by the district." },
-          alignment: [{ type: ["Alignment"], targetType: "CFItem", targetUrl: assertion.caseItemUri, targetName: assertion.name }],
+          alignment: [{
+            type: ["Alignment"],
+            targetType: "CFItem",
+            targetUrl: assertion.caseItemUri,
+            targetName: assertion.name,
+            ...(assertion.code === undefined ? {} : { targetCode: assertion.code }),
+          }],
         };
       const achievementCredential = {
         "@context": [VC_CONTEXT, OB_CONTEXT],
@@ -615,15 +666,18 @@ export class DistrictClrIssuer implements ClrIssuer {
           result: [{ type: ["Result"], status: assertion.kind === "course-completion" ? "Completed" : "Attained" }],
         },
       };
-      nestedAchievements.push(await signCompactEdDsa(
-        { iss: this.issuerId, sub: pairwiseSubjectId, jti: credentialId, iat, nbf: iat, vc: achievementCredential },
-        key,
-        "vc+jwt",
-      ));
+      nestedAchievements.push(mediaType === "application/vc+ld+json"
+        ? await addEddsaRdfc2022Proof(achievementCredential, signer, CLR_JSONLD_CONTEXTS)
+        : await signCompactEdDsa(
+          { iss: this.issuerId, sub: pairwiseSubjectId, jti: credentialId, iat, nbf: iat, vc: achievementCredential },
+          key,
+          "vc+jwt",
+        ));
     }
 
     const clrCredential = {
-      "@context": [VC_CONTEXT, "https://purl.imsglobal.org/spec/clr/v2p0/context-2.0.1.json"],
+      // The OB context too: the issuer profile and the subject's IdentityObject are Open Badges terms.
+      "@context": [VC_CONTEXT, CLR_V2_CONTEXT_URL, OB_CONTEXT],
       id: clrId,
       type: ["VerifiableCredential", "ClrCredential"],
       issuer: issuerProfile,
@@ -639,6 +693,10 @@ export class DistrictClrIssuer implements ClrIssuer {
       },
     };
 
+    if (mediaType === "application/vc+ld+json") {
+      const secured = await addEddsaRdfc2022Proof(clrCredential, signer, CLR_JSONLD_CONTEXTS);
+      return { mediaType, bytes: encoder.encode(JSON.stringify(secured)) };
+    }
     const jwt = await signCompactEdDsa(
       { iss: this.issuerId, sub: pairwiseSubjectId, jti: clrId, iat, nbf: iat, vc: clrCredential },
       key,

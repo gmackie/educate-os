@@ -15,6 +15,8 @@ export * from "./validate.ts";
 export * from "./git.ts";
 export * from "./clr.ts";
 export * from "./clr-issuer.ts";
+export * from "./data-integrity.ts";
+export * from "./jsonld-contexts.ts";
 export * from "./consent.ts";
 export * from "./revocation.ts";
 export * from "./transfer.ts";

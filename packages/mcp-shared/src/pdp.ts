@@ -38,7 +38,20 @@ export type ToolPolicyRequest = {
   endpoint: string;
   /** How `tools.ts` classified the call: `read` runs as an observation, `write` is queued. */
   classification: "read" | "write";
+  /**
+   * The Workshop's user assertion for the call (`ApprovalQueue.getUserAssertion()`), when the
+   * deployment issues one to this connector. It is sent in {@link USER_ASSERTION_HEADER} and, for
+   * AuthZEN, names the subject. Never logged.
+   */
+  userAssertion?: string;
 };
+
+/**
+ * The request header carrying the Workshop's user assertion to the PDP. The PEP credential still
+ * authenticates the Worker; the assertion only names the user, and the PDP verifies it against
+ * the Workshop's published keys.
+ */
+export const USER_ASSERTION_HEADER = "workshop-user-assertion";
 
 /** A narrowing verdict. Only `allow` and `require-approval` let a call proceed. */
 export type ToolPolicyVerdict =
@@ -97,6 +110,23 @@ export function toolResourceId(endpoint: string): string | undefined {
   return id.length <= MAX_RESOURCE_CHARS ? id : undefined;
 }
 
+// The `sub` of a user assertion, read without verifying it: it came from the Workshop over RPC, and
+// the PDP verifies the signature. Undefined unless it is a well-formed compact JWS naming someone.
+function assertionSubject(assertion: string): string | undefined {
+  const parts = assertion.split(".");
+  if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))
+      || assertion.length > 4096) {
+    return undefined;
+  }
+  try {
+    const claims: unknown = JSON.parse(atob(parts[1]!.replaceAll("-", "+").replaceAll("_", "/")));
+    const sub = (claims as { sub?: unknown } | null)?.sub;
+    return typeof sub === "string" && /^[\x21-\x7e]{1,256}$/.test(sub) ? sub : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function refuseAll(reason: string): ToolPolicy {
   return { evaluate: async () => ({ outcome: "indeterminate", reason }) };
 }
@@ -130,7 +160,9 @@ async function readBoundedJson(response: Response): Promise<unknown> {
 /**
  * A {@link ToolPolicy} backed by a Gatekeeper Worker. The request carries the canonical action, the
  * endpoint as the resource, and the classification as the purpose; identity is the PEP credential,
- * which Gatekeeper verifies (its decision bodies never accept a subject asserted in JSON). Redirects
+ * which Gatekeeper verifies (its decision bodies never accept a subject asserted in JSON). A user
+ * assertion, when the request has one, travels beside it in {@link USER_ASSERTION_HEADER} for the
+ * PDP to verify, and becomes the AuthZEN subject; a malformed one refuses the call. Redirects
  * are refused, the reply is bounded, and every outcome other than a well-formed `allow`, `deny`, or
  * approval challenge is `indeterminate`.
  */
@@ -165,13 +197,20 @@ export function createGatekeeperToolPolicy(options: GatekeeperToolPolicyOptions)
         return { outcome: "indeterminate", reason: "endpoint_unrepresentable" };
       }
       const purpose = `mcp.tool.${request.classification}`;
+      const assertion = request.userAssertion;
+      const user = assertion === undefined ? undefined : assertionSubject(assertion);
+      if (assertion !== undefined && user === undefined) {
+        return { outcome: "indeterminate", reason: "user_assertion_malformed" };
+      }
 
       const url = protocol === "authzen"
         ? `${origin}/api/access/v1/evaluation`
         : `${origin}/api/tenants/${encodeURIComponent(options.tenant)}/authorize`;
       const body = protocol === "authzen"
         ? {
-            subject: { type: "service", id: options.authzenSubject },
+            subject: user === undefined
+              ? { type: "service", id: options.authzenSubject }
+              : { type: "user", id: user },
             action: { name: action },
             resource: { type: "mcp-server", id: resourceId },
             context: { purpose },
@@ -187,6 +226,7 @@ export function createGatekeeperToolPolicy(options: GatekeeperToolPolicyOptions)
             authorization: `Bearer ${options.token}`,
             "content-type": "application/json",
             accept: "application/json",
+            ...(assertion === undefined ? {} : { [USER_ASSERTION_HEADER]: assertion }),
           },
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(timeoutMs),

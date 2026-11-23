@@ -267,15 +267,32 @@ export abstract class McpFacetBase<
 
   /**
    * Asks the deployment's outbound policy about one call. Read from configuration every time, so
-   * configuring or withdrawing it applies to existing bindings at once. No policy allows.
+   * configuring or withdrawing it applies to existing bindings at once. No policy allows. The
+   * Workshop's user assertion is fetched only for a configured policy; failing to fetch one refuses,
+   * since the Workshop may have meant to name someone.
    */
   async authorizeToolCall(
     toolName: string,
     classification: "read" | "write",
+    userAssertion: () => Promise<string | null | undefined>,
   ): Promise<ToolPolicyVerdict> {
     const policy = readToolPolicy(this.env);
     if (!policy) return { outcome: "allow" };
-    const verdict = await policy.evaluate({ toolName, endpoint: this.endpoint, classification });
+    let assertion: string | null | undefined;
+    try {
+      assertion = await userAssertion();
+    } catch {
+      return this.#narrowed(toolName, {
+        outcome: "indeterminate", reason: "user_assertion_unavailable" });
+    }
+    const verdict = await policy.evaluate({
+      toolName, endpoint: this.endpoint, classification,
+      ...(typeof assertion === "string" ? { userAssertion: assertion } : {}),
+    });
+    return this.#narrowed(toolName, verdict);
+  }
+
+  #narrowed(toolName: string, verdict: ToolPolicyVerdict): ToolPolicyVerdict {
     if (verdict.outcome !== "allow") {
       // The reason and decision id are the PDP's own short codes; the call's arguments are never
       // sent to it, and never logged.
@@ -313,19 +330,20 @@ export abstract class McpFacetBase<
    * Applies an approved action without retrying an outcome-unknown write. The outbound policy is
    * asked again first, since a decision can change while a call waits for approval.
    */
-  async applyAction(action: number): Promise<void> {
+  async applyAction(action: number, _cache?: unknown, userAssertion?: string): Promise<void> {
     await this.#actions().apply(
       action, fn => this.call(fn, { retryOnExpiry: false }), this.log,
-      stored => this.#reauthorize(stored));
+      stored => this.#reauthorize(stored, userAssertion));
   }
 
   // `require-approval` is met only if the call could not have been auto-approved: it was submitted
   // with `autoApprovable: false`, so a person approved it. A record from before submissions were
-  // recorded is treated as possibly auto-approved, and as a write.
-  async #reauthorize(stored: StoredAction): Promise<void> {
+  // recorded is treated as possibly auto-approved, and as a write. `userAssertion` is the one the
+  // Workshop handed `applyAction`, since no approval queue is at hand.
+  async #reauthorize(stored: StoredAction, userAssertion: string | undefined): Promise<void> {
     if (!readToolPolicy(this.env)) return;
     const verdict = await this.authorizeToolCall(
-      stored.toolName, stored.classification ?? "write");
+      stored.toolName, stored.classification ?? "write", async () => userAssertion);
     if (verdict.outcome === "allow") return;
     if (verdict.outcome === "require-approval") {
       if (stored.autoApprovable === false) return;

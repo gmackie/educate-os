@@ -144,6 +144,12 @@ declare global {
       // Must match the frontend's VITE_WORKSHOP_BASE_PATH.
       PUBLIC_BASE_PATH?: string;
 
+      // User assertions for gatekeepers to forward to a verifier the deployment configured (see
+      // user-assertion.ts): a secret, base64 PKCS#8 P-256 key that signs them, and the
+      // comma-separated vendor ids they are issued to. Without both, none is issued.
+      USER_ASSERTION_SIGNING_KEY?: string;
+      USER_ASSERTION_AUDIENCES?: string;
+
       // The district Worker's `/api` surface (DistrictApi), which the release binds when the
       // instance installs a district (scripts/release/manifest-lib.ts SERVICE_PACKAGES). It grants
       // nothing by itself: each request carries the person's own Access assertion. Unbound, "Ask AI

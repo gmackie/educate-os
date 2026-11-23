@@ -2,8 +2,9 @@
 
 - Status: **Proposed.** It needs the decision of a district governance owner. Engineering can't
   accept it alone. An opt-in implementation exists (2026-11-22, see
-  [Implementation](#implementation-opt-in-2026-11-22)); it is off in every district until that
-  district configures it, and it departs from the recommendation in the ways listed there.
+  [Implementation](#implementation-opt-in-2026-11-22)) covering A1, A2, L3, P1 and the guardian
+  route; it is off in every district until that district configures it, and it departs from the
+  recommendation in the ways listed there.
 - Date: 2026-10-21
 - Issue: SCHO-91 (follow-up of SCHO-32). Code seam: `ClrIssuer` in
   `packages/educateos-portability/src/clr.ts`.
@@ -183,14 +184,56 @@ What follows the recommendation:
 - **Custody: K1.** A dedicated Ed25519 key in a Worker secret (`CLR_SIGNING_KEY`, a private JWK).
   Rotation adds the old public key to `CLR_RETIRED_KEYS`, which stays published; a compromised key
   is marked `revoked` there, stays published, and nothing it signed verifies.
-- **Achievements: A1 only so far, teacher-released.** A class of a completed term is asserted as
-  a course completion when a teacher approved at least one official grade for the learner in it;
-  the grade itself (A3) is never asserted. Anything not teacher-approved is left out, and with
-  nothing left there is no credential. **A2 is not produced:** the district has no rule yet for a
-  teacher-approved "attained" competency, so its resolver offers none.
+- **Achievements: A1 and A2, teacher-released only.** A class of a completed term is asserted as a
+  course completion when a teacher approved at least one official grade for the learner in it; the
+  grade itself (A3) is never asserted. A competency is asserted when a teacher of the class
+  approved a competency attainment record (`packages/educateos-district-app/src/competency-attainment.ts`):
+  - the record names an actively enrolled student, one of the learning goals the district approved
+    for the class (an item of an approved standards release, as `teacher.learningGoals` offers
+    them), and, as evidence, the student's own submissions to the class by ID only;
+  - the district's rule for "attained" is a teacher's direct judgement: only a teacher of the class
+    acting directly over HTTP records or approves one (`competency.attainment.teacher-direct`). A
+    co-teacher, an administrator, and every agent or MCP tool only suggests one
+    (`competency.attainment.needs-teacher-review`), which is kept and counts for nothing until a
+    teacher approves it. A student can never record their own. Every decision is audited under the
+    record's ID;
+  - a teacher withdraws a record, which is kept and no longer asserted; writes stop once the term is
+    completed, as for official grades;
+  - the CLR asserts each approved record as a `Competency` aligned to its CASE `CFItem`
+    (`targetUrl` the item's URI, `targetCode` its code). The built-in catalog names its items with
+    `urn:educateos:catalog:` URIs rather than publisher `https` URLs; OB 3.0 types `targetUrl` as a
+    URL, so a strict validator may flag them until the catalog carries the publishers' item URLs.
+
+  Anything not teacher-approved is left out, and with nothing left there is no credential.
 - **Identifier: L3.** The roster's `sourcedId` as a `oneRosterSourcedId` `IdentityObject`, hashed
   with a fresh salt per credential, beside a pairwise `urn:uuid:` subject ID (L5) for the JWT `sub`.
   A learner no roster imported gets no credential.
+- **Proof: P1, on request.** The request's `mediaType` picks `application/vc+ld+json`: the CLR and
+  each nested `AchievementCredential` carry an embedded `eddsa-rdfc-2022` `DataIntegrityProof`
+  (`packages/educateos-portability/src/data-integrity.ts`), purpose `assertionMethod`, signed with
+  the same Ed25519 key. Canonicalization (RDFC-1.0) and JSON-LD expansion are Digital Bazaar's
+  `jsonld` 9 (with its `rdf-canonize`), in safe mode, with the VC 2.0, Open Badges 3.0.3 and CLR
+  2.0.1 contexts bundled (`jsonld-contexts.ts`, each checked against the digest of the document
+  as retrieved) and any other context refused, so nothing is fetched. The Worker imports the
+  package's prebuilt browser bundle (about 164 KB minified, 49 KB gzipped), because its Node entry
+  pulls in an HTTP client that a Worker cannot start. The proof's verification method is
+  `<issuer profile>#<kid>`, and the issuer profile now lists every key as a `Multikey` with the
+  unrevoked ones under `assertionMethod` (W3C Controlled Identifiers 1.0), so it dereferences. The
+  tests reproduce the W3C `eddsa-rdfc-2022` test vector exactly, and Digital Bazaar's verifier
+  (`jsonld-signatures`, `@digitalbazaar/data-integrity`, `@digitalbazaar/eddsa-rdfc-2022-cryptosuite`,
+  test-only) verifies the district's CLRs and refuses tampered ones and ones signed by a revoked key.
+- **Who requests: the learner, or a minor's guardian.** EducateOS holds no birth dates, so the
+  district's guardian relationships (ADR-0012) say who is below its self-consent age: a learner is
+  a minor while an active relationship, within its dates, records that the guardian needs no consent
+  from them (`consent: not-required`, the default). Such a learner's own request is refused; the
+  guardian requests and holds the credential (`guardian.childClr`) through that relationship in
+  force, issued over an archive that holds none of the child's work, with only the achievements of
+  classes whose official grades the relationship lets the guardian read, each decided by the policy
+  engine (`guardian.child.read`) and audited with the relationship. Once the student's rights are
+  theirs, the district records the relationship's consent as `granted`, and the learner requests
+  their own. A district all of whose learners are below its self-consent age sets
+  `DISTRICT_CONFIG.clr.selfService: "none"`, so no learner whose guardian is not yet recorded is
+  served as an eligible one.
 - **Revocation.** A Bitstring Status List of 131,072 entries in the district's object, indices
   allocated at random, published as a signed `BitstringStatusListCredential` whose `encodedList`
   is GZIP-compressed and multibase base64url, as Bitstring Status List 1.0 requires. Each nested
@@ -198,20 +241,21 @@ What follows the recommendation:
   administrator revokes (`admin.revokeClr`, rule `admin.district.credentials`), audited by the
   credential's ID only. No refresh service.
 - **Publication.** `/.well-known/did.json` (`did:web`, every key's `controller` the issuer profile
-  `https://<origin>/credentials/issuer`) and the status list are served on the district's origin
-  with no sign-in; the one-origin installer exempts them from Access when `clr` is configured.
+  `https://<origin>/credentials/issuer`), the issuer profile and the status list are served on the
+  district's origin with no sign-in; the one-origin installer exempts them from Access when `clr`
+  is configured.
 
 Where it departs, for the governance owner to accept or send back:
 
-1. **Proof format.** Credentials are compact VC-JWTs signed `EdDSA` with the Ed25519 key, not the
-   recommended `eddsa-rdfc-2022` Data Integrity proof (P1), which needs an RDF canonicalization
-   dependency that has not been reviewed. CLR 2.0 names `RS256` as the VC-JWT minimum, so a
-   verifier that supports only `RS256` cannot check these; that, or adding P1, is open.
+1. **Default proof format.** A request that names no format still gets a compact VC-JWT signed
+   `EdDSA`, for compatibility with the first release; the recommended P1 proof is opt-in per
+   request. CLR 2.0 names `RS256` as the VC-JWT minimum, so a verifier that supports only `RS256`
+   cannot check the JWTs. The status list credential is still a VC-JWT in either case.
 2. **JWK Set path.** It is `/credentials/jwks.json`, not `/.well-known/jwks.json`, which the
    built-in MCP OAuth server already serves with its own access-token keys.
-3. **Who requests.** The learner requests their own CLR, with exactly the authorization of their
-   archive export (`student.exportArchive`: the student surface, as themselves). The guardian
-   route for a learner below the self-consent age is not built.
+3. **Minority from relationships, not ages.** Who is a minor is the district's guardian record,
+   not an age compared with a self-consent age: a minor with no guardian relationship recorded is
+   served as an eligible learner unless the district sets `selfService: "none"`.
 
 ## Decisions needed from the district governance owner
 

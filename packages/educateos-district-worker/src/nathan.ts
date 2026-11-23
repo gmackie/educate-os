@@ -10,17 +10,6 @@ import type { RequestVerifier } from "@educateos/district-app";
 /** Optional request header Nathan Gateway or an edge proxy puts a verified Nathan access JWT in. */
 export const NATHAN_ASSERTION_HEADER = "x-nathan-jwt-assertion";
 
-/** Optional same-account `NathanVerifier` service binding session/access check. */
-export interface NathanGatewayBinding {
-  verifyRequest?(request: Request): Promise<{
-    authenticated: boolean;
-    issuer?: string;
-    sub?: string;
-    principalKind?: "user" | "machine" | "agent";
-    email?: string;
-  }>;
-}
-
 /** Configuration for {@link nathanRequestVerifier}. */
 export interface NathanVerifierOptions {
   /** Exact Nathan OIDC token issuer, e.g. `https://login.northfield.example/api/auth`. */
@@ -35,8 +24,6 @@ export interface NathanVerifierOptions {
   readonly maxLifetimeSeconds?: number;
   /** Optional custom JWKS resolver (for tests). */
   readonly keys?: JWTVerifyGetKey;
-  /** Optional same-account `NathanVerifier` binding. */
-  readonly binding?: NathanGatewayBinding;
   /** Called with each verified identity and optional email hint (for one-time bootstrapAdmin linking). */
   readonly onVerified?: (identity: VerifiedIdentity, email: string | undefined) => Promise<void>;
   /** Clock in milliseconds. */
@@ -65,9 +52,12 @@ function extractNathanToken(request: Request): string | undefined {
 }
 
 /**
- * Verifies Nathan RFC 9068 `at+jwt` assertions (NATH-15) or same-account `NathanVerifier` binding
- * responses into an ADR-0003 {@link VerifiedIdentity}. Never reads token `roles` claims and never
- * accepts ID tokens (`typ` must be `at+jwt`).
+ * Verifies Nathan RFC 9068 `at+jwt` access tokens (NATH-15) into an ADR-0003
+ * {@link VerifiedIdentity}. Never reads token `roles` claims and never accepts ID tokens (`typ` must
+ * be `at+jwt`). Nathan's `NathanVerifier` entrypoint has no request-verification method, and its
+ * session cookie is host-only on Nathan's origin, so a district verifies the token itself.
+ * DPoP-bound tokens (`cnf`) are refused: this verifier checks no proof of possession, so accepting
+ * one as a bearer token would drop the binding Nathan put on it.
  */
 export function nathanRequestVerifier(options: NathanVerifierOptions): RequestVerifier {
   const issuerUrl = new URL(options.issuer);
@@ -85,28 +75,6 @@ export function nathanRequestVerifier(options: NathanVerifierOptions): RequestVe
   const now = options.now ?? Date.now;
 
   return async (request: Request): Promise<VerifiedIdentity | undefined> => {
-    if (typeof options.binding?.verifyRequest === "function") {
-      try {
-        const res = await options.binding.verifyRequest(request);
-        if (
-          res.authenticated &&
-          res.issuer === options.issuer &&
-          typeof res.sub === "string" && res.sub.length > 0
-        ) {
-          const credential = res.principalKind === "machine" ? "service" : "person";
-          const identity: VerifiedIdentity = {
-            issuer: options.issuer,
-            subject: credential === "service" ? `nathan-machine:${res.sub}` : res.sub,
-            credential,
-          };
-          await options.onVerified?.(identity, res.email);
-          return identity;
-        }
-      } catch {
-        // Fall through to fail-closed JWT verification or undefined.
-      }
-    }
-
     const token = extractNathanToken(request);
     if (token === undefined || token.length > 16_384) return undefined;
 
@@ -126,13 +94,14 @@ export function nathanRequestVerifier(options: NathanVerifierOptions): RequestVe
       return undefined;
     }
 
-    const { sub, iat, exp, principal_kind: kind } = payload;
+    const { sub, iat, exp, principal_kind: kind, cnf } = payload;
     const nowSeconds = now() / 1000;
     if (
       typeof sub !== "string" || sub === "" ||
       typeof iat !== "number" || typeof exp !== "number" ||
       iat > nowSeconds + CLOCK_SKEW_SECONDS ||
-      exp - iat > maxLifetimeSeconds
+      exp - iat > maxLifetimeSeconds ||
+      cnf !== undefined
     ) {
       return undefined;
     }
