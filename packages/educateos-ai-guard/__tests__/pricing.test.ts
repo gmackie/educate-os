@@ -204,6 +204,28 @@ async function unknownCost(guard: AiCallGuardService, aiGatewayLogId: string | u
   return call.callId;
 }
 
+describe("the district's read of the ledger (EducateOsAiUsage)", () => {
+  it("reports the district ledger's usage and month's cost, naming its district, with no content", async () => {
+    const ledger = env.AI_LEDGER.getByName(config.districtId);
+    const guard = new AiCallGuardService({ config, ledger, resolver: new StaticGuardContextResolver(config), hallMonitor: null, gatewayLogs: null });
+    const before = await env.AI_GUARD_USAGE.usageReport();
+    const costBefore = await env.AI_GUARD_USAGE.costSummary();
+    const call = await admitted(guard);
+    await guard.afterModelCall({ callId: call.callId, status: "completed", usage: USAGE });
+
+    const after = await env.AI_GUARD_USAGE.usageReport();
+    expect(after.districtId).toBe(config.districtId);
+    expect(after.report.district.requests).toBe(before.report.district.requests + 1);
+    expect(after.report.district.inputTokens).toBe(before.report.district.inputTokens + USAGE.input);
+    const principalId = (await ledger.request(call.callId))!.reservation.principalId;
+    expect(after.report.byPrincipal[principalId]!.requests).toBe((before.report.byPrincipal[principalId]?.requests ?? 0) + 1);
+
+    const cost = await env.AI_GUARD_USAGE.costSummary();
+    expect(cost).toMatchObject({ districtId: config.districtId, summary: { period: billingPeriodOf(new Date().toISOString()), requests: costBefore.summary.requests + 1 } });
+    expect(JSON.stringify([after, cost])).not.toMatch(/@/);
+  });
+});
+
 describe("nightly reconciliation", () => {
   it("settles unknown costs from their gateway logs once, and records the month's snapshot idempotently", async () => {
     const gateway = new FakeGatewayLogs();

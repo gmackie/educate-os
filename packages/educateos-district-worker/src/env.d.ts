@@ -7,6 +7,11 @@ declare namespace Cloudflare {
     PLANNER_AI?: import("./planner-runtime.ts").PlannerModelBinding;
     /** Mandatory existing EducateOsAiCallGuard entrypoint when planner AI is enabled. */
     PLANNER_AI_GUARD?: import("./planner-runtime.ts").PlannerGuardBinding;
+    /**
+     * The AI call guard's `EducateOsAiUsage` entrypoint, whose ledger holds the Workshop's AI spend
+     * for this district. With it, the administrator's AI usage and cost reports include that spend.
+     */
+    AI_GUARD_USAGE?: import("@educateos/district-app").GuardLedgerReader;
     /** Optional installer binding to the configured Workshop's WorkshopAssessmentReleases entrypoint. */
     WORKSHOP_ASSESSMENT_RELEASES?: import("./district.ts").DistrictSeams["workshopReleases"];
     /** The district's configuration as JSON (see `DistrictWorkerConfig` in config.ts). */

@@ -20,6 +20,7 @@ import {
   type RequestRecord,
   type ReserveResult,
   type SettleResult,
+  type UsageReport,
   type UsdNano,
   type VoidResult,
 } from "@educateos/ai-governance";
@@ -202,6 +203,19 @@ export class DistrictAiLedger extends DurableObject<Cloudflare.Env> {
     if (previous !== undefined && JSON.stringify(previous) === JSON.stringify(snapshot)) return { written: false, snapshot };
     await this.ctx.storage.put(key, snapshot);
     return { written: true, snapshot };
+  }
+
+  /** Usage and cost per principal, offering, pool and model, with the district total (`AiLedger.report`). */
+  async report(): Promise<UsageReport> {
+    return this.#current().report();
+  }
+
+  /**
+   * This month's cost summary (`AiLedger.costSummary`), with the configured Cloudflare account's
+   * allowance and plan fee when there is one, as the nightly snapshot records it.
+   */
+  async costSummary(): Promise<AiCostSummary> {
+    return this.#current().costSummary(readGuardConfig(this.env.AI_GUARD_CONFIG).cloudflareAccount);
   }
 
   /** The month's last recorded allocation snapshot, if any. */

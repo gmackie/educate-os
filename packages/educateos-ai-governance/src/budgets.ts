@@ -414,6 +414,34 @@ export function costSummary(input: {
   };
 }
 
+/** Why a merged cost summary has no net estimate when both ledgers were used. */
+export const SPLIT_LEDGER_NET_REASON =
+  "This month's AI use is recorded in more than one ledger, so the account's allowances and plan fee cannot be shared out between them. Only the gross model cost is shown.";
+
+/**
+ * One {@link AiCostSummary} for two ledgers of the same district and month, such as the district
+ * app's own and the AI call guard's. Counts and amounts are summed. A net estimate cannot be summed
+ * (an account's allowance and plan fee are shared by all its usage), so the net is the used
+ * ledger's when only one was used this month, and otherwise unavailable. Summaries of different
+ * months cannot be merged.
+ */
+export function mergeCostSummaries(a: AiCostSummary, b: AiCostSummary): AiCostSummary {
+  if (a.period !== b.period) throw new Error(`cannot merge cost summaries of ${a.period} and ${b.period}`);
+  const used = (summary: AiCostSummary) =>
+    summary.requests > 0 || usdNanoValue(summary.heldUsdNano) !== 0n || usdNanoValue(summary.reconciliationAdjustmentUsdNano) !== 0n;
+  const net: NetEstimate = !used(b) ? a.net : !used(a) ? b.net : { status: "unavailable", reason: SPLIT_LEDGER_NET_REASON };
+  return {
+    period: a.period,
+    requests: a.requests + b.requests,
+    grossModelCostUsdNano: usdNano(usdNanoValue(a.grossModelCostUsdNano) + usdNanoValue(b.grossModelCostUsdNano)),
+    reconciliationAdjustmentUsdNano: signedUsdNano(usdNanoValue(a.reconciliationAdjustmentUsdNano) + usdNanoValue(b.reconciliationAdjustmentUsdNano)),
+    heldUsdNano: usdNano(usdNanoValue(a.heldUsdNano) + usdNanoValue(b.heldUsdNano)),
+    unknownCostRequests: a.unknownCostRequests + b.unknownCostRequests,
+    safetySpendUsdNano: usdNano(usdNanoValue(a.safetySpendUsdNano) + usdNanoValue(b.safetySpendUsdNano)),
+    net,
+  };
+}
+
 function netEstimate(events: readonly AiUsageEvent[], account: CloudflareAccountFacts, period: BillingPeriod): NetEstimate {
   const report = allocateCloudflareAccounts({ month: period, accounts: [account], events: accountUsageFrom(events, account, period) });
   const allocated = report.accounts[0]!;

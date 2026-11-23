@@ -20,6 +20,13 @@ The ledger is `DistrictAiLedger`, a SQLite Durable Object holding an `AiLedger` 
 `@educateos/ai-governance/durable-object-store` (SCHO-73). There is one object per district, named
 by its district ID, and the guard reaches it through `ctx.exports`.
 
+The district Worker reads the ledger back through the `EducateOsAiUsage` entrypoint, bound to it
+as `AI_GUARD_USAGE` (`GuardLedgerReader` in `@educateos/district-app`). Its `usageReport()` and
+`costSummary()` return the ledger's `AiLedger.report` and this month's `AiLedger.costSummary`,
+each with the configured district ID, so the administrator's `GET /api/admin/ai/usage` and
+`/api/admin/ai/cost-summary` include the Workshop's spend. The district adds them to its own
+ledger's only when that ID is its own. Both are content-free. No other Worker binds the entrypoint.
+
 ## Release and configuration
 
 The release manifest has a `service` kind for this Worker (see `SERVICE_PACKAGES` in
@@ -361,6 +368,13 @@ alongside the gatekeepers and the backend's `AI_CALL_GUARD` is pointed at it.
   binding and matching policy configuration together; configured snapshots remain supported.
 - Importing the provider's and Cloudflare's bills on a schedule, and reading the nightly
   allocation snapshot from the admin console.
+- The admin console's funding, projection and refusal views. `AI_GUARD_USAGE` carries usage and
+  cost only: `GET /api/admin/ai/funding` and `/projection` still describe the district's own pools
+  (`DISTRICT_CONFIG.fundingPools`), not the guard's (`AI_GUARD_CONFIG.fundingPools`), which decide
+  the Workshop's calls; and a refused call is not recorded in the ledger, so no report shows why a
+  principal was refused. Either the guard reads its pools from the district (one set of pools,
+  edited in the console), or the entrypoint grows a funding report; the first avoids two sources
+  of truth.
 - Teaching the deploy service to set a worker's `crons`. Until then, the guard's Cron Trigger must
   be added by hand on an installed guard.
 - Keeping coaching across an agent turn's later steps, which the guard sees only as tool results.

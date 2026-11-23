@@ -524,6 +524,7 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
         ...(this.env.WORKSHOP_ASSESSMENT_RELEASES === undefined ? {} : {
           workshopReleases: this.env.WORKSHOP_ASSESSMENT_RELEASES,
         }),
+        ...(this.env.AI_GUARD_USAGE === undefined ? {} : { guardLedger: this.env.AI_GUARD_USAGE }),
         // SCHO-232: a configuration head policy cannot read is passed over; say so, once per revision.
         onUnreadableConfigRevision: (revisionId) => logger.error("a configuration revision cannot be read; policy falls back to the revision before it", {
           event: "config.revision.unreadable",

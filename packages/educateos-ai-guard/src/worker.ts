@@ -13,6 +13,8 @@ import type {
   AiCallOutcome,
   AiCallOutputDecision,
 } from "@gadgets/workshop-shared/ai-call-guard";
+import type { AiCostSummary, UsageReport } from "@educateos/ai-governance";
+import type { GuardLedgerReader } from "@educateos/district-app/guard-directory";
 import { readGuardConfig, type GuardConfig } from "./config.ts";
 import { reportUnfundedOfferedModels } from "./coverage.ts";
 import { configuredGuardDirectory, DistrictGuardContextResolver, StaticGuardContextResolver, type GuardContextResolver } from "./context.ts";
@@ -51,6 +53,26 @@ export class EducateOsAiCallGuard extends WorkerEntrypoint<Cloudflare.Env> imple
       hallMonitor: hallMonitorClient(this.env, config),
       gatewayLogs: gatewayLogSource(this.env),
     });
+  }
+}
+
+/**
+ * The `AI_GUARD_USAGE` entrypoint for the district Worker: the district ledger's usage and cost
+ * reports, for the district administrator's AI reports (`GuardLedgerReader` in
+ * `@educateos/district-app`). Read-only and content-free. Bind it to the district Worker alone.
+ */
+@validateRpc()
+export class EducateOsAiUsage extends WorkerEntrypoint<Cloudflare.Env> implements GuardLedgerReader {
+  /** The ledger's usage report, with the district it is for. */
+  async usageReport(): Promise<{ districtId: string; report: UsageReport }> {
+    const { districtId } = readGuardConfig(this.env.AI_GUARD_CONFIG);
+    return { districtId, report: await this.ctx.exports.DistrictAiLedger.getByName(districtId).report() };
+  }
+
+  /** The ledger's cost summary for this month, with the district it is for. */
+  async costSummary(): Promise<{ districtId: string; summary: AiCostSummary }> {
+    const { districtId } = readGuardConfig(this.env.AI_GUARD_CONFIG);
+    return { districtId, summary: await this.ctx.exports.DistrictAiLedger.getByName(districtId).costSummary() };
   }
 }
 

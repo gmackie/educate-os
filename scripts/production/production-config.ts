@@ -114,6 +114,14 @@ export const EDUCATEOS_DISTRICT_BINDING: ServiceBinding =
 export const GUARD_DISTRICT_BINDING: ServiceBinding =
     { binding: "EDUCATEOS_DISTRICT", service: DISTRICT_PACKAGE, entrypoint: "DistrictGuardDirectory" };
 
+/**
+ * The district's `AI_GUARD_USAGE`: the guard's `EducateOsAiUsage` entrypoint, so the district
+ * administrator's AI usage and cost reports include the Workshop's spend, which the guard's ledger
+ * holds rather than the district's. Read-only and content-free; no other Worker binds it.
+ */
+export const DISTRICT_GUARD_USAGE_BINDING: ServiceBinding =
+    { binding: "AI_GUARD_USAGE", service: AI_GUARD_PACKAGE, entrypoint: "EducateOsAiUsage" };
+
 /** One long-lived instance: where it runs and the account resources its Workers bind. */
 export interface ProductionInstance {
   /** The public hostname: the router's custom domain. Every other URL derives from it. */
@@ -585,7 +593,7 @@ export function buildProductionConfigs({
       } else {
         asDistrict(config, hostnames, vars);
       }
-      config.services = [{ binding: "HALL_MONITOR", service: instance.aiGuard.hallMonitorService }];
+      config.services = [{ binding: "HALL_MONITOR", service: instance.aiGuard.hallMonitorService }, DISTRICT_GUARD_USAGE_BINDING];
     } else {
       throw new Error(`cannot build a production config for package: ${pkgName}`);
     }

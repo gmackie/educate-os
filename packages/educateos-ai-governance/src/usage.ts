@@ -154,6 +154,37 @@ function addAdjustment(totals: UsageTotals, adjustment: AdjustmentEntry): void {
   totals.totalUsdNano = addUsdNano(totals.totalUsdNano, adjustment.deltaUsdNano);
 }
 
+function addTotals(totals: UsageTotals, other: UsageTotals): void {
+  totals.requests += other.requests;
+  totals.attempts += other.attempts;
+  totals.unknownCostRequests += other.unknownCostRequests;
+  totals.inputTokens += other.inputTokens;
+  totals.outputTokens += other.outputTokens;
+  totals.cacheReadTokens += other.cacheReadTokens;
+  totals.cacheWriteTokens += other.cacheWriteTokens;
+  totals.usageUsdNano = addUsdNano(totals.usageUsdNano, other.usageUsdNano);
+  totals.adjustmentUsdNano = addUsdNano(totals.adjustmentUsdNano, other.adjustmentUsdNano);
+  totals.totalUsdNano = addUsdNano(totals.totalUsdNano, other.totalUsdNano);
+}
+
+/**
+ * One {@link UsageReport} for several ledgers of the same district, such as the district app's
+ * own and the AI call guard's: every row is the sum of that row in each report. The ledgers must
+ * be disjoint (no request settled in two), which separate ledgers are by construction.
+ */
+export function mergeUsageReports(...reports: readonly UsageReport[]): UsageReport {
+  const merged = usageReport([], []);
+  for (const report of reports) {
+    addTotals(merged.district, report.district);
+    addTotals(merged.personal, report.personal);
+    addTotals(merged.unattributed, report.unattributed);
+    for (const key of ["byPrincipal", "byOffering", "byPool", "byModel"] as const) {
+      for (const [id, totals] of Object.entries(report[key])) addTotals(row(merged[key], id), totals);
+    }
+  }
+  return merged;
+}
+
 /** Builds a {@link UsageReport} from usage events and reconciliation adjustments. */
 export function usageReport(events: Iterable<AiUsageEvent>, adjustments: Iterable<AdjustmentEntry>): UsageReport {
   const report: UsageReport = {

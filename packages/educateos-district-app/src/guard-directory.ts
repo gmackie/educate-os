@@ -6,7 +6,7 @@ import { z } from "zod";
 import { GradeBand, roleAssignmentInForce, EducateOsError, SchoolRole, type DistrictDirectorySnapshot, type PrincipalId } from "@educateos/contracts";
 import { createWorkshopUserResolver, WorkshopUserKey, type WorkshopUserLink, type WorkshopUserPrincipal } from "@educateos/identity";
 import type { Workspace } from "@educateos/workspaces";
-import { AiPrincipal, AiWorkspaceContext } from "@educateos/ai-governance";
+import { AiPrincipal, AiWorkspaceContext, type AiCostSummary, type UsageReport } from "@educateos/ai-governance";
 
 /** Whom the guard asks about: the kernel-authenticated Workshop user, and the workspace of the call. */
 export const GuardSubjectRequest = z.strictObject({
@@ -71,6 +71,22 @@ export interface GuardDirectory {
    * (display name, email) stripped: `ledgerDirectory` of the current snapshot.
    */
   ledgerDirectory(): Promise<DistrictDirectorySnapshot>;
+}
+
+/**
+ * The AI call guard's ledger, as the district's administrator reports read it. The guard reserves
+ * and settles the Workshop's model calls (teachers' and students' AI workspaces, planner AI) on its
+ * own ledger, so without this the district's AI usage and cost reports leave that spend out. The
+ * district binds the guard's `EducateOsAiUsage` entrypoint as `AI_GUARD_USAGE` and reads it only
+ * behind `requireDistrict("read", "ai-budget")`. Each answer names the district the guard's ledger
+ * is for, which the district checks against its own: a guard configured for another district (an
+ * operator-only synthetic ledger) is not this district's spend. Content-free: IDs, counts, amounts.
+ */
+export interface GuardLedgerReader {
+  /** The guard ledger's usage report (`AiLedger.report`). */
+  usageReport(): Promise<{ districtId: string; report: UsageReport }>;
+  /** The guard ledger's cost summary for its current month (`AiLedger.costSummary`). */
+  costSummary(): Promise<{ districtId: string; summary: AiCostSummary }>;
 }
 
 /** The district records a {@link GuardSubject} is derived from. */

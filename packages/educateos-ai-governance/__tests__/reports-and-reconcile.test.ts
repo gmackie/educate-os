@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { parseCostExportCsv, parseCostExportJson, sumUsdNano, type UsageReport, type UsageTotals } from "../src/index.ts";
+import {
+  mergeCostSummaries, mergeUsageReports, NO_ACCOUNT_FACTS_REASON, parseCostExportCsv, parseCostExportJson, SPLIT_LEDGER_NET_REASON, sumUsdNano, usageReport,
+  type AdjustmentEntry, type AiCostSummary, type UsageReport, type UsageTotals,
+} from "../src/index.ts";
 import { AMARA, BIO_FALL, c, DMITRI, ELENA, ENG9, harness, MINI, MORGAN, paid, PERSONAL, SONNET, tokens, USHIST } from "./setup.ts";
 
 function sum(rows: Iterable<UsageTotals>, field: keyof UsageTotals): number | string {
@@ -66,6 +69,46 @@ describe("usage reports", () => {
     // Pool balances agree with the report's per-pool totals.
     const balances = await ledger.poolBalances("2026-10");
     for (const [poolId, totals] of Object.entries(report.byPool)) expect(balances[poolId]!.chargedUsdNano).toBe(totals.totalUsdNano);
+  });
+});
+
+describe("merged usage reports", () => {
+  it("equal the report of both ledgers' events and adjustments together", async () => {
+    const { ledger } = await aMonthOfUse();
+    await ledger.reconcile("bill-1", [{ requestId: "req-a1", day: "2026-10-05", model: SONNET, costUsdNano: c(45) }]);
+    const events = await ledger.usageEvents();
+    const adjustments = (await ledger.entries()).filter((entry): entry is AdjustmentEntry => entry.type === "adjustment");
+    expect(adjustments).toHaveLength(1);
+    const whole = await ledger.report();
+    // Two ledgers splitting the month's events, one holding the adjustment, report as one ledger does.
+    const merged = mergeUsageReports(usageReport(events.slice(0, 3), []), usageReport(events.slice(3), adjustments));
+    expect(merged).toStrictEqual(whole);
+    expectBreakdownsReconcile(merged);
+    expect(mergeUsageReports(whole, usageReport([], []))).toStrictEqual(whole);
+    expect(mergeUsageReports(whole, whole).byPrincipal["prn_nf-student-amara"]).toMatchObject({ requests: 6, inputTokens: 14_600 });
+  });
+});
+
+describe("merged cost summaries", () => {
+  const empty = { period: "2026-10", requests: 0, grossModelCostUsdNano: "0", reconciliationAdjustmentUsdNano: "0", heldUsdNano: "0", unknownCostRequests: 0, safetySpendUsdNano: "0" } as const;
+  const estimated: AiCostSummary["net"] = { status: "estimated", accountId: "acct-1", grossUsageUsdNano: c(5), freeAllowanceAppliedUsdNano: c(1), planFeeUsdNano: c(500), netEstimatedUsdNano: c(504), allocations: [], unknownCostRequests: 0 };
+  const unavailable = { status: "unavailable", reason: NO_ACCOUNT_FACTS_REASON } as const;
+
+  it("sum every count and amount", () => {
+    const a = { ...empty, requests: 2, grossModelCostUsdNano: c(10), reconciliationAdjustmentUsdNano: "-5", heldUsdNano: c(1), unknownCostRequests: 1, safetySpendUsdNano: c(2), net: unavailable } as AiCostSummary;
+    const b = { ...empty, requests: 3, grossModelCostUsdNano: c(20), reconciliationAdjustmentUsdNano: "7", heldUsdNano: c(3), safetySpendUsdNano: c(1), net: unavailable } as AiCostSummary;
+    expect(mergeCostSummaries(a, b)).toStrictEqual({
+      period: "2026-10", requests: 5, grossModelCostUsdNano: c(30), reconciliationAdjustmentUsdNano: "2", heldUsdNano: c(4), unknownCostRequests: 1, safetySpendUsdNano: c(3),
+      net: { status: "unavailable", reason: SPLIT_LEDGER_NET_REASON },
+    });
+  });
+
+  it("keep the used ledger's net estimate when only one was used, and refuse to merge different months", () => {
+    const used = { ...empty, requests: 4, grossModelCostUsdNano: c(5), net: estimated } as AiCostSummary;
+    const unused = { ...empty, net: unavailable } as AiCostSummary;
+    expect(mergeCostSummaries(unused, used).net).toStrictEqual(estimated);
+    expect(mergeCostSummaries(used, unused).net).toStrictEqual(estimated);
+    expect(() => mergeCostSummaries(used, { ...unused, period: "2026-11" } as AiCostSummary)).toThrow(/cannot merge/);
   });
 });
 

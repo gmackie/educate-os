@@ -199,7 +199,11 @@ test("the district Worker has its own custom domains, serves the UIs as assets a
     // The analytics service an administrator may turn on (SCHO-350); off until one does.
     PRODUCT_ANALYTICS: DEMO_PRODUCT_ANALYTICS,
   });
-  assert.deepEqual(district.services, [{ binding: "HALL_MONITOR", service: "hall-monitor" }]);
+  // The administrator's AI reports read the Workshop's spend from the guard's ledger.
+  assert.deepEqual(district.services, [
+    { binding: "HALL_MONITOR", service: "hall-monitor" },
+    { binding: "AI_GUARD_USAGE", service: AI_GUARD_PACKAGE, entrypoint: "EducateOsAiUsage" },
+  ]);
   assert.deepEqual(district.triggers, { crons: ["7 * * * *", "0 14 * * SUN"] });
   assert.deepEqual(district.send_email, [{ name: "SEND_EMAIL" }]);
   // The EducateOS connector binds it (SCHO-218), the backend for its principal bindings (SCHO-259)
