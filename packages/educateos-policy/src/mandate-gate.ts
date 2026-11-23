@@ -44,9 +44,10 @@ export interface VerifiedClientGrant {
   /** When the token expires, in Unix milliseconds. */
   expiresAt: number;
   /**
-   * The RFC 7638 thumbprint of a proof-of-possession key the transport verified (DPoP `cnf.jkt`).
-   * Absent for bearer tokens: the chain's holder key is then not independently proven, so the
-   * delegate is bound by `client_id` alone.
+   * The RFC 7638 thumbprint of the proof-of-possession key the transport verified: the token's
+   * `cnf.jkt`, proven by an RFC 9449 DPoP proof on this very request. Given, the chain's leaf
+   * delegate must name exactly this key. Absent for bearer tokens: the holder key is then not
+   * independently proven, so the delegate is bound by `client_id` alone.
    */
   keyThumbprint?: string;
 }
@@ -119,6 +120,8 @@ export class AttestMandateGate {
       const ports = this.#options.ports;
       const chain = await verifyMandateChain(call.mandates as readonly string[], ports);
       const leaf = chain.mandates[chain.mandates.length - 1]!;
+      // A DPoP-bound token proves its holder key, which the leaf delegate must then name. A bearer
+      // token proves none, so the leaf's own key stands in and only `client_id` binds the delegate.
       const actor = { clientId: call.grant.clientId, keyThumbprint: call.grant.keyThumbprint ?? leaf.delegate.keyThumbprint };
       const operation: MandateOperationContext = {
         subject: call.principal.principalId,
@@ -168,13 +171,24 @@ export interface TrustedMandateIssuer {
 }
 
 /**
- * Verification ports over a static, deployment-configured key list. There is no live status
- * service: a mandate is active from issue to `validUntil` unless its payload digest is listed in
- * `revokedDigests`, so districts should issue short-lived mandates.
+ * The district's live mandate revocations, consulted on every status check. A lookup that fails
+ * refuses the call (`status_unavailable`): an unreadable revocation list never reads as "active".
+ */
+export interface MandateRevocationLookup {
+  /** Whether the mandate with this payload digest (lowercase SHA-256 hex) has been revoked. */
+  isRevoked(digest: string): Promise<boolean>;
+}
+
+/**
+ * Verification ports over a deployment-configured key list. A mandate is active from issue to
+ * `validUntil` unless its payload digest is revoked: listed in `revokedDigests` (a configuration
+ * seed) or in the live `revocations`, which is read on every check, so a revocation takes effect
+ * on the next call. Districts should still issue short-lived mandates.
  */
 export function staticMandateTrust(options: {
   trustedIssuers: readonly TrustedMandateIssuer[];
   revokedDigests?: readonly string[];
+  revocations?: MandateRevocationLookup;
   now?: () => number;
 }): MandateVerificationPorts {
   const now = options.now ?? Date.now;
@@ -194,8 +208,16 @@ export function staticMandateTrust(options: {
       return kind === "mandate" && options.trustedIssuers.some((t) => t.issuer === issuer && (t.role ?? "root") === "root");
     },
     async status(_statusRef, digest) {
+      let isRevoked = revoked.has(digest);
+      if (!isRevoked && options.revocations !== undefined) {
+        try {
+          isRevoked = await options.revocations.isRevoked(digest);
+        } catch {
+          return null;
+        }
+      }
       const at = now();
-      return { digest, status: revoked.has(digest) ? "revoked" : "active", observedAt: at, validUntil: at + maxStatusAgeMs };
+      return { digest, status: isRevoked ? "revoked" : "active", observedAt: at, validUntil: at + maxStatusAgeMs };
     },
   };
 }
