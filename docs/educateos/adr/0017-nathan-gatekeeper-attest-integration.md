@@ -61,7 +61,9 @@ with — and never weaken — EducateOS's existing guarantees.
   non-delegable, and consequential writes still wait in the approval queue.
 - **Browser/API sign-in:** `DISTRICT_CONFIG.nathanAuth` enables `nathanRequestVerifier` alongside
   Cloudflare Access (`composeRequestVerifiers`), resolving Nathan `user` and `machine` `at+jwt`
-  tokens (and optional `NATHAN` gateway binding) through ADR-0003 `(iss, sub)` links.
+  tokens through ADR-0003 `(iss, sub)` links. (Nathan's `NathanVerifier` entrypoint has no
+  request-verification method, so the district verifies the token itself; DPoP-bound tokens are
+  refused, since no proof of possession is checked.)
 
 ### 2. Gatekeeper as a strictly-narrowing PDP overlay + GATE-12 hash-chained decision ledger
 
