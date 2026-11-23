@@ -232,7 +232,10 @@ export class McpSessionBase extends RpcTarget {
     // on an approval that could not be applied. `applyAction` asks again before sending.
     const classification = entry.mode === "read" ? "read" : "write";
     const verdict = await host.authorizeToolCall(
-      name, classification, async () => this.#queue.getUserAssertion?.());
+      name, classification, async () => {
+        const queue = this.#queue;
+        return typeof queue.getUserAssertion === "function" ? await queue.getUserAssertion() : undefined;
+      });
     if (verdict.outcome === "deny" || verdict.outcome === "indeterminate") {
       throw new Error(toolPolicyRefusal(verdict, name, host.serverName));
     }
