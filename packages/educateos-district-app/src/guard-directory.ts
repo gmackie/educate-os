@@ -6,7 +6,10 @@ import { z } from "zod";
 import { GradeBand, roleAssignmentInForce, EducateOsError, SchoolRole, type DistrictDirectorySnapshot, type PrincipalId } from "@educateos/contracts";
 import { createWorkshopUserResolver, WorkshopUserKey, type WorkshopUserLink, type WorkshopUserPrincipal } from "@educateos/identity";
 import type { Workspace } from "@educateos/workspaces";
-import { AiPrincipal, AiWorkspaceContext, type AiCostSummary, type UsageReport } from "@educateos/ai-governance";
+import {
+  AiPrincipal, AiWorkspaceContext,
+  type AiCostSummary, type AiProjectionReport, type AiRefusalReport, type BillingPeriod, type PoolStatus, type UsageReport,
+} from "@educateos/ai-governance";
 
 /** Whom the guard asks about: the kernel-authenticated Workshop user, and the workspace of the call. */
 export const GuardSubjectRequest = z.strictObject({
@@ -74,9 +77,22 @@ export interface GuardDirectory {
 }
 
 /**
+ * The AI call guard's funding pools (its `AI_GUARD_CONFIG.fundingPools`, which pay for the
+ * Workshop's model calls) as they stand this month on its ledger. Read-only from the district:
+ * they are edited in the guard's configuration, not with `admin.updateFundingPools`.
+ */
+export interface GuardFundingPools {
+  /** The UTC month. */
+  period: BillingPeriod;
+  /** Every guard pool, the safety pool included, in configuration order. */
+  pools: PoolStatus[];
+}
+
+/**
  * The AI call guard's ledger, as the district's administrator reports read it. The guard reserves
  * and settles the Workshop's model calls (teachers' and students' AI workspaces, planner AI) on its
- * own ledger, so without this the district's AI usage and cost reports leave that spend out. The
+ * own ledger, against its own funding pools, and refuses calls there, so without this the district's
+ * AI usage, cost, funding, projection and refusal reports leave all of that out. The
  * district binds the guard's `EducateOsAiUsage` entrypoint as `AI_GUARD_USAGE` and reads it only
  * behind `requireDistrict("read", "ai-budget")`. Each answer names the district the guard's ledger
  * is for, which the district checks against its own: a guard configured for another district (an
@@ -87,6 +103,12 @@ export interface GuardLedgerReader {
   usageReport(): Promise<{ districtId: string; report: UsageReport }>;
   /** The guard ledger's cost summary for its current month (`AiLedger.costSummary`). */
   costSummary(): Promise<{ districtId: string; summary: AiCostSummary }>;
+  /** The guard's own funding pools this month. */
+  fundingPools(): Promise<{ districtId: string; funding: GuardFundingPools }>;
+  /** The guard's pools' month-end projection (`AiLedger.projection`). */
+  projection(): Promise<{ districtId: string; projection: AiProjectionReport }>;
+  /** The calls and responses the guard refused this month, counted by reason code and principal. */
+  refusals(): Promise<{ districtId: string; refusals: AiRefusalReport }>;
 }
 
 /** The district records a {@link GuardSubject} is derived from. */

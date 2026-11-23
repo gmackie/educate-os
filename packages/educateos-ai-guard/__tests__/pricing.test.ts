@@ -224,6 +224,39 @@ describe("the district's read of the ledger (EducateOsAiUsage)", () => {
     expect(cost).toMatchObject({ districtId: config.districtId, summary: { period: billingPeriodOf(new Date().toISOString()), requests: costBefore.summary.requests + 1 } });
     expect(JSON.stringify([after, cost])).not.toMatch(/@/);
   });
+
+  it("reports the guard's own pools this month and their projection, with what the ledger charged them", async () => {
+    const ledger = env.AI_LEDGER.getByName(config.districtId);
+    const guard = new AiCallGuardService({ config, ledger, resolver: new StaticGuardContextResolver(config), hallMonitor: null, gatewayLogs: null });
+    const before = await env.AI_GUARD_USAGE.fundingPools();
+    const call = await admitted(guard);
+    await guard.afterModelCall({ callId: call.callId, status: "completed", usage: USAGE });
+    const poolId = (await ledger.request(call.callId))!.reservation.poolId;
+    const charged = (await ledger.request(call.callId))!.settlement!.chargedUsdNano;
+
+    const { districtId, funding } = await env.AI_GUARD_USAGE.fundingPools();
+    expect(districtId).toBe(config.districtId);
+    expect(funding.period).toBe(billingPeriodOf(new Date().toISOString()));
+    expect(funding.pools.map((pool) => pool.poolId)).toStrictEqual(config.fundingPools.map((pool) => pool.id));
+    const was = before.funding.pools.find((pool) => pool.poolId === poolId)!;
+    const now = funding.pools.find((pool) => pool.poolId === poolId)!;
+    expect(BigInt(now.chargedUsdNano) - BigInt(was.chargedUsdNano)).toBe(BigInt(charged));
+    expect(BigInt(now.remainingUsdNano)).toBe(BigInt(now.monthlyAllocationUsdNano) - BigInt(now.chargedUsdNano) - BigInt(now.heldUsdNano));
+
+    const { projection } = await env.AI_GUARD_USAGE.projection();
+    expect(projection.period).toBe(funding.period);
+    expect(projection.pools.map((pool) => pool.poolId)).toStrictEqual(funding.pools.map((pool) => pool.poolId));
+    expect(BigInt(projection.pools.find((pool) => pool.poolId === poolId)!.projectedUsdNano)).toBeGreaterThanOrEqual(BigInt(now.chargedUsdNano));
+  });
+
+  it("reports the month's refusals, by reason and principal, with no content", async () => {
+    await env.AI_LEDGER.getByName(config.districtId).recordRefusal({ reason: "ledger_principal_cap_reached", principalId: "prn_nf-student-amara" });
+    const { districtId, refusals } = await env.AI_GUARD_USAGE.refusals();
+    expect(districtId).toBe(config.districtId);
+    expect(refusals.period).toBe(billingPeriodOf(new Date().toISOString()));
+    expect(refusals.byPrincipal["prn_nf-student-amara"]!.byReason.ledger_principal_cap_reached).toBeGreaterThanOrEqual(1);
+    expect(JSON.stringify(refusals)).not.toMatch(/@/);
+  });
 });
 
 describe("nightly reconciliation", () => {

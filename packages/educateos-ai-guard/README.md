@@ -21,11 +21,33 @@ The ledger is `DistrictAiLedger`, a SQLite Durable Object holding an `AiLedger` 
 by its district ID, and the guard reaches it through `ctx.exports`.
 
 The district Worker reads the ledger back through the `EducateOsAiUsage` entrypoint, bound to it
-as `AI_GUARD_USAGE` (`GuardLedgerReader` in `@educateos/district-app`). Its `usageReport()` and
-`costSummary()` return the ledger's `AiLedger.report` and this month's `AiLedger.costSummary`,
-each with the configured district ID, so the administrator's `GET /api/admin/ai/usage` and
-`/api/admin/ai/cost-summary` include the Workshop's spend. The district adds them to its own
-ledger's only when that ID is its own. Both are content-free. No other Worker binds the entrypoint.
+as `AI_GUARD_USAGE` (`GuardLedgerReader` in `@educateos/district-app`). Every answer names the
+configured district ID, and the district uses it only when that ID is its own. All are
+content-free. No other Worker binds the entrypoint.
+
+| Method | What it returns | Where the administrator sees it |
+|---|---|---|
+| `usageReport()` | `AiLedger.report` | added to `GET /api/admin/ai/usage` |
+| `costSummary()` | this month's `AiLedger.costSummary` | added to `/api/admin/ai/cost-summary` |
+| `fundingPools()` | `poolStatuses` of `AI_GUARD_CONFIG.fundingPools` this month: allocation, charged, held, remaining | `guard` in `GET /api/admin/ai/funding` |
+| `projection()` | `AiLedger.projection` of the same pools | `guard` in `/api/admin/ai/projection` |
+| `refusals()` | this month's refusal counters (`AiRefusalReport`) | `refusals` in `/api/admin/ai/usage` |
+
+The guard's pools are shown beside the district's (`DISTRICT_CONFIG.fundingPools`), never merged
+into them: they are other pools, and `POST /api/admin/ai/funding` cannot change them. They carry no
+safety-reserve recommendation, which needs the directory; the district's report has that. Funding
+and projection are left out at the turn of a month while the two Workers disagree on the month.
+
+**Refusal counters.** Each call `beforeModelCall` denies, and each response `screenModelOutput`
+withholds (as `output_<reason>`), is counted on the ledger object by month, machine reason code and
+principal (none for a caller the guard could not resolve, such as an unlinked user or an agent).
+The counters are a separate table, `educateos_ai_guard_refusals`, one row per
+(month, reason, principal) incremented by a single upsert; it is created on first use, so the SQLite
+class needs no new migration tag. Nothing else is stored: no call ID, Workshop user ID, model,
+message or time. The reason must match `RefusalReason` (lower-case words and underscores), so no
+text can be recorded as one. Counting happens after the decision, in `waitUntil`, and a failure to
+count is logged (`ai_guard.refusal.unrecorded`, the error's name only) and changes nothing the
+user sees.
 
 ## Release and configuration
 
@@ -368,13 +390,11 @@ alongside the gatekeepers and the backend's `AI_CALL_GUARD` is pointed at it.
   binding and matching policy configuration together; configured snapshots remain supported.
 - Importing the provider's and Cloudflare's bills on a schedule, and reading the nightly
   allocation snapshot from the admin console.
-- The admin console's funding, projection and refusal views. `AI_GUARD_USAGE` carries usage and
-  cost only: `GET /api/admin/ai/funding` and `/projection` still describe the district's own pools
-  (`DISTRICT_CONFIG.fundingPools`), not the guard's (`AI_GUARD_CONFIG.fundingPools`), which decide
-  the Workshop's calls; and a refused call is not recorded in the ledger, so no report shows why a
-  principal was refused. Either the guard reads its pools from the district (one set of pools,
-  edited in the console), or the entrypoint grows a funding report; the first avoids two sources
-  of truth.
+- One set of funding pools. The admin console now shows the guard's pools
+  (`AI_GUARD_CONFIG.fundingPools`) beside the district's, read-only; editing them in the console
+  needs the guard to read its pools from the district instead, which avoids two sources of truth.
+- Refusals by day or over several months. The counters are per month and the report reads the
+  current one; refusals of the district app's own governor (outside the guard) are not counted.
 - Teaching the deploy service to set a worker's `crons`. Until then, the guard's Cron Trigger must
   be added by hand on an installed guard.
 - Keeping coaching across an agent turn's later steps, which the guard sees only as tool results.
