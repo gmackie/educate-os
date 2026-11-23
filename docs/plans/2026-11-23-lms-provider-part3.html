@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LmsProvider part 3 design</title>
+<style>
+  :root {
+    --bg: #0e1116; --surface: #161b22; --ink: #e6e2d8; --muted: #9aa3ad; --line: #2a313b;
+    --accent: #f2b84b; --accent-soft: #3a2e14; --info: #7fb6ff; --info-soft: #172a42;
+    --good: #7fd3a1; --good-soft: #163325; --bad: #f08f86; --bad-soft: #3d1f1c;
+    --hero: radial-gradient(circle at 85% 20%, rgba(242,184,75,.22), transparent 45%), repeating-linear-gradient(90deg, rgba(255,255,255,.03) 0 1px, transparent 1px 24px), linear-gradient(180deg, #12171f, #0e1116);
+    --display: "SF Mono", Menlo, Consolas, monospace;
+    --body: "Charter", "Iowan Old Style", Georgia, serif;
+    --mono: Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f7f5ef; --surface: #ffffff; --ink: #1d2128; --muted: #5d6570; --line: #ddd8cc;
+      --accent: #9a6400; --accent-soft: #f6e8c9; --info: #1f5fae; --info-soft: #e0ebf8;
+      --good: #1d7a46; --good-soft: #e1f2e8; --bad: #a2322a; --bad-soft: #f7e1de;
+      --hero: radial-gradient(circle at 85% 20%, rgba(154,100,0,.15), transparent 45%), repeating-linear-gradient(90deg, rgba(0,0,0,.035) 0 1px, transparent 1px 24px), linear-gradient(180deg, #fbfaf6, #f2efe6); }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.65 var(--body); }
+  main { max-width: 900px; margin: 0 auto; padding: 0 16px 5rem; }
+  header.hero { background: var(--hero); border-bottom: 1px solid var(--line); padding: 3.5rem 16px 2.25rem; margin-bottom: 2rem; }
+  .hero-inner { max-width: 900px; margin: 0 auto; }
+  h1 { font: 700 2.1rem/1.2 var(--display); letter-spacing: -.02em; margin: 0 0 .6rem; }
+  .kicker { font: 600 .78rem var(--display); text-transform: uppercase; letter-spacing: .2em; color: var(--accent); margin-bottom: .75rem; }
+  .meta { color: var(--muted); font: .85rem var(--display); margin: 0; }
+  .meta span + span::before { content: "·"; margin: 0 .5rem; }
+  h2 { font: 700 1.2rem var(--display); margin: 2.75rem 0 .75rem; padding-bottom: .35rem; border-bottom: 1px solid var(--line); color: var(--accent); }
+  h3 { font: 650 1rem var(--display); margin: 1.5rem 0 .5rem; }
+  p { margin: .5rem 0 1rem; max-width: 75ch; }
+  ul, ol { padding-left: 1.3rem; max-width: 75ch; } li { margin: .25rem 0; }
+  .badge { display: inline-block; padding: .1rem .55rem; border-radius: 999px; font: 600 .7rem var(--display); vertical-align: middle; }
+  .badge.draft { background: var(--info-soft); color: var(--info); }
+  .badge.todo { background: var(--line); color: var(--muted); }
+  .badge.done { background: var(--good-soft); color: var(--good); }
+  .badge.risk { background: var(--accent-soft); color: var(--accent); }
+  .badge.blocked { background: var(--bad-soft); color: var(--bad); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .75rem; margin: 1.5rem 0; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; }
+  .stat b { display: block; font: 800 1.8rem/1.1 var(--display); color: var(--accent); }
+  .stat span { color: var(--muted); font: .72rem var(--display); text-transform: uppercase; letter-spacing: .08em; }
+  .progress { display: flex; gap: 4px; height: 8px; margin: .5rem 0 2rem; }
+  .progress i { flex: 1; border-radius: 4px; background: var(--line); }
+  .progress i.done { background: var(--good); } .progress i.active { background: var(--info); }
+  .frame { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin: .75rem 0 1.25rem; font-size: .88rem; }
+  th { text-align: left; color: var(--muted); font: 600 .7rem var(--display); text-transform: uppercase; letter-spacing: .06em; }
+  th, td { padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  code { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: .05rem .3rem; font: .8em var(--mono); word-break: break-word; }
+  pre { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; overflow-x: auto; font: .78rem/1.5 var(--mono); }
+  pre code { border: none; background: none; padding: 0; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.25rem; margin: 1rem 0; }
+  .goals { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 640px) { .goals { grid-template-columns: 1fr; } h1 { font-size: 1.6rem; } }
+  .goals h3 { margin-top: 0; }
+  details { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .9rem; margin: .6rem 0; background: var(--surface); }
+  summary { cursor: pointer; font: 600 .9rem var(--display); }
+  .callout { border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; padding: .75rem 1rem; margin: 1rem 0; }
+  .callout.info { border-left-color: var(--info); background: var(--info-soft); }
+  figure.diagram { margin: 1.25rem 0 .25rem; background: #fbfaf6; border: 1px solid var(--line); border-radius: 10px; padding: 1.25rem; overflow-x: auto; text-align: center; }
+  figure.diagram svg { max-width: 100%; height: auto; }
+  figure.diagram figcaption { color: #5d6570; font: .8rem var(--display); margin-top: .75rem; }
+</style>
+</head>
+<body>
+<header class="hero"><div class="hero-inner">
+  <div class="kicker">Design · ADR-0018 phase 1 · part 3</div>
+  <h1>The LmsProvider, part 3: records, bindings and grade return <span class="badge done">Approved</span></h1>
+  <p class="meta"><span>2026-11-23</span><span>repo: <code>educate-os</code> @ <code>feat/lms-provider-port</code></span><span>issue #489 · PR #495</span><span>author: Claude</span></p>
+</div></header>
+<main>
+
+  <div class="stats">
+    <div class="stat"><b>4</b><span>Sub-PRs</span></div>
+    <div class="stat"><b>30→12</b><span>Direct reads (target)</span></div>
+    <div class="stat"><b>0</b><span>New routes</span></div>
+    <div class="stat"><b>4</b><span>Decisions taken</span></div>
+  </div>
+  <div class="progress" aria-label="Phase progress"><i class="done"></i><i class="done"></i><i class="active"></i><i></i><i></i><i></i></div>
+
+  <h2>Overview</h2>
+  <p>Parts 1 and 2 (PR #495) did two things. They put every MCP tool on one side of the ADR-0018 boundary, and they added <code>DistrictApp.lms</code> with three lookups over LMS-lite. Thirty direct reads of LMS-lite's stores remain. Three kinds of question still go around the seam:</p>
+  <ul>
+    <li><b>Record queries.</b> The student archive, CLR, competency attainments, admin health and grade approvals all load the whole assessment state to answer narrow questions.</li>
+    <li><b>Which LMS an offering uses.</b> Only the district Worker knows, through the LTI table's grade routes.</li>
+    <li><b>Where approved grades go.</b> <code>GradePassback</code> already handles this with routes, approvals, a ledger and one sink per LMS, but it reads approvals straight from the assessment store.</li>
+  </ul>
+  <p>This design answers each question through the port without rebuilding what already works.</p>
+
+  <h2>What the survey changed</h2>
+  <div class="card">
+    <ol>
+      <li><b>Course records and official grades are two separate facts.</b> Assignments, submissions and grade versions are always in LMS-lite today, even for Canvas and Classroom classes. A grade route only says where <em>teacher-approved grades are sent</em>. The port has to keep the two apart, because baseLMS changes the first and the routes keep handling the second.</li>
+      <li><b>"No route" is not "local".</b> <code>GradeRoute</code>'s own doc says administrators set routes per offering with no default, and an offering without one sends nothing anywhere. Passback refuses both <code>undefined</code> and <code>local</code>, with different messages. The port must report <code>unset</code> and never infer <code>local</code>.</li>
+      <li><b>Grade return already has swappable destinations.</b> <code>GradePassback</code> plus <code>GradeSink</code> (LTI AGS, Classroom, Clever) is the write half of a provider. The port should feed it, not wrap it a second time. Its only LMS-lite dependency is <code>OfficialGradeApprovals</code>, which loads the whole assessment state to find one grade version.</li>
+      <li><b>Routes are invisible to district-app.</b> They live in the LTI table (<code>lti.grade-route</code>), and only the Worker composes them. <code>GradeRouteStore</code> has no <code>list()</code>, so neither the export nor an admin view can enumerate them.</li>
+      <li><b>The Classroom panel ignores routes.</b> It finds the course through roster sources, and the LMS-lite gradebook never looks at a route. Two answers to "which Classroom course is this?" can disagree.</li>
+    </ol>
+  </div>
+
+  <h2>Design</h2>
+  <figure class="diagram">
+<svg id="p3-arch" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="flowchart" style="max-width: 1360.31px; background-color: transparent;" viewBox="4 4 1360.3125 533.4337158203125" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#p3-arch{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;fill:#000000;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#p3-arch .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#p3-arch .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#p3-arch .error-icon{fill:#552222;}#p3-arch .error-text{fill:#552222;stroke:#552222;}#p3-arch .edge-thickness-normal{stroke-width:1px;}#p3-arch .edge-thickness-thick{stroke-width:3.5px;}#p3-arch .edge-pattern-solid{stroke-dasharray:0;}#p3-arch .edge-thickness-invisible{stroke-width:0;fill:none;}#p3-arch .edge-pattern-dashed{stroke-dasharray:3;}#p3-arch .edge-pattern-dotted{stroke-dasharray:2;}#p3-arch .marker{fill:#666;stroke:#666;}#p3-arch .marker.cross{stroke:#666;}#p3-arch svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;}#p3-arch p{margin:0;}#p3-arch .label{font-family:"trebuchet ms",verdana,arial,sans-serif;color:#000000;}#p3-arch .cluster-label text{fill:#333;}#p3-arch .cluster-label span{color:#333;}#p3-arch .cluster-label span p{background-color:transparent;}#p3-arch .label text,#p3-arch span{fill:#000000;color:#000000;}#p3-arch .node rect,#p3-arch .node circle,#p3-arch .node ellipse,#p3-arch .node polygon,#p3-arch .node path{fill:#eee;stroke:#999;stroke-width:1px;}#p3-arch .rough-node .label text,#p3-arch .node .label text,#p3-arch .image-shape .label,#p3-arch .icon-shape .label{text-anchor:middle;}#p3-arch .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#p3-arch .rough-node .label,#p3-arch .node .label,#p3-arch .image-shape .label,#p3-arch .icon-shape .label{text-align:center;}#p3-arch .node.clickable{cursor:pointer;}#p3-arch .root .anchor path{fill:#666!important;stroke-width:0;stroke:#666;}#p3-arch .arrowheadPath{fill:#333333;}#p3-arch .edgePaths .path{stroke:#666;stroke-width:1px;}#p3-arch .flowchart-link{stroke:#666;fill:none;}#p3-arch .edgeLabel{background-color:white;text-align:center;}#p3-arch .edgeLabel p{background-color:white;}#p3-arch .edgeLabel rect{opacity:0.5;background-color:white;fill:white;}#p3-arch .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#p3-arch .cluster rect{fill:hsl(0, 0%, 98.9215686275%);stroke:#707070;stroke-width:1px;}#p3-arch .cluster text{fill:#333;}#p3-arch .cluster span{color:#333;}#p3-arch .node .collapsed-indicator{fill:#707070;stroke:none;opacity:0.6;}#p3-arch .node .collapsed-separator{stroke:#707070;stroke-width:0.75px;}#p3-arch div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:12px;background:hsl(-160, 0%, 93.3333333333%);border:1px solid #707070;border-radius:2px;pointer-events:none;z-index:100;}#p3-arch .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#000000;}#p3-arch rect.text{fill:none;stroke-width:0;}#p3-arch .icon-shape,#p3-arch .image-shape{background-color:white;text-align:center;}#p3-arch .icon-shape p,#p3-arch .image-shape p{background-color:white;padding:2px;}#p3-arch .icon-shape .label rect,#p3-arch .image-shape .label rect{opacity:0.5;background-color:white;fill:white;}#p3-arch .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#p3-arch .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#p3-arch .node .neo-node{stroke:#999;}#p3-arch [data-look="neo"].node rect,#p3-arch [data-look="neo"].cluster rect,#p3-arch [data-look="neo"].node polygon{stroke:url(#p3-arch-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#p3-arch [data-look="neo"].swimlane.cluster rect{filter:none;}#p3-arch [data-look="neo"].node path{stroke:url(#p3-arch-gradient);stroke-width:1px;}#p3-arch [data-look="neo"].node .outer-path{filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#p3-arch [data-look="neo"].node .neo-line path{stroke:#999;filter:none;}#p3-arch [data-look="neo"].node circle{stroke:url(#p3-arch-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#p3-arch [data-look="neo"].node circle .state-start{fill:#000000;}#p3-arch [data-look="neo"].icon-shape .icon{fill:url(#p3-arch-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#p3-arch [data-look="neo"].icon-shape .icon-neo path{stroke:url(#p3-arch-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#p3-arch :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style><g><marker id="p3-arch_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"/></marker><marker id="p3-arch_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"/></marker><marker id="p3-arch_flowchart-v2-pointEnd-margin" class="marker flowchart-v2" viewBox="0 0 11.5 14" refX="11.5" refY="7" markerUnits="userSpaceOnUse" markerWidth="10.5" markerHeight="14" orient="auto"><path d="M 0 0 L 11.5 7 L 0 14 z" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"/></marker><marker id="p3-arch_flowchart-v2-pointStart-margin" class="marker flowchart-v2" viewBox="0 0 11.5 14" refX="1" refY="7" markerUnits="userSpaceOnUse" markerWidth="11.5" markerHeight="14" orient="auto"><polygon points="0,7 11.5,14 11.5,0" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"/></marker><marker id="p3-arch_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"/></marker><marker id="p3-arch_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"/></marker><marker id="p3-arch_flowchart-v2-circleEnd-margin" class="marker flowchart-v2" viewBox="0 0 10 10" refY="5" refX="12.25" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"/></marker><marker id="p3-arch_flowchart-v2-circleStart-margin" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-2" refY="5" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"/></marker><marker id="p3-arch_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"/></marker><marker id="p3-arch_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"/></marker><marker id="p3-arch_flowchart-v2-crossEnd-margin" class="marker cross flowchart-v2" viewBox="0 0 15 15" refX="17.7" refY="7.5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M 1,1 L 14,14 M 1,14 L 14,1" class="arrowMarkerPath" style="stroke-width: 2.5;"/></marker><marker id="p3-arch_flowchart-v2-crossStart-margin" class="marker cross flowchart-v2" viewBox="0 0 15 15" refX="-3.5" refY="7.5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M 1,1 L 14,14 M 1,14 L 14,1" class="arrowMarkerPath" style="stroke-width: 2.5; stroke-dasharray: 1, 0;"/></marker><g class="root"><g class="clusters"><g class="cluster" id="p3-arch-LTI" data-look="neo"><rect style="" x="944.3125" y="188.24869689941409" width="412" height="333.3699645996094"/><g class="cluster-label" transform="translate(1057.703125, 188.24869689941409)"><foreignObject width="185.21875" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="nodeLabel"><p>educateos-lti / lti-district</p></span></div></foreignObject></g></g><g class="cluster" id="p3-arch-LITE" data-look="neo"><rect style="" x="702.3125" y="12" width="192" height="235.14869689941406"/><g class="cluster-label" transform="translate(735.6328125, 12)"><foreignObject width="125.359375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="nodeLabel"><p>LMS-lite (built in)</p></span></div></foreignObject></g></g><g class="cluster" id="p3-arch-APP" data-look="neo"><rect style="" x="12" y="164.43367919921877" width="630.3125" height="365"/><g class="cluster-label" transform="translate(285.4296875, 164.43367919921877)"><foreignObject width="83.453125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="nodeLabel"><p>district-app</p></span></div></foreignObject></g></g></g><g class="edges edgePaths"><path d="M188,360.4336791992188L208,360.4336791992188" id="p3-arch-L_C_P_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 16 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_C_P_0" data-points="W3sieCI6MTg4LCJ5IjozNjAuNDMzNjc5MTk5MjE4OH0seyJ4IjoyMTIsInkiOjM2MC40MzM2NzkxOTkyMTg4fV0=" data-look="neo" marker-end="url(#p3-arch_flowchart-v2-pointEnd-margin)"/><path d="M364,352.0336791992188L386.9289321881345,352.0336791992188Q394,352.0336791992188 394,344.9626113873533L394,282.50474701108425Q394,275.4336791992188 401.0710678118655,275.4336791992188L448.2083333333333,275.4336791992188" id="p3-arch-L_P_R_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 151.48007202148438 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_P_R_0" data-points="W3sieCI6MzY0LCJ5IjozNTIuMDMzNjc5MTk5MjE4OH0seyJ4IjozOTQsInkiOjM1Mi4wMzM2NzkxOTkyMTg4fSx7IngiOjM5NCwieSI6Mjc1LjQzMzY3OTE5OTIxODh9LHsieCI6NDUyLjIwODMzMzMzMzMzMzMsInkiOjI3NS40MzM2NzkxOTkyMTg4fV0=" data-look="neo" marker-end="url(#p3-arch_flowchart-v2-pointEnd-margin)"/><path d="M604.2083333333333,259.03367919921874L652.3125,259.0336791992188L665.2414321881345,259.0336791992188Q672.3125,259.0336791992188 672.3125,251.96261138735332L672.3125,150.1454162615725Q672.3125,143.07434844970703 679.3835678118655,143.07434844970703L692.3125,143.07434844970703L722.3125,143.07434844970703" id="p3-arch-L_R_S_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 224.73524475097656 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_R_S_0" data-points="W3sieCI6NjA0LjIwODMzMzMzMzMzMzMsInkiOjI1OS4wMzM2NzkxOTkyMTg3NH0seyJ4Ijo2NTIuMzEyNSwieSI6MjU5LjAzMzY3OTE5OTIxODh9LHsieCI6NjcyLjMxMjUsInkiOjI1OS4wMzM2NzkxOTkyMTg4fSx7IngiOjY3Mi4zMTI1LCJ5IjoxNDMuMDc0MzQ4NDQ5NzA3MDN9LHsieCI6NjkyLjMxMjUsInkiOjE0My4wNzQzNDg0NDk3MDcwM30seyJ4Ijo3MjYuMzEyNSwieSI6MTQzLjA3NDM0ODQ0OTcwNzAzfV0=" data-look="neo" marker-end="url(#p3-arch_flowchart-v2-pointEnd-margin)"/><path d="M364,368.8336791992188L386.9289321881345,368.8336791992188Q394,368.8336791992188 394,375.9047470110843L394,438.3626113873533Q394,445.4336791992188 401.0710678118655,445.4336791992188L420,445.4336791992188" id="p3-arch-L_P_B_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 123.271728515625 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_P_B_0" data-points="W3sieCI6MzY0LCJ5IjozNjguODMzNjc5MTk5MjE4OH0seyJ4IjozOTQsInkiOjM2OC44MzM2NzkxOTkyMTg4fSx7IngiOjM5NCwieSI6NDQ1LjQzMzY3OTE5OTIxODh9LHsieCI6NDI0LCJ5Ijo0NDUuNDMzNjc5MTk5MjE4OH1d" data-look="neo" marker-end="url(#p3-arch_flowchart-v2-pointEnd-margin)"/><path d="M618.3125,445.4336791992188L652.3125,445.4336791992188L671.4841725667318,445.4336791992188Q672.3125,445.4336791992188 672.3125,446.262006632487L672.3125,446.262006632487Q672.3125,447.0903340657552 673.1408274332682,447.0903340657552L909.5766637166341,447.0903340657552Q914.3125,447.0903340657552 914.3125,451.82617034912107L914.3125,451.82617034912107Q914.3125,456.562006632487 919.0483362833659,456.562006632487L934.3125,456.562006632487L1176.3125,456.562006632487" id="p3-arch-L_B_GR_0" class="edge-thickness-normal edge-pattern-dotted edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_B_GR_0" data-points="W3sieCI6NjE4LjMxMjUsInkiOjQ0NS40MzM2NzkxOTkyMTg4fSx7IngiOjY1Mi4zMTI1LCJ5Ijo0NDUuNDMzNjc5MTk5MjE4OH0seyJ4Ijo2NzIuMzEyNSwieSI6NDQ1LjQzMzY3OTE5OTIxODh9LHsieCI6NjcyLjMxMjUsInkiOjQ0Ny4wOTAzMzQwNjU3NTUyfSx7IngiOjkxNC4zMTI1LCJ5Ijo0NDcuMDkwMzM0MDY1NzU1Mn0seyJ4Ijo5MTQuMzEyNSwieSI6NDU2LjU2MjAwNjYzMjQ4N30seyJ4Ijo5MzQuMzEyNSwieSI6NDU2LjU2MjAwNjYzMjQ4N30seyJ4IjoxMTgwLjMxMjUsInkiOjQ1Ni41NjIwMDY2MzI0ODd9XQ==" data-look="neo" marker-end="url(#p3-arch_flowchart-v2-pointEnd-margin)"/><path d="M1120.3125,312.0486968994141L1143.2414321881345,312.0486968994141Q1150.3125,312.0486968994141 1150.3125,319.1197647112796L1150.3125,419.2342839540851Q1150.3125,426.30535176595055 1157.3835678118655,426.30535176595055L1176.3125,426.30535176595055" id="p3-arch-L_GP_GR_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 160.92832946777344 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_GP_GR_0" data-points="W3sieCI6MTEyMC4zMTI1LCJ5IjozMTIuMDQ4Njk2ODk5NDE0MX0seyJ4IjoxMTUwLjMxMjUsInkiOjMxMi4wNDg2OTY4OTk0MTQxfSx7IngiOjExNTAuMzEyNSwieSI6NDI2LjMwNTM1MTc2NTk1MDU1fSx7IngiOjExODAuMzEyNSwieSI6NDI2LjMwNTM1MTc2NTk1MDU1fV0=" data-look="neo" marker-end="url(#p3-arch_flowchart-v2-pointEnd-margin)"/><path d="M968.3125,299.64869689941406L934.3125,299.64869689941406L676.2200088500977,299.64869689941406Q672.3125,299.64869689941406 672.3125,295.7411880493164L672.3125,295.7411880493164Q672.3125,291.83367919921875 668.4049911499023,291.83367919921875L652.3125,291.83367919921875L608.2083333333333,291.83367919921875" id="p3-arch-L_GP_R_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 360.97479248046875 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_GP_R_0" data-points="W3sieCI6OTY4LjMxMjUsInkiOjI5OS42NDg2OTY4OTk0MTQwNn0seyJ4Ijo5MzQuMzEyNSwieSI6Mjk5LjY0ODY5Njg5OTQxNDA2fSx7IngiOjY3Mi4zMTI1LCJ5IjoyOTkuNjQ4Njk2ODk5NDE0MDZ9LHsieCI6NjcyLjMxMjUsInkiOjI5MS44MzM2NzkxOTkyMTg3NX0seyJ4Ijo2NTIuMzEyNSwieSI6MjkxLjgzMzY3OTE5OTIxODc1fSx7IngiOjYwNC4yMDgzMzMzMzMzMzMzLCJ5IjoyOTEuODMzNjc5MTk5MjE4NzV9XQ==" data-look="neo" marker-end="url(#p3-arch_flowchart-v2-pointEnd-margin)"/><path d="M1120.3125,287.2486968994141L1176.3125,287.2486968994141" id="p3-arch-L_GP_SK_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="stroke-dasharray: 0 0 52 4; stroke-dashoffset: 0;;" data-edge="true" data-et="edge" data-id="L_GP_SK_0" data-points="W3sieCI6MTEyMC4zMTI1LCJ5IjoyODcuMjQ4Njk2ODk5NDE0MX0seyJ4IjoxMTgwLjMxMjUsInkiOjI4Ny4yNDg2OTY4OTk0MTQxfV0=" data-look="neo" marker-end="url(#p3-arch_flowchart-v2-pointEnd-margin)"/></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(793.3125, 446.5903340657552)"><g class="label" data-id="L_B_GR_0" transform="translate(-100, -24)"><foreignObject width="200" height="48"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;"><span class="edgeLabel"><p>GradeRouteReader (injected by the Worker)</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(793.3125, 299.14869689941406)"><g class="label" data-id="L_GP_R_0" transform="translate(-78.5546875, -12)"><foreignObject width="157.109375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel"><p>officialGradeVersion()</p></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default" id="p3-arch-flowchart-C-0" data-look="neo" transform="translate(112, 360.4336791992188)"><rect class="basic label-container" style="" x="-76" y="-96" width="152" height="192"/><g class="label" style="" transform="translate(-60, -84)"><rect/><foreignObject width="120" height="168"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>Callers outside LMS-lite<br />archive · CLR · attainments · health<br />MCP targets · LTI picker</p></span></div></foreignObject></g></g><g class="node default" id="p3-arch-flowchart-P-1" data-look="neo" transform="translate(288, 360.4336791992188)"><rect class="basic label-container" style="" x="-76" y="-36" width="152" height="72"/><g class="label" style="" transform="translate(-60, -24)"><rect/><foreignObject width="120" height="48"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>DistrictApp.lms : LmsProvider</p></span></div></foreignObject></g></g><g class="node default" id="p3-arch-flowchart-R-2" data-look="neo" transform="translate(528.2083333333333, 275.4336791992188)"><rect class="basic label-container" style="" x="-76" y="-60" width="152" height="120"/><g class="label" style="" transform="translate(-60, -48)"><rect/><foreignObject width="120" height="96"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>records: LmsRecords<br />(lookups + record queries)</p></span></div></foreignObject></g></g><g class="node default" id="p3-arch-flowchart-B-3" data-look="neo" transform="translate(521.15625, 445.4336791992188)"><rect class="basic label-container" style="" x="-97.15625" y="-60" width="194.3125" height="120"/><g class="label" style="" transform="translate(-81.15625, -48)"><rect/><foreignObject width="162.3125" height="96"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>bindingFor(offeringId) : LmsBinding<br />records · officialGrades</p></span></div></foreignObject></g></g><g class="node default" id="p3-arch-flowchart-S-4" data-look="neo" transform="translate(798.3125, 143.07434844970703)"><path d="M0,13.382899628252789 a72,13.382899628252789 0,0,0 144,0 a72,13.382899628252789 0,0,0 -144,0 l0,133.3828996282528 a72,13.382899628252789 0,0,0 144,0 l0,-133.3828996282528" class="basic label-container outer-path" style="" transform="translate(-72, -80.07434944237919)"/><g class="label" style="" transform="translate(-60, -38)"><rect/><foreignObject width="120" height="96"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>assessment · gradebooks<br />discussions stores</p></span></div></foreignObject></g></g><g class="node default" id="p3-arch-flowchart-GR-5" data-look="neo" transform="translate(1253.171875, 441.4336791992188)"><path d="M0,13.45665473854323 a72.859375,13.45665473854323 0,0,0 145.71875,0 a72.859375,13.45665473854323 0,0,0 -145.71875,0 l0,85.45665473854324 a72.859375,13.45665473854323 0,0,0 145.71875,0 l0,-85.45665473854324" class="basic label-container outer-path" style="" transform="translate(-72.859375, -56.18498210781485)"/><g class="label" style="" transform="translate(-60.859375, -14)"><rect/><foreignObject width="121.71875" height="48"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>GradeRouteStore<br />lti.grade-route</p></span></div></foreignObject></g></g><g class="node default" id="p3-arch-flowchart-GP-6" data-look="neo" transform="translate(1044.3125, 299.64869689941406)"><rect class="basic label-container" style="" x="-76" y="-48" width="152" height="96"/><g class="label" style="" transform="translate(-60, -36)"><rect/><foreignObject width="120" height="72"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>GradePassback<br />approvals · ledger · sinks</p></span></div></foreignObject></g></g><g class="node default" id="p3-arch-flowchart-SK-7" data-look="neo" transform="translate(1256.3125, 287.2486968994141)"><rect class="basic label-container" style="" x="-76" y="-48" width="152" height="96"/><g class="label" style="" transform="translate(-60, -36)"><rect/><foreignObject width="120" height="72"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 120px; text-align: center; width: 120px;"><span class="nodeLabel"><p>Sinks: LTI AGS · Classroom · Clever</p></span></div></foreignObject></g></g></g></g></g><defs><filter id="p3-arch-drop-shadow" height="130%" width="130%"><feDropShadow dx="4" dy="4" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"/></filter></defs><defs><filter id="p3-arch-drop-shadow-small" height="150%" width="150%"><feDropShadow dx="2" dy="2" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"/></filter></defs><linearGradient id="p3-arch-gradient" gradientUnits="objectBoundingBox" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="hsl(0, 0%, 83.3333333333%)" stop-opacity="1"/><stop offset="100%" stop-color="hsl(0, 0%, 88.9215686275%)" stop-opacity="1"/></linearGradient></svg>
+    <figcaption>The port gets a record half (queries over LMS-lite) and a binding half (route reader injected by the Worker). <code>GradePassback</code> reads grade versions through the port.</figcaption>
+  </figure>
+  <details class="mermaid-source"><summary>Diagram source (mermaid)</summary><pre><code>flowchart LR
+  subgraph APP[&quot;district-app&quot;]
+    C[&quot;Callers outside LMS-lite&lt;br/&gt;archive · CLR · attainments · health&lt;br/&gt;MCP targets · LTI picker&quot;]
+    P[&quot;DistrictApp.lms : LmsProvider&quot;]
+    R[&quot;records: LmsRecords&lt;br/&gt;(lookups + record queries)&quot;]
+    B[&quot;bindingFor(offeringId) : LmsBinding&lt;br/&gt;records · officialGrades&quot;]
+  end
+  subgraph LITE[&quot;LMS-lite (built in)&quot;]
+    S[(&quot;assessment · gradebooks&lt;br/&gt;discussions stores&quot;)]
+  end
+  subgraph LTI[&quot;educateos-lti / lti-district&quot;]
+    GR[(&quot;GradeRouteStore&lt;br/&gt;lti.grade-route&quot;)]
+    GP[&quot;GradePassback&lt;br/&gt;approvals · ledger · sinks&quot;]
+    SK[&quot;Sinks: LTI AGS · Classroom · Clever&quot;]
+  end
+  C --&gt; P
+  P --&gt; R --&gt; S
+  P --&gt; B
+  B -. &quot;GradeRouteReader (injected by the Worker)&quot; .-&gt; GR
+  GP --&gt; GR
+  GP -- &quot;officialGradeVersion()&quot; --&gt; R
+  GP --&gt; SK
+</code></pre></details>
+
+  <h3>1. Split the port into records and bindings</h3>
+<pre><code>export interface LmsProvider {
+  readonly kind: "lms-lite";
+  readonly records: LmsRecords;                        // course records, wherever they live
+  bindingFor(offeringId: OfferingId): Promise&lt;LmsBinding&gt;;
+}
+
+/** Where one offering's course records live and where its approved grades go. */
+export interface LmsBinding {
+  readonly offeringId: OfferingId;
+  readonly records: "lms-lite";                        // later also "baselms"
+  readonly officialGrades:
+    | { readonly state: "unset" }                      // no route: nothing is sent anywhere
+    | { readonly state: "kept"; readonly authority: "local" }
+    | { readonly state: "returned"; readonly authority: `lms:${string}`;
+        readonly via: "lti-ags" | "google-classroom" | "clever-lms-connect";
+        readonly courseId?: string };                  // Classroom only
+}</code></pre>
+  <p>The existing lookups (<code>assignmentOffering</code>, <code>submissionOwner</code>, <code>assignmentsIn</code>) move under <code>records</code>, and their callers change in the same PR. <code>officialGrades</code> mirrors <code>GradeRoute</code> without depending on <code>LtiContextServices</code>: the binding says where grades go, and only the sinks need the services.</p>
+
+  <h3>2. Record queries, one per real question</h3>
+  <p>Every query is scoped and returns only what its caller reads today. None of them returns the whole state.</p>
+  <div class="frame"><table>
+    <thead><tr><th>Caller</th><th>Reads today</th><th>Query on <code>LmsRecords</code></th></tr></thead>
+    <tbody>
+      <tr><td>Student archive (<code>DistrictStudentRecordSource</code>)</td><td>Live submissions by student, assignment title and feedback visibility, feedback comments</td><td><code>studentSubmissions(studentId)</code> → submissions with <code>assignment{title, feedbackVisibility}</code>; <code>feedbackFor(submissionIds)</code></td></tr>
+      <tr><td>CLR subject (<code>districtClrSubject</code>)</td><td>Grade versions by student: offering and <code>approvedAt</code></td><td><code>officialGradeApprovals(studentId)</code> → <code>{offeringId, approvedAt}[]</code></td></tr>
+      <tr><td>Competency attainments</td><td>Whether a submission ID belongs to this student and offering</td><td>Existing <code>submissionOwner(id)</code>. The option changes from <code>assessment()</code> to <code>submissionOwner</code>.</td></tr>
+      <tr><td><code>admin.health</code></td><td>Counts of submissions and assignments</td><td><code>counts()</code> → <code>{assignments, submissions}</code></td></tr>
+      <tr><td><code>OfficialGradeApprovals</code> (lti-district)</td><td>One grade version by offering, assignment, student and version</td><td><code>officialGradeVersion({offeringId, assignmentId, studentId, version})</code></td></tr>
+    </tbody>
+  </table></div>
+  <p><code>lti-district</code> does not depend on district-app, and shouldn't. <code>OfficialGradeApprovals</code> therefore takes a narrow structural type (<code>{ officialGradeVersion(key): Promise&lt;OfficialGradeVersion | undefined&gt; }</code>), which <code>app.lms.records</code> satisfies. This is the same pattern <code>ClassroomGradeSource</code> uses.</p>
+
+  <h3>3. Bindings from the routes the Worker already has</h3>
+  <ul>
+    <li><code>DistrictAppOptions.gradeRoutes?: GradeRouteReader</code>, where <code>GradeRouteReader</code> is <code>{ routeFor(offeringId) }</code> returning only <code>{authority, via?, courseId?}</code>. The type lives in <code>@educateos/contracts</code> next to <code>GradeAuthority</code>, which keeps it cycle-free.</li>
+    <li>The Worker builds <code>TableGradeRouteStore</code> from the district table <em>before</em> <code>createDistrictApp</code>. It is independent of the app, so the reader can be passed in directly.</li>
+    <li>Without a reader (local dev, LMS-lite-only districts), <code>bindingFor</code> answers <code>unset</code>. It never answers <code>local</code>.</li>
+    <li><code>GradeRouteStore</code> gains <code>list()</code>, for the export and for admin views.</li>
+  </ul>
+
+  <h3>4. Consumers of bindings</h3>
+  <ul>
+    <li><b>Classroom panel.</b> When the binding returns grades to Classroom, use its <code>courseId</code>; otherwise fall back to roster sources. This makes "which Classroom course" one answer.</li>
+    <li><b><code>list_lms_connections</code>.</b> Report <code>officialGrades</code> from <code>bindingFor</code> instead of recomputing <code>gradesReturnedHere</code> from the route.</li>
+    <li><b>Teacher gradebook response.</b> No change in this part. Showing teachers "grades for this class are returned to Canvas" is a UI change for later.</li>
+  </ul>
+
+  <h3>5. What stays out of the port</h3>
+  <ul>
+    <li><b>Writing grades.</b> <code>GradePassback</code>, the ledger, approvals and sinks stay as they are. The port only replaces how approvals read grade versions.</li>
+    <li><b>The LMS-lite services.</b> <code>AssessmentService</code>, <code>GradebookService</code>, quizzes and discussions are LMS-lite itself. Their construction in <code>app.ts</code> stays, and becomes the in-process LMS-lite implementation.</li>
+    <li><b>Reading the platform's gradebook.</b> <code>AgsClient.readResults</code> exists, but nothing uses it. Not added until a consumer needs it.</li>
+    <li><b>One gradebook shape for every LMS.</b> LMS-lite's grid and Classroom's course-work grid differ on purpose. The binding tells a caller which one applies.</li>
+  </ul>
+
+  <h2>Goals &amp; Non-goals</h2>
+  <div class="goals">
+    <div class="card"><h3>Goals</h3><ul>
+      <li>No caller outside LMS-lite loads the whole assessment state.</li>
+      <li>One answer to "where do this offering's records live and where do its grades go".</li>
+      <li><code>unset</code> stays distinct from <code>local</code> everywhere.</li>
+      <li>The ratchet drops from 30 to about 12, and what remains is the composition root and the export.</li>
+    </ul></div>
+    <div class="card"><h3>Non-goals</h3><ul>
+      <li>Changing <code>GradePassback</code>, sinks or approvals semantics.</li>
+      <li>New HTTP routes or response changes.</li>
+      <li>A remote baseLMS implementation (that is Phase 4).</li>
+      <li>Reading platform gradebooks over AGS.</li>
+    </ul></div>
+  </div>
+
+  <h2>Part 3a: record queries <span class="badge todo">Todo</span></h2>
+  <div class="frame"><table>
+    <thead><tr><th>Task</th><th>Files</th><th>Verification</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Move the lookups under <code>LmsProvider.records</code>; add <code>studentSubmissions</code>, <code>feedbackFor</code>, <code>officialGradeApprovals</code>, <code>counts</code> and <code>officialGradeVersion</code></td><td><code>district-app/src/lms-provider.ts</code></td><td>Unit tests over a seeded district, including withdrawn submissions and unknown IDs</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Student archive reads through the port</td><td><code>portability/src/sources.ts</code>, <code>app.ts</code></td><td>The existing archive tests produce byte-identical archives</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>CLR, attainments and health read through the port</td><td><code>clr.ts</code>, <code>competency-attainment.ts</code>, <code>app.ts</code></td><td>Existing CLR, attainment and health tests pass unchanged</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td><code>OfficialGradeApprovals</code> takes an <code>officialGradeVersion</code> reader instead of the store</td><td><code>lti-district/src/approvals.ts</code>, <code>district-worker/src/lti.ts</code>, demo</td><td><code>approvals.test.ts</code>, <code>advantage.test.ts</code> and <code>lti-tools.test.ts</code> pass</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Lower the ratchet</td><td><code>lms-boundary.test.ts</code></td><td>app.ts 16 → ~12, lti.ts 3 → 2</td><td><span class="badge todo">Todo</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Part 3b: bindings <span class="badge todo">Todo</span></h2>
+  <div class="frame"><table>
+    <thead><tr><th>Task</th><th>Files</th><th>Verification</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td><code>GradeRouteReader</code> type in contracts; <code>DistrictAppOptions.gradeRoutes</code></td><td><code>contracts/src/authority.ts</code>, <code>app.ts</code></td><td>Types only; contract test</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td><code>bindingFor</code> with <code>unset</code>, <code>kept</code> and <code>returned</code></td><td><code>lms-provider.ts</code></td><td>Unit tests for every route kind and for no route</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>The Worker passes <code>TableGradeRouteStore</code> into the app</td><td><code>district-worker/src/district.ts</code></td><td><code>lti-tools.test.ts</code>: after <code>POST /api/lti/grade-routes</code>, <code>bindingFor</code> reports <code>returned</code> via <code>lti-ags</code></td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td><code>list_lms_connections</code> uses the binding</td><td><code>lti-tools.ts</code></td><td>Same output as today</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>The Classroom panel prefers the route's course</td><td><code>classroom-grades.ts</code>, <code>app.ts</code></td><td>New case in <code>classroom-grades.test.ts</code>: the route course wins over the roster course</td><td><span class="badge todo">Todo</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Part 3c: discussions screening and export <span class="badge todo">Todo</span></h2>
+  <div class="frame"><table>
+    <thead><tr><th>Task</th><th>Files</th><th>Verification</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td><code>records.screeningEvents(offeringIds)</code> for <code>admin.screeningLog</code></td><td><code>lms-provider.ts</code>, <code>admin-review.ts</code>, <code>app.ts</code></td><td>Screening log tests pass unchanged</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td><code>GradeRouteStore.list()</code>; grade routes added to the district export</td><td><code>lti/src/passback.ts</code>, <code>lti-district/src/stores.ts</code>, <code>district-export.ts</code></td><td>Export manifest gains a <code>grade-routes</code> file and count</td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>The export's LMS files come from <code>records.exportOffering(offeringId)</code></td><td><code>district-export.ts</code></td><td>Same export files byte for byte; ratchet for district-export.ts drops to ~1</td><td><span class="badge todo">Todo</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Part 3d: guard rails <span class="badge todo">Todo</span></h2>
+  <div class="frame"><table>
+    <thead><tr><th>Task</th><th>Files</th><th>Verification</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Route writes validate against the district's <code>grade</code> binding through <code>gradeBindingForOffering</code></td><td><code>lti-district/src/admin.ts</code>, <code>classroom-admin.ts</code></td><td>A route the district binding forbids gets <code>conflict</code></td><td><span class="badge todo">Todo</span></td></tr>
+      <tr><td>Wire <code>keepGradesLocal</code> to an admin route</td><td><code>district-worker/src/lti.ts</code></td><td>The admin can move an offering from <code>returned</code> back to <code>kept</code></td><td><span class="badge todo">Todo</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Risks &amp; Mitigations</h2>
+  <div class="frame"><table>
+    <thead><tr><th>Risk</th><th>Severity</th><th>Mitigation</th></tr></thead>
+    <tbody>
+      <tr><td>Treating <code>unset</code> as <code>local</code> silently changes where grades are assumed to live</td><td><span class="badge risk">High</span></td><td>A three-state union; tests for the no-route case at each consumer</td></tr>
+      <tr><td>Query methods multiply until the port mirrors the store</td><td><span class="badge risk">Medium</span></td><td>One query per real caller, each returning only what that caller reads; reviewed against this table</td></tr>
+      <tr><td>Changed archive or CLR output breaks signed records</td><td><span class="badge risk">Medium</span></td><td>Byte-identical archive and CLR fixtures before and after</td></tr>
+      <tr><td>The Classroom panel switching to the route's course shows a different course</td><td><span class="badge risk">Low</span></td><td>The route course came from the same roster mapping when it was set; fall back to the roster when they differ, and log the event</td></tr>
+      <tr><td>Approvals read through a stale reader</td><td><span class="badge risk">Low</span></td><td><code>officialGradeVersion</code> loads on every call, as today</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Verification</h2>
+  <ul>
+    <li><b>Per sub-PR:</b> the district-app, district-worker, lti, lti-district, portability and external-mcp suites; <code>tsc</code>; <code>vp lint</code>.</li>
+    <li><b>Ratchet:</b> each sub-PR lowers <code>lms-boundary.test.ts</code> and never raises it.</li>
+    <li><b>End to end:</b> on the dev server, route an offering's grades to Canvas with <code>pnpm cf-os api</code> and approve a grade. Passback still posts once and <code>list_lms_connections</code> shows the binding. Then re-run the three-LMS validation once 3b is merged.</li>
+  </ul>
+
+  <h2>Decisions</h2>
+  <p>All four recommendations below were accepted on 2026-11-23.</p>
+  <div class="callout"><strong>1. How should an offering with no route be shown?</strong> Recommended: <code>unset</code> in the binding and in admin views ("grades are not sent anywhere yet"). Don't call it "kept in EducateOS", because today nobody has chosen that.</div>
+  <div class="callout"><strong>2. Should route writes check the district's grade binding?</strong> Recommended: yes (3d), with <code>gradeBindingForOffering</code>, which exists but is only tested. It could refuse routes districts set up before the check existed, so 3d should report existing conflicts before enforcing.</div>
+  <div class="callout"><strong>3. Which Classroom course does the grade panel use?</strong> Recommended: the route's course when grades are returned to Classroom, otherwise the roster course.</div>
+  <div class="callout"><strong>4. Should grade routes move out of the LTI table into district-app stores?</strong> Recommended: not now. Inject a reader instead. Moving storage is a data migration that buys nothing until baseLMS (Phase 4) owns grades.</div>
+</main>
+</body>
+</html>
