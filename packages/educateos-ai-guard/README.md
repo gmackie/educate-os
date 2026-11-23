@@ -39,7 +39,9 @@ safety-reserve recommendation, which needs the directory; the district's report 
 and projection are left out at the turn of a month while the two Workers disagree on the month.
 
 **Refusal counters.** Each call `beforeModelCall` denies, and each response `screenModelOutput`
-withholds (as `output_<reason>`), is counted on the ledger object by month, machine reason code and
+withholds (as `output_<reason>`), and each tool result it withholds from an educator's call
+(`tool_result_injection` or `tool_result_withheld`, so an administrator learns of it without relying
+on the model to say so), is counted on the ledger object by month, machine reason code and
 principal (none for a caller the guard could not resolve, such as an unlinked user or an agent).
 The counters are a separate table, `educateos_ai_guard_refusals`, one row per
 (month, reason, principal) incremented by a single upsert; it is created on first use, so the SQLite
@@ -78,7 +80,8 @@ The release manifest carries it as the entry's `crons`.
 
 `AI_GUARD_CONFIG` holds:
 
-- the district's funding pools (one of them the safety pool), model catalog and policy floor;
+- the district's funding pools (one of them the safety pool), model catalog and policy floor
+  (`policy`, below);
 - the district's directory snapshot, only when no district app is bound as `EDUCATEOS_DISTRICT`.
   With the binding, both the context resolver and the ledger read the district's own directory,
   the ledger's with every principal's display name and email stripped (`ledgerDirectory`). The
@@ -96,6 +99,14 @@ The release manifest carries it as the entry's `crons`.
   Workshop user links (see below);
 - `contextSource`, `district` by default. `static` reads hand-written `principals` bindings
   instead, and is for tests and local development only.
+
+**`policy` applies at every scope, caps included.** The guard's ledger takes every scope's
+effective policy from `AI_GUARD_CONFIG.policy` (`ConfiguredGovernanceSource.effectivePolicy` in
+`src/ledger-object.ts`). It does not read the district config's policy. So raising a district's
+`aiMonthlyCapCentsPerPrincipal` in district config has no effect on what the guard admits: a
+principal is still refused (`budget`) at the guard's cap. To raise a district's cap, also raise
+`policy.aiMonthlyCapCentsPerPrincipal` in the guard's `AI_GUARD_CONFIG` secret and redeploy the
+guard. Change the other `policy` settings the same way.
 
 It is validated strictly, and an invalid config makes every call fail closed. Workers vars are
 limited in size, so a whole directory snapshot only fits a small district; a deployment that
@@ -299,8 +310,35 @@ alongside the gatekeepers and the backend's `AI_CALL_GUARD` is pointed at it.
   the person typed, the guard says so (`toolResultWithheld`, or `toolResultSupport` for `support`),
   logs `contentSource: "tool_result"`, and, when Hall Monitor's stopping findings include a
   `prompt-injection` one, uses `toolResultInjection`, which tells an educator the content looks like
-  instructions aimed at the AI. The call is denied all the same: the agent's turn stops, and the
-  held content never reaches the model. A student's wording never names why.
+  instructions aimed at the AI. The call is denied: the agent's turn stops, and the held content
+  never reaches the model. A student's wording never names why. An educator's call can instead
+  continue without the content (next).
+- **Withheld tool results.** An agent grading several submissions should not stop because one of
+  them carries a prompt injection. So for an educator's language-model call, a `hold` or `block` of
+  a `toolResult` message does not deny it. The guard answers `proceed` with `withheldToolResults`,
+  naming each held tool result's message id and the notice the model reads in its place:
+  `TOOL_RESULT_INJECTION_NOTICE` when a stopping finding is `prompt-injection`, else
+  `TOOL_RESULT_WITHHELD_NOTICE` (`src/config.ts`). Each notice says the district's AI safety
+  screening withheld the result, tells the model to carry on with the rest of its task without
+  guessing at or acting on it, and to tell the teacher to review that item themselves. It never
+  carries the held text. The Workshop replaces that message's whole content with the notice in
+  this request and in every later request of the chat that replays it. The chat's history keeps
+  the original, and the teacher can open it there.
+  - Screening goes on past a withheld tool result, so the call is still denied, as above, when any
+    message the person typed (or a caller's system prompt) is held, or when any check, a tool
+    result's included, returns `support`: a possible wellbeing concern stops the turn and says so.
+  - Students, and gadget calls (moderated as a student's), are denied as before.
+  - A Workshop that predates withholding does not set `AiCallDescriptor.withholdsToolResults`, so
+    its educator calls are denied as before too. Decision-model calls never withhold.
+  - If Hall Monitor becomes unavailable on a later check and the educator profile proceeds, the
+    call proceeds with the held tool results still withheld.
+  - Each withheld tool result logs `ai_guard.tool_result.withheld` with `contentSource:
+    "tool_result"`, the decision, reason codes and evaluation ID, never the text.
+  - Each is also counted on the refusal counters (see "Refusal counters") as
+    `tool_result_injection` or `tool_result_withheld`, which the admin's AI usage page shows.
+  - The call proceeds, so its generative hold is kept and settled by `afterModelCall` like any
+    admitted call. Every check, the held one's included, was spent and stays charged to the safety
+    pool.
 - **Safety pool exhausted.** The call is denied (`safety_budget_exhausted`) with the "AI isn't
   available, keep working without it" message. Moderation is never skipped to save money.
 - **Hall Monitor unavailable.** A student audience fails closed, whatever its profile says. An

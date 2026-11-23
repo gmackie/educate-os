@@ -115,9 +115,30 @@ export type AiCallDescriptor = {
    * replay renders it differently. Never logged by the Workshop.
    */
   newMessages: AiCallMessage[];
+  /**
+   * Set when the Workshop honours {@link AiCallDecision} `withheldToolResults` for this call. A
+   * Workshop that predates it omits this and ignores that field, so a guard must refuse such a call
+   * rather than ask it to withhold a tool result.
+   */
+  withholdsToolResults?: boolean;
 };
 
-/** The longest {@link AiCallDecision} `instructions` the Workshop accepts, in UTF-16 code units. */
+/**
+ * A tool result the model must not read: a `toolResult` message among the call's
+ * {@link AiCallDescriptor.newMessages}, by its {@link AiCallMessage.id}, and the notice the model
+ * reads in its place.
+ */
+export type AiCallWithheldToolResult = {
+  /** The withheld message's {@link AiCallMessage.id}. */
+  id: string;
+  /** Plain text of at most {@link MAX_AI_CALL_INSTRUCTIONS_LENGTH} characters. */
+  notice: string;
+};
+
+/**
+ * The longest {@link AiCallDecision} `instructions`, or {@link AiCallWithheldToolResult} `notice`,
+ * the Workshop accepts, in UTF-16 code units.
+ */
 export const MAX_AI_CALL_INSTRUCTIONS_LENGTH = 4000;
 
 /** The guard's answer to {@link AiCallGuard.beforeModelCall}. */
@@ -141,6 +162,17 @@ export type AiCallDecision =
        * passed to the guard again as a new message. Honoured for language-model calls only.
        */
       instructions?: string;
+      /**
+       * Tool results to keep from the model while the rest of the request proceeds, so an agent can
+       * carry on past one item a guard held. Honoured only when the call's
+       * {@link AiCallDescriptor.withholdsToolResults} is set. The Workshop replaces the whole
+       * content of each such message with its notice in this request, and in every later request
+       * of the same scope that replays it (or passes the message to the guard again, as new, once
+       * it no longer remembers the notice). The chat's history keeps the original. An entry that
+       * names no `toolResult` message among the call's new messages, or whose notice is too long,
+       * denies the call as an invalid decision.
+       */
+      withheldToolResults?: AiCallWithheldToolResult[];
     }
   /**
    * Do not send it. The request fails as a model failure would, before reaching the provider.

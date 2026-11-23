@@ -101,7 +101,14 @@ moderated. Any other Workshop user is refused with `unknown_principal`. The matc
 Access ever sends a differently cased email, the binding needs updating.
 
 The budget is $5 a month for personal workspaces and $1 a month for the safety pool, with a cap of
-500 cents per principal. Every Workers AI model the Workshop suggests is priced. The four chat
+500 cents per principal. That cap is the guard config's `policy.aiMonthlyCapCentsPerPrincipal`, and
+the guard applies its own `policy` at every scope and does not read the district config's.
+Raising a district's `aiMonthlyCapCentsPerPrincipal` in district config alone has no effect: the
+guard keeps refusing at its own cap. To raise a district's cap, also raise `policy.aiMonthlyCapCentsPerPrincipal` in
+the guard's `AI_GUARD_CONFIG` secret (`forge secret set AI_GUARD_CONFIG --stage production --stdin`
+for app `educateos-ai-guard`) and redeploy the guard. See the guard README's
+[configuration section](../../../packages/educateos-ai-guard/README.md#release-and-configuration).
+Every Workers AI model the Workshop suggests is priced. The four chat
 models use a deliberately high demo rate ($1 in and $4 out per million tokens). The Clef decision
 models use the shared Cloudflare price book.
 

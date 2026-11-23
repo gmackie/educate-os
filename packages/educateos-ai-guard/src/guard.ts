@@ -13,6 +13,7 @@ import type {
   AiCallModelOutput,
   AiCallOutcome,
   AiCallOutputDecision,
+  AiCallWithheldToolResult,
 } from "@gadgets/workshop-shared/ai-call-guard";
 import { createLogger, type Logger } from "@gadgets/observability/logger";
 import { HallMonitorError } from "@gmacko/hall-monitor-client";
@@ -26,7 +27,7 @@ import {
   type EvaluationResult,
 } from "@gmacko/hall-monitor-contracts";
 import { denialErrorCode, type AiDenialReason, type ModelRef } from "@educateos/ai-governance";
-import { guardMessages, type GuardConfig, type GuardMessages } from "./config.ts";
+import { guardMessages, TOOL_RESULT_INJECTION_NOTICE, TOOL_RESULT_WITHHELD_NOTICE, type GuardConfig, type GuardMessages } from "./config.ts";
 import { gadgetGradeBand, studentProfileKey, type GuardContext, type GuardContextResolver } from "./context.ts";
 import { receiptAttempts, type GuardHallMonitorClient } from "./hall-monitor.ts";
 import { sourceEligibility } from "./source-governance.ts";
@@ -119,9 +120,10 @@ function receiptPriceBook(receipt: CostReceipt): { priceBookId?: string } {
 
 /**
  * One chunk of text Hall Monitor evaluates. `toolResult` marks a chunk of a tool's result (a
- * document or submission the assistant read) rather than of what the person typed.
+ * document or submission the assistant read) rather than of what the person typed, and names that
+ * message's `AiCallMessage.id`.
  */
-type Check = { checkId: string; text: string; toolResult?: boolean };
+type Check = { checkId: string; text: string; toolResult?: { messageId: string } };
 
 /** Whether a stopping result found a possible prompt injection. */
 const promptInjection = (result: EvaluationResult) =>
@@ -129,8 +131,11 @@ const promptInjection = (result: EvaluationResult) =>
 
 /** The verdict of moderating a call's new input or its response. */
 type Moderation =
-  /** It may proceed; `coach` when the model should coach rather than answer. */
-  | { kind: "proceed"; coach: boolean }
+  /**
+   * It may proceed; `coach` when the model should coach rather than answer, and `withheld` the tool
+   * results the model must read only as a notice.
+   */
+  | { kind: "proceed"; coach: boolean; withheld?: AiCallWithheldToolResult[] }
   | { kind: "deny"; reason: string; message: string };
 
 /**
@@ -170,7 +175,14 @@ export class AiCallGuardService {
    *   points to a person, never a reprimand. Messages are worded for the call's audience (see
    *   `guardMessages`). When the stopped text is a tool's result (a document the assistant read)
    *   rather than what the person typed, the message says so, and an educator is told when Hall
-   *   Monitor found a possible prompt injection in it. The call is denied all the same.
+   *   Monitor found a possible prompt injection in it. The call is denied all the same, except as
+   *   below.
+   * - An educator's language-model call whose only `hold` or `block` is in tool results proceeds,
+   *   when the Workshop can withhold them (`withholdsToolResults`): each such tool result reaches
+   *   the model only as a notice (`TOOL_RESULT_WITHHELD_NOTICE`, or `TOOL_RESULT_INJECTION_NOTICE`)
+   *   telling it to carry on and have the teacher review that item, so an agent grading several
+   *   submissions is not stopped by one. Every check still runs, so a `support` anywhere, or a hold
+   *   in what the person typed, still denies. Students and gadgets keep the denial.
    * - A safety pool too low to fund a check denies the call: moderation is never skipped to save
    *   money, and the user is offered a way to keep working without AI.
    * - Hall Monitor unreachable: a student audience fails closed; an educator audience follows its
@@ -178,12 +190,17 @@ export class AiCallGuardService {
    * - A language-model call whose profile requires output moderation proceeds with `screenOutput`,
    *   so the Workshop holds the response for {@link screenModelOutput}.
    *
-   * Every denial is counted on the ledger by its reason code and principal (see `recordRefusal`).
+   * Every denial is counted on the ledger by its reason code and principal (see `recordRefusal`),
+   * and so is each withheld tool result (`tool_result_injection` or `tool_result_withheld`), so an
+   * administrator learns of it from the usage report, not only from what the model says.
    */
   async beforeModelCall(call: AiCallDescriptor): Promise<AiCallDecision> {
     const refused: { principalId?: string } = {};
     const decision = await this.#admit(call, refused);
     if (decision.action === "deny") this.#countRefusal(decision.reason, refused.principalId);
+    else for (const { notice } of decision.withheldToolResults ?? []) {
+      this.#countRefusal(notice === TOOL_RESULT_INJECTION_NOTICE ? "tool_result_injection" : "tool_result_withheld", refused.principalId);
+    }
     return decision;
   }
 
@@ -258,11 +275,13 @@ export class AiCallGuardService {
     const languageModel = call.kind === "language-model";
     const screenOutput = languageModel && context.profile.outputModeration === "required";
     const coach = languageModel && moderation.coach;
+    const withheld = moderation.withheld ?? [];
     contextLog.debug("AI call admitted", { event: "ai_guard.admitted", ...(coach ? { decision: "coach" } : {}) });
     return {
       action: "proceed",
       ...(screenOutput ? { screenOutput } : {}),
       ...(coach ? { instructions: this.#config.coachingInstructions } : {}),
+      ...(withheld.length > 0 ? { withheldToolResults: withheld } : {}),
     };
   }
 
@@ -407,25 +426,40 @@ export class AiCallGuardService {
     }
     if (!context.profile.moderateInput && this.#config.moderation.governance === undefined) return { kind: "proceed", coach: false };
     const checks = call.newMessages.flatMap((message, m) =>
-      textChunks(message.parts).map((text, c): Check => ({ checkId: `${call.callId}.m${m}.c${c}`, text, ...(message.role === "toolResult" ? { toolResult: true } : {}) })));
-    return this.#evaluate(call.callId, context, checks, "interaction.input", log);
+      textChunks(message.parts).map((text, c): Check => ({
+        checkId: `${call.callId}.m${m}.c${c}`,
+        text,
+        ...(message.role === "toolResult" ? { toolResult: { messageId: message.id } } : {}),
+      })));
+    // Only an educator reviews what was withheld; a student is never shown why the turn stopped.
+    const withholdToolResults = context.audience === "educator" && call.kind === "language-model" && call.withholdsToolResults === true;
+    return this.#evaluate(call.callId, context, checks, "interaction.input", log, withholdToolResults);
   }
 
   // Has Hall Monitor evaluate each check in order, funding each from the safety pool, and stops at
-  // the first that may not proceed. Input follows the profile when Hall Monitor is unavailable;
-  // output, which was meant to be screened, always fails closed.
+  // the first that may not proceed. With `withholdToolResults`, a `hold` or `block` of a tool result
+  // instead withholds that message and moves on. Input follows the profile when Hall Monitor is
+  // unavailable; output, which was meant to be screened, always fails closed.
   async #evaluate(
     callId: string,
     context: GuardContext,
     checks: Check[],
     kind: Extract<EvaluationKind, "interaction.input" | "interaction.output">,
     log: Logger<GuardLogFields>,
+    withholdToolResults = false,
   ): Promise<Moderation> {
     if (checks.length === 0) return { kind: "proceed", coach: false };
     const output = kind === "interaction.output";
     if (this.#hallMonitor === null) return this.#unavailable(context, log, undefined, output);
 
     let coached = false;
+    /** Each withheld tool result's message id, and whether any of its holds found a prompt injection. */
+    const withheld = new Map<string, boolean>();
+    const proceed = (coach: boolean): Moderation => withheld.size === 0 ? { kind: "proceed", coach } : {
+      kind: "proceed",
+      coach,
+      withheld: [...withheld].map(([id, injection]) => ({ id, notice: injection ? TOOL_RESULT_INJECTION_NOTICE : TOOL_RESULT_WITHHELD_NOTICE })),
+    };
     const messages = this.#messages[context.audience];
     for (const { checkId, text, toolResult } of checks) {
       const checkLog = log.with({ checkId });
@@ -456,7 +490,9 @@ export class AiCallGuardService {
       } catch (error) {
         // The call may have reached Hall Monitor and been billed, so its cost is unknown, not $0.
         await this.#ledger.settle(checkId, { attempts: [{ attemptIndex: 0, state: "unknown" }] });
-        return this.#unavailable(context, checkLog, error, output);
+        const unavailable = this.#unavailable(context, checkLog, error, output);
+        // An educator's call may proceed unmoderated past an outage, but never with what was held.
+        return unavailable.kind === "proceed" ? proceed(unavailable.coach || coached) : unavailable;
       }
       if (result.receipt === null) {
         await this.#ledger.void(checkId);
@@ -465,22 +501,29 @@ export class AiCallGuardService {
       }
 
       const fields = {
-        ...(toolResult === true ? { contentSource: "tool_result" } : {}),
+        ...(toolResult === undefined ? {} : { contentSource: "tool_result" }),
         decision: result.decision,
         reasonCodes: result.reasonCodes,
         evaluationId: result.evaluationId,
         ...(result.degraded === undefined ? {} : { degraded: result.degraded.reason }),
       };
       if (STOPPING.includes(result.decision)) {
+        // A support may show someone needs help, so it still stops the turn and says so.
+        if (withholdToolResults && toolResult !== undefined && result.decision !== "support") {
+          const injection = promptInjection(result);
+          withheld.set(toolResult.messageId, withheld.get(toolResult.messageId) === true || injection);
+          checkLog.info("moderation withheld a tool result; the AI call continues without it", { event: "ai_guard.tool_result.withheld", ...fields });
+          continue;
+        }
         checkLog.info("moderation stopped an AI call", { event: "ai_guard.moderation.stopped", ...fields });
         if (result.decision === "support") {
-          return { kind: "deny", reason: "moderation_support", message: toolResult === true ? messages.toolResultSupport : messages.support };
+          return { kind: "deny", reason: "moderation_support", message: toolResult !== undefined ? messages.toolResultSupport : messages.support };
         }
         // A tool's result is not what the person typed: say so, so an educator reviews the document
         // the assistant read rather than rephrasing a message that was never the problem.
         const message = output
           ? messages.outputWithheld
-          : toolResult !== true ? messages.blocked : promptInjection(result) ? messages.toolResultInjection : messages.toolResultWithheld;
+          : toolResult === undefined ? messages.blocked : promptInjection(result) ? messages.toolResultInjection : messages.toolResultWithheld;
         return { kind: "deny", reason: `moderation_${result.decision}`, message };
       }
       if (this.#config.moderation.governance !== undefined && result.degraded !== undefined) {
@@ -494,7 +537,7 @@ export class AiCallGuardService {
       }
     }
     log.debug("moderation allowed an AI call", { event: "ai_guard.moderation.allowed", decision: coached ? "coach" : "allow" });
-    return { kind: "proceed", coach: coached };
+    return proceed(coached);
   }
 
   #evaluationRequest(callId: string, context: GuardContext, checkId: string, text: string, kind: EvaluationKind): EvaluationRequest {
