@@ -30,13 +30,16 @@ export type AiCallScope = Omit<AiCallDescriptor,
     "callId" | "logicalRequestId" | "kind" | "maxOutputTokens" | "newMessages">;
 
 // The ids of the messages each scope (a call site in one chat, or in one workspace outside a chat)
-// has already passed to the guard in a call it let proceed, oldest first. Held for the isolate's
-// lifetime and bounded, so it only ever forgets: a forgotten message is passed again, which the
-// guard's at-least-once contract allows, while an unseen one is never skipped. Keyed by content
-// rather than position, because replay and compaction rebuild each turn's transcript.
+// has already passed to the guard in a call it let proceed, oldest first, each with the notice the
+// model reads in its place when the guard withheld it (a tool result), else undefined. Held for the
+// isolate's lifetime and bounded, so it only ever forgets: a forgotten message is passed again,
+// which the guard's at-least-once contract allows, while an unseen one is never skipped. A notice
+// is forgotten only with its message, so a withheld message is never sent unread by the guard. Keyed
+// by content rather than position, because replay and compaction rebuild each turn's transcript.
 const MAX_SCOPES = 256;
 const MAX_MESSAGES_PER_SCOPE = 4096;
-const passedByScope = new Map<string, Set<string>>();
+type PassedMessages = Map<string, string | undefined>;
+const passedByScope = new Map<string, PassedMessages>();
 
 // The steps of a chat's agent turns replay one transcript whatever started each turn, so they share
 // one record: a turn with a new label passes only what is new, not the whole history again.
@@ -45,12 +48,12 @@ const AGENT_TURN_SITES = new Set<AiCallSite>([
   "chat.compaction",
 ]);
 
-function passedMessages(scope: AiCallScope): Set<string> {
-  if (scope.gadgetId === undefined) return new Set();
+function passedMessages(scope: AiCallScope): PassedMessages {
+  if (scope.gadgetId === undefined) return new Map();
   let site = AGENT_TURN_SITES.has(scope.callSite) ? "agent-turn" : scope.callSite;
   // A message a guard let through for one audience has not been shown to it for another.
   let key = `${site}:${scope.gadgetId}:${scope.chatId ?? ""}:${scope.audience ?? ""}`;
-  let passed = passedByScope.get(key) ?? new Set();
+  let passed = passedByScope.get(key) ?? new Map();
   // Most recently used last, so the oldest scope is the first evicted.
   passedByScope.delete(key);
   passedByScope.set(key, passed);
@@ -60,10 +63,10 @@ function passedMessages(scope: AiCallScope): Set<string> {
   return passed;
 }
 
-function remember(passed: Set<string>, ids: string[]) {
+function remember(passed: PassedMessages, ids: string[], notices: Map<string, string>) {
   for (let id of ids) {
-    passed.add(id);
-    if (passed.size > MAX_MESSAGES_PER_SCOPE) passed.delete(passed.values().next().value!);
+    passed.set(id, notices.get(id));
+    if (passed.size > MAX_MESSAGES_PER_SCOPE) passed.delete(passed.keys().next().value!);
   }
 }
 
@@ -156,18 +159,34 @@ function decisionWithin<T>(
   });
 }
 
+// The notices of `decision`'s withheld tool results by message id, or undefined when one names no
+// tool result among `newMessages` or its notice is too long.
+function withheldNotices(
+    decision: Extract<AiCallDecision, { action: "proceed" }>,
+    newMessages: AiCallMessage[]): Map<string, string> | undefined {
+  let notices = new Map<string, string>();
+  for (let { id, notice } of decision.withheldToolResults ?? []) {
+    if (!newMessages.some(message => message.id === id && message.role === "toolResult")
+        || notice.length > MAX_AI_CALL_INSTRUCTIONS_LENGTH) return undefined;
+    notices.set(id, notice);
+  }
+  return notices;
+}
+
 /**
  * Asks the guard whether the call `call` describes may run, passing the messages of `messages` not
- * yet passed for its scope. Returns the call's id, whether its output must be screened and its
- * instructions, or the denial. A guard that fails, times out, is still deciding when the call is
- * aborted, or sends instructions that are too long denies.
+ * yet passed for its scope. Returns the call's id, whether its output must be screened, its
+ * instructions and the notice standing in for each tool result its scope withholds from the model,
+ * or the denial. A guard that fails, times out, is still deciding when the call is aborted, or
+ * sends instructions or withheld tool results the Workshop cannot honour denies.
  */
 async function admit(
     guard: AiCallGuardClient, scope: AiCallScope,
     call: Pick<AiCallDescriptor, "kind" | "maxOutputTokens">,
     messages: AiCallMessage[],
     signal?: AbortSignal,
-): Promise<{ callId: string; screenOutput: boolean; instructions?: string } | AiCallDeniedError> {
+): Promise<{ callId: string; screenOutput: boolean; instructions?: string;
+             withheld: Map<string, string> } | AiCallDeniedError> {
   let passed = passedMessages(scope);
   let newMessages = messages.filter(message => !passed.has(message.id));
   let callId = crypto.randomUUID();
@@ -176,7 +195,8 @@ async function admit(
   let decision: AiCallDecision;
   try {
     decision = await decisionWithin(guard.beforeModelCall(
-        { ...scope, ...call, callId, logicalRequestId, newMessages }), signal, GUARD_INPUT_TIMEOUT_MS);
+        { ...scope, ...call, callId, logicalRequestId, newMessages, withholdsToolResults: true }),
+        signal, GUARD_INPUT_TIMEOUT_MS);
   } catch (error) {
     logger.error("AI call guard failed; denying the call", {
       event: "ai_call_guard.before.failed", callId, callSite: scope.callSite, error,
@@ -185,7 +205,8 @@ async function admit(
         "This request could not be checked, so it was not sent. Try again later.",
         "guard_unavailable");
   }
-  if (decision.action !== "proceed"
+  let notices = decision.action === "proceed" ? withheldNotices(decision, newMessages) : undefined;
+  if (decision.action !== "proceed" || notices === undefined
       || (decision.instructions?.length ?? 0) > MAX_AI_CALL_INSTRUCTIONS_LENGTH) {
     let reason = decision.action === "deny" ? decision.reason : "invalid_decision";
     logger.info("AI call guard denied a model call", {
@@ -194,9 +215,30 @@ async function admit(
     return new AiCallDeniedError(
         decision.action === "deny" ? decision.message : "This request was not allowed.", reason);
   }
-  remember(passed, newMessages.map(message => message.id));
-  return { callId, screenOutput: decision.screenOutput === true,
+  // Each message of this request is new, with its notice from this decision, or one the guard let
+  // through for this scope before, with any notice it had then. Read before remember() can evict.
+  let withheld = new Map<string, string>();
+  for (let message of messages) {
+    let notice = notices.get(message.id) ?? passed.get(message.id);
+    if (notice !== undefined) withheld.set(message.id, notice);
+  }
+  remember(passed, newMessages.map(message => message.id), notices);
+  return { callId, screenOutput: decision.screenOutput === true, withheld,
            ...(decision.instructions ? { instructions: decision.instructions } : {}) };
+}
+
+// `context` with each tool result whose id `withheld` names reduced to its notice, for one request.
+// The transcript itself, and so the chat's history, keeps the original.
+function withholding(context: Context, withheld: Map<string, string>): Context {
+  if (withheld.size === 0) return context;
+  return {
+    ...context,
+    messages: context.messages.map(message => {
+      if (message.role !== "toolResult") return message;
+      let notice = withheld.get(describedMessages.get(message)!.id);
+      return notice === undefined ? message : { ...message, content: [{ type: "text", text: notice }] };
+    }),
+  };
 }
 
 // What a response can show its reader: its text, its unredacted reasoning, and the tool calls it
@@ -270,7 +312,8 @@ function reportedUsage(usage: Usage | undefined): AiCallOutcome["usage"] {
  * guard asks to screen a request's output, its stream forwards nothing until the response is
  * complete and released; a withheld response ends the stream with the same error, and none of its
  * events are forwarded. Instructions the guard gives are appended to that request alone, as a final
- * system message. Returns `handle` itself, modified, so `lastResponse` stays where the handle's own
+ * system message. Tool results the guard withholds reach the model as its notices instead, in this
+ * request and every later one of the scope that replays them. Returns `handle` itself, modified, so `lastResponse` stays where the handle's own
  * stream writes it.
  */
 export function guardModelHandle(
@@ -306,9 +349,10 @@ export function guardModelHandle(
       if (admitted instanceof AiCallDeniedError) return fail(admitted.message, admitted);
       let response: AssistantMessage | undefined;
       try {
-        let inner = stream(model, admitted.instructions === undefined ? context : {
-          ...context,
-          messages: [...context.messages,
+        let sent = withholding(context, admitted.withheld);
+        let inner = stream(model, admitted.instructions === undefined ? sent : {
+          ...sent,
+          messages: [...sent.messages,
                      { role: "system", content: admitted.instructions, timestamp: Date.now() }],
         }, options);
         let held: AssistantMessageEvent[] | undefined = admitted.screenOutput ? [] : undefined;
