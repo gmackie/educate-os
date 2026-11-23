@@ -16,7 +16,7 @@ import {
   type OfferingId,
   type PolicySettings,
   type Principal,
-  type PrincipalId,
+  PrincipalId,
   type RequestChannel,
   type ResourceRef,
   type VerifiedIdentity,
@@ -87,6 +87,7 @@ import { districtClrSubject, type DistrictClr } from "./clr.ts";
 // IT review (SCHO-376)
 import { decisionEntry, MAX_LEDGER_DECISION_IDS, MAX_SCREENING_ENTRIES, OUTCOME_EFFECTS, screeningEntries, signInCoverage, type DecisionPageBody, type SealedEpochBody, type SignInDeployment } from "./admin-review.ts";
 import { ledgerDecisionIdPrefix, WRITE_ACTIONS, type DecisionLedger, type PolicyAuditPage, type SealedDecisionEpoch } from "@educateos/policy";
+import { attestDocumentDigest, parseAgentMandate, type AgentMandate } from "@educateos/policy";
 import { DistrictOps, isOpsApiPath, type OpsAiUsage, type OpsAnalyticsSource, type OpsReleaseInfo } from "./ops.ts";
 // From Google Classroom (SCHO-403)
 import { studentClassroomGrades, teacherClassroomGrades, type ClassroomGradeSource, type ClassroomGradesInput } from "./classroom-grades.ts";
@@ -644,6 +645,38 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
         ...(item.decidedBy === undefined ? {} : { decidedByName: principalNameOf(ctx.snapshot, item.decidedBy) }),
       })),
     };
+  }
+
+  /**
+   * The mandate a compact JWS carries, and its payload digest. The signature is not checked: the
+   * digest commits to the payload, so a forged payload naming the caller as subject has its own
+   * digest and can only revoke itself, never someone else's mandate.
+   */
+  async function agentMandateOf(jws: string): Promise<{ mandate: AgentMandate; digest: string }> {
+    let mandate: AgentMandate;
+    try {
+      const encoded = jws.split(".")[1]!;
+      const bytes = Uint8Array.from(atob(encoded.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+      mandate = parseAgentMandate(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+    } catch {
+      throw new EducateOsError("validation-failed", "That is not an Attest agent mandate.");
+    }
+    if (mandate.tenant !== districtId) throw new EducateOsError("forbidden", "That mandate is not for this district.");
+    return { mandate, digest: await attestDocumentDigest(mandate) };
+  }
+
+  /**
+   * Revokes one mandate after the engine allows it: as its subject (the rule needs the mandate's
+   * owner, so only a shown mandate qualifies) or as a district admin. The decision is the audit
+   * record, and names only the digest; a digest already revoked keeps its first revocation.
+   */
+  async function revokeAgentMandate(ctx: RequestContext, digest: string, subject: PrincipalId | undefined, via: "subject" | "admin") {
+    await ctx.require(
+      "update",
+      { kind: "agent-mandate", id: digest, scope: { level: "district", districtId }, classification: "restricted", ...(subject === undefined ? {} : { ownerPrincipalId: subject }) },
+      via === "admin" ? "Only a district administrator can revoke this agent mandate." : "You can revoke only agent mandates you are the subject of.",
+    );
+    return stores.agentMandateRevocations.revoke({ digest, revokedBy: ctx.subject.principalId, revokedAt: now().toISOString(), via });
   }
 
   async function mcpOverviewFor(ctx: RequestContext, adminView: boolean) {
@@ -2168,6 +2201,21 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
         return toMcpBearerTokenView(updated);
       }
       return toMcpBearerTokenView(record);
+    },
+    "teacher.revokeAgentMandate": async (ctx, { body }) => {
+      const { mandate, digest } = await agentMandateOf(body.mandate);
+      return revokeAgentMandate(ctx, digest, PrincipalId.safeParse(mandate.subject).data, "subject");
+    },
+    "admin.revokeAgentMandate": async (ctx, { body }) => {
+      if ("digest" in body) return revokeAgentMandate(ctx, body.digest, undefined, "admin");
+      const { mandate, digest } = await agentMandateOf(body.mandate);
+      // A subject may show their own mandate here too; the record says on which authority it ended.
+      const via = isDistrictAdmin(ctx.snapshot, ctx.subject.principalId, now()) ? "admin" : "subject";
+      return revokeAgentMandate(ctx, digest, PrincipalId.safeParse(mandate.subject).data, via);
+    },
+    "admin.agentMandateRevocations": async (ctx) => {
+      await ctx.require("list", { kind: "agent-mandate", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can list agent mandate revocations.");
+      return stores.agentMandateRevocations.list();
     },
     "teacher.listToolApprovals": (ctx) => approvalListsFor(ctx, isDistrictAdmin(ctx.snapshot, ctx.subject.principalId, now())),
     "teacher.approveToolAction": async (ctx, { params, body }) => {

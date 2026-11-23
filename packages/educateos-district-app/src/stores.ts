@@ -42,6 +42,7 @@ import { InMemoryQuizStorage, type QuizStorage } from "@educateos/quizzes";
 import { assertWorkshopUserLinkAvailable, type WorkshopUserLink } from "@educateos/identity";
 import { InMemoryDelegationStore, InMemoryGuardianGuidanceGrantStore, InMemoryGuardianRelationshipStore, InMemoryToolApprovalStore, type DelegationStore, type GuardianRelationshipStore, type ToolApprovalStore } from "@educateos/policy";
 import { InMemoryMcpBearerTokenStore, type McpBearerTokenStore } from "./mcp-tokens.ts";
+import { InMemoryAgentMandateRevocationStore, type AgentMandateRevocationStore } from "./mandate-revocations.ts";
 import { InMemoryGuardianInvitationStore, InMemoryIdentityLinkStore, type GuardianInvitationStore, type IdentityLinkStore } from "@educateos/identity-links";
 import type { FundingAllocationRevision } from "./routes.ts";
 // Communication (SCHO-189)
@@ -349,6 +350,8 @@ export interface DistrictAppStores {
   toolApprovals: ToolApprovalStore;
   /** Scoped personal MCP bearer tokens, each bound to a delegation and stored hashed. */
   mcpTokens: McpBearerTokenStore;
+  /** Revoked Attest agent mandates, by payload digest, which the MCP mandate gate reads on every call (ADR-0017). */
+  agentMandateRevocations: AgentMandateRevocationStore;
   // Student archive (SCHO-371)
   /** How each student archive's export-local IDs map back to district IDs; kept here, never in the archive. */
   exportMappings: ExportMappingStore;
@@ -422,6 +425,7 @@ export function inMemoryDistrictStores(directory: DistrictDirectorySnapshot): Di
     delegations: new InMemoryDelegationStore(),
     toolApprovals: new InMemoryToolApprovalStore(),
     mcpTokens: new InMemoryMcpBearerTokenStore(),
+    agentMandateRevocations: new InMemoryAgentMandateRevocationStore(),
     // Student archive (SCHO-371)
     exportMappings: new InMemoryExportMappingStore(),
     // Home learning (ADR-0016)

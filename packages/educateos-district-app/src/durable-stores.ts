@@ -1,5 +1,6 @@
 import { StudentLearningLifecycle, StudentLearningState, type StudentLearningRuntimePersistence } from "./student-learning-lifecycle.ts";
 import { McpBearerTokenRecord, type McpBearerTokenId, type McpBearerTokenStore } from "./mcp-tokens.ts";
+import { AgentMandateRevocation, type AgentMandateRevocationStore } from "./mandate-revocations.ts";
 import { revokedGuardianGuidanceGrant } from "@educateos/policy";
 import {
   ChildSession,
@@ -255,6 +256,8 @@ export const DISTRICT_TABLES = {
   // Delegations (SCHO-175)
   delegations: "educateos_delegations",
   mcpTokens: "educateos_mcp_tokens",
+  // Attest agent mandate revocations (ADR-0017)
+  agentMandateRevocations: "educateos_agent_mandate_revocations",
   // Student archive (SCHO-371)
   exportMappings: "educateos_export_mappings",
   // Home learning (ADR-0016)
@@ -1270,6 +1273,8 @@ export function durableDistrictStores(storage: DistrictSqlStorage, seed: Distric
     delegations: new DurableObjectDelegationStore(storage),
     toolApprovals: new DurableObjectToolApprovalStore(storage),
     mcpTokens: new DurableObjectMcpBearerTokenStore(storage),
+    // Attest agent mandate revocations (ADR-0017)
+    agentMandateRevocations: new DurableObjectAgentMandateRevocationStore(storage),
     // Student archive (SCHO-371)
     exportMappings: new DurableObjectExportMappingStore(storage),
     // Home learning (ADR-0016)
@@ -2710,6 +2715,51 @@ export class DurableObjectMcpBearerTokenStore implements McpBearerTokenStore {
       if (record.revoked !== undefined) return;
       sql.exec(`UPDATE ${DISTRICT_TABLES.mcpTokens} SET token_json = ? WHERE id = ?`, JSON.stringify({ ...record, lastUsedAt: at }), id);
     });
+  }
+}
+
+/**
+ * An {@link AgentMandateRevocationStore} in a Durable Object's SQLite: one row per revoked digest,
+ * keyed by the digest so the per-call lookup is one primary-key read. Rows are never changed.
+ */
+export class DurableObjectAgentMandateRevocationStore implements AgentMandateRevocationStore {
+  readonly #tables: Tables;
+
+  constructor(storage: DistrictSqlStorage) {
+    this.#tables = new Tables(storage, [
+      `CREATE TABLE IF NOT EXISTS ${DISTRICT_TABLES.agentMandateRevocations} (
+        digest TEXT PRIMARY KEY, seq INTEGER NOT NULL, revocation_json TEXT NOT NULL
+      )`,
+    ], []);
+  }
+
+  async get(digest: string): Promise<AgentMandateRevocation | undefined> {
+    return this.#tables.transaction((sql) => {
+      const [row] = sql.exec(`SELECT revocation_json FROM ${DISTRICT_TABLES.agentMandateRevocations} WHERE digest = ?`, digest).toArray();
+      return row === undefined ? undefined : parseStored(AgentMandateRevocation, row.revocation_json, "an agent mandate revocation");
+    });
+  }
+
+  async revoke(record: AgentMandateRevocation): Promise<AgentMandateRevocation> {
+    const parsed = AgentMandateRevocation.parse(record);
+    return this.#tables.transaction((sql) => {
+      const [row] = sql.exec(`SELECT revocation_json FROM ${DISTRICT_TABLES.agentMandateRevocations} WHERE digest = ?`, parsed.digest).toArray();
+      if (row !== undefined) return parseStored(AgentMandateRevocation, row.revocation_json, "an agent mandate revocation");
+      sql.exec(
+        `INSERT INTO ${DISTRICT_TABLES.agentMandateRevocations} (digest, seq, revocation_json)
+          VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM ${DISTRICT_TABLES.agentMandateRevocations}), ?)`,
+        parsed.digest,
+        JSON.stringify(parsed),
+      );
+      return parsed;
+    });
+  }
+
+  async list(): Promise<AgentMandateRevocation[]> {
+    return this.#tables.transaction((sql) =>
+      sql.exec(`SELECT revocation_json FROM ${DISTRICT_TABLES.agentMandateRevocations} ORDER BY seq`).toArray()
+        .map((row) => parseStored(AgentMandateRevocation, row.revocation_json, "an agent mandate revocation"))
+    );
   }
 }
 

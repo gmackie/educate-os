@@ -188,6 +188,7 @@ import type { IntegrationHealth, oneroster } from "@educateos/integrations";
 import { Action, DecisionReason, DelegationId, GuardianRelationship, GuardianRelationshipId, OpaqueCode, OperationEffect, PrincipalStatus, RequestChannel, ResourceRef, Scope } from "@educateos/contracts";
 import { DeclineReason, Delegation, GuardianRelationshipAuditEvent, GuardianRelationshipScope, MAX_DELEGATION_HOURS, NewDelegation, PendingToolAction, ToolApprovalId } from "@educateos/policy";
 import { McpBearerTokenId, McpBearerTokenView } from "./mcp-tokens.ts";
+import { AgentMandateDigest, AgentMandateJws, AgentMandateRevocation } from "./mandate-revocations.ts";
 import { GuardianInvitationId, GuardianInvitationRedemption, IdentityRequestId, NewGuardianInvitation } from "@educateos/identity-links";
 import { WorkshopUserKey, WorkshopUserLink } from "@educateos/identity";
 // Communication (SCHO-189). Imported from the model alone, which this browser-safe module can carry.
@@ -2442,6 +2443,21 @@ export const ROUTES = {
   "teacher.revokeMcpToken": route({
     method: "POST", path: "/api/teacher/mcp/tokens/:tokenId/revoke", surface: "teacher",
     params: params({ tokenId: McpBearerTokenId }), body: NoBody, response: McpBearerTokenView,
+  }),
+  // Attest agent mandate revocation (ADR-0017). Only a digest, who and when are stored.
+  "teacher.revokeAgentMandate": route({
+    method: "POST", path: "/api/teacher/mcp/mandates/revoke", surface: "teacher",
+    /** The mandate itself, as sent in `_meta["attest.mandates"]`: its subject must be the caller. */
+    body: z.strictObject({ mandate: AgentMandateJws }), response: AgentMandateRevocation,
+  }),
+  "admin.revokeAgentMandate": route({
+    method: "POST", path: "/api/admin/mcp/mandates/revoke", surface: "admin",
+    /** A district admin names the mandate by its payload digest, or shows the mandate itself. */
+    body: z.union([z.strictObject({ digest: AgentMandateDigest }), z.strictObject({ mandate: AgentMandateJws })]),
+    response: AgentMandateRevocation,
+  }),
+  "admin.agentMandateRevocations": route({
+    method: "GET", path: "/api/admin/mcp/mandates/revocations", surface: "admin", response: z.array(AgentMandateRevocation),
   }),
   "teacher.listToolApprovals": route({
     method: "GET", path: "/api/teacher/tool-approvals", surface: "teacher", response: ToolApprovalListBody,
