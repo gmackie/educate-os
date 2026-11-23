@@ -21,7 +21,9 @@ import { bootDistrict, expectError, NF, type TestDistrict } from "./support.ts";
 const ORIGIN = "https://district.example";
 const AMARA_SOURCED_ID = "or-amara-2041";
 
-async function districtWithClr(selfService?: ClrSelfService) {
+// Self-service on unless a test says otherwise: most tests are about the learner's own request.
+// `null` leaves `selfService` unset, to test the default.
+async function districtWithClr(selfService: ClrSelfService | null = "eligible-learners") {
   const key = await generateClrSigningKey("test-clr");
   const statusList = new ClrBitstringStatusList(`${ORIGIN}/credentials/status/1`);
   const issuerFor = (resolveSubject: ConstructorParameters<typeof DistrictClrIssuer>[0]["resolveSubject"]) =>
@@ -29,7 +31,7 @@ async function districtWithClr(selfService?: ClrSelfService) {
   const clr: DistrictClr = {
     issuer: issuerFor,
     revoke: async () => ({ alreadyRevoked: false }),
-    ...(selfService === undefined ? {} : { selfService }),
+    ...(selfService === null ? {} : { selfService }),
   };
   const d = await bootDistrict(undefined, { clr });
   // Amara's roster ID, and a teacher-approved grade in the completed Spring Biology class.
@@ -210,6 +212,15 @@ describe("a minor's CLR (ADR-0009)", () => {
     const { guardian } = await onboard(d, NF.amara, "gina", { consent: "granted" });
     expect((await d.ok(d.tokenFor(NF.amara), "student.exportClr", { body: {} })).mediaType).toBe("application/vc+jwt");
     expectError(await d.call(guardian, "guardian.childClr", { params: { studentId: NF.amara }, body: {} }), 404, "not-found");
+  });
+
+  it("is no learner's own by default, so a minor with no guardian recorded is never served as eligible", async () => {
+    const { d } = await districtWithClr(null);
+    const amara = d.tokenFor(NF.amara);
+    expectError(await d.call(amara, "student.exportClr", { body: {} }), 403, "forbidden");
+    expect(d.audit.events().at(-1)).toMatchObject({ effect: "deny", ruleId: "clr.learner.guardian-held", principalId: NF.amara });
+    const { guardian } = await onboard(d, NF.amara, "gina");
+    expect((await d.ok(guardian, "guardian.childClr", { params: { studentId: NF.amara }, body: {} })).mediaType).toBe("application/vc+jwt");
   });
 
   it("is never a learner's own in a district that offers no self-service", async () => {

@@ -1536,13 +1536,13 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     // Comprehensive Learner Record (ADR-0009): the archive is exported exactly as above, so the
     // same surface and the same per-item decisions authorize it, and the issuer signs only over the
     // learner that archive is about, who is always the caller.
-    // A learner the district records as a minor is refused: their guardian requests it
-    // (`guardian.childClr`), as ADR-0009 recommends.
+    // Only in a district that offers self-service (`eligible-learners`), and never to a learner it
+    // records as a minor: their guardian requests it (`guardian.childClr`), as ADR-0009 recommends.
     "student.exportClr": async (ctx, { body }) => {
       const clr = requireClr();
       const principalId = ctx.principal.principalId;
       const at = now();
-      const minor = clr.selfService === "none" || (await stores.guardianRelationships.listForStudent(principalId))
+      const minor = clr.selfService !== "eligible-learners" || (await stores.guardianRelationships.listForStudent(principalId))
         .some((r) => r.districtId === districtId && holdsMinorsRights(r, at));
       if (minor) {
         await stores.audit.record({

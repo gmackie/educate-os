@@ -83,7 +83,7 @@ export const TEST_CONFIG: DistrictWorkerConfig = {
   // SCHO-326: the demo showcase, which the test Worker's DEMO_SHOWCASE var names too.
   demo: { showcase: "northfield" },
   // ADR-0009: Comprehensive Learner Records, signed with the test Worker's CLR_SIGNING_KEY.
-  clr: { origin: CLR_ORIGIN },
+  clr: { origin: CLR_ORIGIN, selfService: "eligible-learners" },
 };
 
 /** Where the test district reaches Hall Monitor; the test object answers it with the fake. */
