@@ -42,9 +42,12 @@ Roll out through Forge in this order:
 The Workshop's AI spend is recorded in the guard's ledger, not the district's. The district reads
 it back through its `AI_GUARD_USAGE` binding to the guard's `EducateOsAiUsage` entrypoint, so
 `GET /api/admin/ai/usage` and `/api/admin/ai/cost-summary` include it, but only once the guard's
-`districtId` is the district's own: an operator-only guard's synthetic ledger is left out. The
-funding and projection reports still describe `DISTRICT_CONFIG`'s pools, not the guard's (see the
-guard's README, "Out of scope and follow-ups").
+`districtId` is the district's own: an operator-only guard's synthetic ledger is left out. The same
+binding adds the guard's own pools (`AI_GUARD_CONFIG.fundingPools`, with this month's spend) as
+`guard` in `GET /api/admin/ai/funding` and `/projection`, beside `DISTRICT_CONFIG`'s pools, and the
+calls and responses the guard refused this month, counted by reason and principal, as `refusals` in
+`/api/admin/ai/usage`. Deploy the guard before the district: a district that calls an entrypoint
+method the deployed guard lacks fails those admin reports.
 
 The binding reads current district records for every request and refuses a different district ID.
 An inactive or graduated student has no guard subject. This setup enables policy-governed AI;

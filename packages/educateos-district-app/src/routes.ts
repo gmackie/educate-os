@@ -181,7 +181,8 @@ import type { AcademicOperationName } from "@educateos/academics";
 import { CoursePatch, DistrictRename, NewCourse, NewEnrollment, NewOffering, NewPrincipal, NewSchool, NewTerm, OfferingPatch, PrincipalPatch, ProductAnalyticsChange, SchoolPatch, TermPatch } from "@educateos/academics";
 import { EvidenceContract } from "@educateos/registry";
 import { AssessmentReport, IdempotencyKey, RubricDraft, RubricRelease, RunError, RunState } from "@educateos/assessment-ci";
-import { FundingPoolId, UsdNano, type AiCostSummary, type AiFundingReport, type AiProjectionReport, type UsageReport } from "@educateos/ai-governance";
+import { FundingPoolId, UsdNano, type AiCostSummary, type AiFundingReport, type AiProjectionReport, type AiRefusalReport, type UsageReport } from "@educateos/ai-governance";
+import type { GuardFundingPools } from "./guard-directory.ts";
 import type { ConfigProblem, ConfigurationPlan } from "@educateos/config";
 import type { IntegrationHealth, oneroster } from "@educateos/integrations";
 // Guardians (ADR-0012, SCHO-188)
@@ -618,12 +619,32 @@ export const MAX_POOL_ALLOCATION_CENTS = 100_000_000;
 
 /** Where the district's funding stands this month, and the allocation revision in force. */
 export const AiFundingBody = z.strictObject({
+  /** The district's own pools (`DISTRICT_CONFIG.fundingPools` and its allocation revisions). */
   report: declared<AiFundingReport>(),
   /** The allocation revision in force; absent while the deployment's configured allocations apply. */
   revision: FundingAllocationRevision.optional(),
+  /**
+   * The AI call guard's own pools, which pay for the Workshop's model calls, with their spend this
+   * month on the guard's ledger. Present only when the guard runs for this district, in the same
+   * month. They are set in the guard's configuration; `admin.updateFundingPools` cannot change them.
+   */
+  guard: declared<GuardFundingPools>().optional(),
 });
 /** The funding report. */
 export type AiFundingBody = z.infer<typeof AiFundingBody>;
+
+/**
+ * The administrator's AI usage: both ledgers' usage merged (see `mergeUsageReports`) and, when the
+ * AI call guard runs for this district, the calls and responses it refused this month, counted by
+ * reason code and principal. Counts only: no prompt or response.
+ */
+export type AiUsageBody = UsageReport & { refusals?: AiRefusalReport };
+
+/**
+ * The month-end projection of the district's own pools and, when the AI call guard runs for this
+ * district in the same month, `guard`: its own pools' projection, made the same way from its ledger.
+ */
+export type AiProjectionBody = AiProjectionReport & { guard?: AiProjectionReport };
 
 
 // Course authoring (SCHO-186): local directory records, modules and pages, Common Cartridge.
@@ -1935,10 +1956,10 @@ export const ROUTES = {
     }),
     response: ConfigurationRevision,
   }),
-  "admin.aiUsage": route({ method: "GET", path: "/api/admin/ai/usage", surface: "admin", response: declared<UsageReport>() }),
+  "admin.aiUsage": route({ method: "GET", path: "/api/admin/ai/usage", surface: "admin", response: declared<AiUsageBody>() }),
   "admin.aiFunding": route({ method: "GET", path: "/api/admin/ai/funding", surface: "admin", response: AiFundingBody }),
   "admin.aiCostSummary": route({ method: "GET", path: "/api/admin/ai/cost-summary", surface: "admin", response: declared<AiCostSummary>() }),
-  "admin.aiProjection": route({ method: "GET", path: "/api/admin/ai/projection", surface: "admin", response: declared<AiProjectionReport>() }),
+  "admin.aiProjection": route({ method: "GET", path: "/api/admin/ai/projection", surface: "admin", response: declared<AiProjectionBody>() }),
   "admin.updateFundingPools": route({
     method: "POST", path: "/api/admin/ai/funding", surface: "admin",
     body: z.strictObject({
