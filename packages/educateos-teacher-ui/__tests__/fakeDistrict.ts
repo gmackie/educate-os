@@ -129,6 +129,10 @@ export interface FakeDistrictOptions {
   classroomGrades?: unknown[];
   /** The MCP calls waiting for the teacher on the AI & MCP access page. Defaults to none. */
   mcpPending?: { id: string; tool: string; input: unknown }[];
+  /** More people on the class roster, such as a co-teacher. */
+  extraRoster?: unknown[];
+  /** The class's competency records (ADR-0009 A2). Defaults to none. */
+  attainments?: Body[];
 }
 
 /** A fake district and the client the app talks to it through. */
@@ -157,6 +161,8 @@ export const fakeDistrict = (options: FakeDistrictOptions = {}) => {
   const feedback = new Map<string, { submissionId: string; state: string; comments: Body[]; scores: Body[]; updatedAt: string }>();
   const rubrics = new Map<string, { rubricId: string; version: number; title: string; criteria: { id: string; title: string; levels: { id: string; label: string; points: number }[] }[] }>();
   let counter = 0;
+  const attainments: Body[] = structuredClone(options.attainments ?? []);
+  const revocations = new Map<string, Body>();
   const next = (prefix: string) => `${prefix}_${++counter}`;
   const feedbackFor = (submissionId: string) => {
     let record = feedback.get(submissionId);
@@ -294,7 +300,7 @@ export const fakeDistrict = (options: FakeDistrictOptions = {}) => {
     },
     "me.get": () => ({ principalId: IDS.teacher, districtId: IDS.district, kind: "staff", displayName: "Sam Rivera", roles: [], enrollments: [] }),
     "teacher.listOfferings": () => options.offerings ?? [OFFERING],
-    "teacher.roster": () => ROSTER,
+    "teacher.roster": () => [...ROSTER, ...(options.extraRoster ?? [])],
     "teacher.listAssignments": () => assignments,
     "teacher.getActivity": ({ params }) => activities.get(params!.activityId!),
     "teacher.learningGoals": () => options.learningGoals ?? { goals: GOALS, approvedReleases: 1 },
@@ -578,6 +584,34 @@ export const fakeDistrict = (options: FakeDistrictOptions = {}) => {
     "teacher.classroomGrades": () => {
       const answers = options.classroomGrades ?? [{ status: "not-connected" }];
       return answers[Math.min(calls.filter((c) => c.name === "teacher.classroomGrades").length - 1, answers.length - 1)];
+    },
+    // Competency attainments (ADR-0009 A2): the teacher records directly, so a new one is approved.
+    "teacher.competencyAttainments": () => attainments,
+    "teacher.recordCompetencyAttainment": ({ params, body }) => {
+      const goal = (options.learningGoals?.goals ?? GOALS).find((g) => (g as Body).competencyUri === body!.competencyUri) as Body;
+      const created: Body = {
+        id: `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`, revision: 1, offeringId: params!.offeringId,
+        studentPrincipalId: body!.studentId, evidenceSubmissionIds: [], status: "approved",
+        competency: { frameworkKey: goal.frameworkKey, competencyUri: goal.competencyUri, code: goal.code, statement: goal.statement },
+        proposed: { by: IDS.teacher, at: NOW, channel: "http" }, approved: { by: IDS.teacher, at: NOW },
+      };
+      attainments.push(created);
+      return created;
+    },
+    "teacher.approveCompetencyAttainment": ({ params }) => {
+      const found = attainments.find((a) => a.id === params!.attainmentId)!;
+      return Object.assign(found, { status: "approved", revision: Number(found.revision) + 1, approved: { by: IDS.teacher, at: NOW } });
+    },
+    "teacher.withdrawCompetencyAttainment": ({ params }) => {
+      const found = attainments.find((a) => a.id === params!.attainmentId)!;
+      return Object.assign(found, { status: "withdrawn", revision: Number(found.revision) + 1, withdrawn: { by: IDS.teacher, at: NOW } });
+    },
+    // Attest mandate revocation (ADR-0017): a stand-in digest per mandate; a second revocation returns the first.
+    "teacher.revokeAgentMandate": ({ body }) => {
+      const mandate = String(body!.mandate);
+      const digest = [...mandate].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, "0").repeat(8);
+      if (!revocations.has(digest)) revocations.set(digest, { digest, revokedBy: IDS.teacher, revokedAt: NOW, via: "subject" });
+      return revocations.get(digest);
     },
     "teacher.mcpOverview": () => ({
       status: { enabled: true, endpoint: "https://learn.northfield.example/mcp", authMode: "builtin", issuer: "https://learn.northfield.example", allowDrafts: true, allowedOrigins: [], toolCount: 85 },
