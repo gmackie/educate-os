@@ -18,28 +18,61 @@ export const MCP_GATEKEEPERS = {
   portal: { pkg: "gatekeeper-mcp-portal", vendorId: "mcpportal", name: "MCP Server Portal" },
 } as const;
 
-/** The district Worker's `DISTRICT_CONFIG.mcp`: built-in Cloudflare OAuth 2.1 or an external issuer. */
+/** The district Worker's `DISTRICT_CONFIG.mcp`: built-in Cloudflare OAuth 2.1, Nathan, or an external issuer. */
 const McpSettings = z.object({
-  mode: z.enum(["builtin", "external"]).optional(),
+  mode: z.enum(["builtin", "nathan", "external"]).optional(),
   origin: z.string(),
+  nathanOrigin: z.string().optional(),
   issuer: z.string().optional(),
+  authorizationServer: z.string().optional(),
   jwksUri: z.string().optional(),
   algorithms: z.array(z.string()).optional(),
+  scopes: z.array(z.string()).optional(),
   allowDrafts: z.boolean().optional(),
   allowedOrigins: z.array(z.string()).optional(),
 });
 /** The district's MCP endpoint settings, as far as the launcher reads them. */
 export type McpSettings = z.infer<typeof McpSettings>;
 
-/** Whether `mcp` uses the district Worker's built-in Cloudflare Access-backed OAuth 2.1 server. */
-export function isBuiltInMcp(mcp: McpSettings): boolean {
-  return mcp.mode === "builtin" || mcp.issuer === undefined;
+/** Whether `mcp` uses a district-owned Nathan IdP (`NATH-14` / `NATH-15`). */
+export function isNathanMcp(mcp: McpSettings): boolean {
+  return mcp.mode === "nathan" && typeof mcp.nathanOrigin === "string";
 }
 
-/** The effective authorization server issuer URL for `mcp`. */
+/** Whether `mcp` uses the district Worker's built-in Cloudflare Access-backed OAuth 2.1 server. */
+export function isBuiltInMcp(mcp: McpSettings): boolean {
+  return !isNathanMcp(mcp) && (mcp.mode === "builtin" || mcp.issuer === undefined);
+}
+
+/** The token issuer (`iss` in JWTs, listed in `trustedIssuers`) for `mcp`. */
 export function mcpIssuerOf(mcp: McpSettings): string {
+  if (isNathanMcp(mcp)) return mcp.issuer ?? `${mcp.nathanOrigin}/api/auth`;
   return isBuiltInMcp(mcp) ? mcp.origin : mcp.issuer!;
 }
+
+/** The RFC 9728 / RFC 8414 authorization server URL advertised to MCP clients. */
+export function mcpAuthorizationServerOf(mcp: McpSettings): string {
+  if (isNathanMcp(mcp)) return `${mcp.nathanOrigin}/mcp-oauth`;
+  if (isBuiltInMcp(mcp)) return mcp.origin;
+  return mcp.authorizationServer ?? mcp.issuer!;
+}
+
+/** `DISTRICT_CONFIG.gatekeeperPdp`: the strictly-narrowing Gatekeeper PDP overlay on tool calls (ADR-0017). */
+const GatekeeperPdpSettings = z.object({
+  origin: z.string(),
+  tenant: z.string(),
+  protocol: z.enum(["tenant-authorize", "authzen"]).optional(),
+  actionPrefix: z.string().optional(),
+  timeoutMs: z.number().optional(),
+});
+/** The Gatekeeper overlay's settings, as far as the launcher reads them. */
+export type GatekeeperPdpSettings = z.infer<typeof GatekeeperPdpSettings>;
+
+/** `DISTRICT_CONFIG.attestMandates`, read only for status: its keys are edited by hand. */
+const AttestMandateView = z.object({
+  trustedIssuers: z.array(z.object({ issuer: z.string(), role: z.string().optional() }).loose()).optional(),
+  require: z.boolean().optional(),
+}).loose();
 
 const ConnectorGrant = z.object({ vendorId: z.string() }).loose();
 
@@ -50,6 +83,8 @@ const DistrictConfigView = z.object({
   }).loose().optional(),
   additionalTrustedIssuers: z.array(z.string()).optional(),
   mcp: McpSettings.optional(),
+  gatekeeperPdp: GatekeeperPdpSettings.optional(),
+  attestMandates: AttestMandateView.optional(),
   workshopPolicy: z.object({
     connectors: z.array(ConnectorGrant).optional(),
     teacherConnectors: z.array(ConnectorGrant).optional(),
@@ -65,6 +100,10 @@ export interface DistrictFacts {
   config: DistrictConfigView | undefined;
   /** The organization MCP endpoint's settings, when `DISTRICT_CONFIG.mcp` turns it on. */
   mcp: McpSettings | undefined;
+  /** The Gatekeeper PDP overlay, when `DISTRICT_CONFIG.gatekeeperPdp` turns it on. */
+  gatekeeperPdp: GatekeeperPdpSettings | undefined;
+  /** Attest mandate enforcement: how many trusted keys, and whether a chain is required. */
+  attestMandates: { keys: number; require: boolean } | undefined;
   /** Issuers the district trusts: the directory's, plus `additionalTrustedIssuers`. */
   trustedIssuers: string[];
   /** Whether `DISTRICT_CONFIG.workshopPolicy` is present. Absent, the district refuses every Workshop capability. */
@@ -119,6 +158,10 @@ export function districtFacts(pkg: string, text: string): DistrictFacts {
     pkg,
     config,
     mcp: config?.mcp,
+    gatekeeperPdp: config?.gatekeeperPdp,
+    attestMandates: config?.attestMandates === undefined
+      ? undefined
+      : { keys: config.attestMandates.trustedIssuers?.length ?? 0, require: config.attestMandates.require === true },
     trustedIssuers: [...config?.directory?.district?.trustedIssuers ?? [], ...config?.additionalTrustedIssuers ?? []],
     hasWorkshopPolicy: config?.workshopPolicy !== undefined,
     connectorGrants: grantsByVendor(config?.workshopPolicy?.connectors),

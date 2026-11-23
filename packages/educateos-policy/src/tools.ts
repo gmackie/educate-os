@@ -16,13 +16,23 @@ import {
   ToolApprovalId,
   toolActionDigest,
   toolCallKey,
+  toolOperationCommitment,
   type PendingToolAction,
   type PinnedToolTarget,
   type ToolApprovalNeed,
   type ToolApprovalState,
   type ToolApprovalStore,
 } from "./approvals.ts";
+import {
+  AttestMandateError,
+  verifyTransactionApproval,
+  type MandateOperationContext,
+  type MandateVerificationPorts,
+} from "./attest-mandates.ts";
+import type { PolicyAuditSink } from "./audit.ts";
 import type { PolicyDecider } from "./engine.ts";
+import type { AttestProofChallenge, ExternalPolicyOverlay } from "./gatekeeper-pdp.ts";
+import type { AttestMandateGate, VerifiedClientGrant } from "./mandate-gate.ts";
 
 /**
  * The channels a school tool is invoked through. `lti-service` is a third-party LTI tool's service
@@ -202,6 +212,14 @@ export type SchoolToolOutcome =
     needs?: ToolApprovalNeed;
     target?: PinnedToolTarget;
     digest?: string;
+    operationCommitment?: string;
+  }
+  | {
+    status: "challenge";
+    correlationId: string;
+    reason: "mfa_required" | "attest_presentation_required";
+    decisionId?: string;
+    attest?: { readonly requests: readonly AttestProofChallenge[] };
   }
   | { status: "error"; error: EducateOsErrorBody };
 
@@ -268,7 +286,9 @@ const READ_LIKE: ReadonlySet<Action> = new Set<Action>(["read", "list", "export"
  * 2. parses the arguments with the tool's strict schema, rejecting unknown fields;
  * 3. resolves the target from stored records and asks the engine, with the session's principal as
  *    the subject — nothing in the arguments or the tool's annotations reaches the request;
- * 4. runs the handler only on `allow`.
+ * 4. with a mandate gate, or a chain sent, checks the call against the caller's Attest agent
+ *    mandate chain, which can only refuse; then the external overlay and the approval queue;
+ * 5. runs the handler only on `allow`.
  *
  * A refused read, or a refused write to something the caller cannot read, answers `not-found`,
  * the same as a resource that does not exist. A refused write to something the caller can read
@@ -278,8 +298,24 @@ export class SchoolToolRunner {
   readonly #tools: ReadonlyMap<string, SchoolTool>;
   readonly #engine: PolicyDecider;
   readonly #approvals: Required<ToolApprovalOptions> | undefined;
+  readonly #overlay: ExternalPolicyOverlay | undefined;
+  readonly #mandates: AttestMandateGate | undefined;
+  readonly #audit: PolicyAuditSink | undefined;
 
-  constructor(options: { tools: readonly SchoolTool[]; engine: PolicyDecider; approvals?: ToolApprovalOptions }) {
+  constructor(options: {
+    tools: readonly SchoolTool[];
+    engine: PolicyDecider;
+    approvals?: ToolApprovalOptions;
+    /** Optional strictly-narrowing external PDP overlay (e.g. Gatekeeper, ADR-0017). */
+    overlay?: ExternalPolicyOverlay;
+    /**
+     * Optional Attest agent mandate enforcement (ADR-0017). Without it, a call that carries a
+     * mandate chain is refused: a chain the runner cannot verify is never ignored.
+     */
+    mandates?: AttestMandateGate;
+    /** Where mandate refusals are recorded. The engine audits its own decisions. */
+    audit?: PolicyAuditSink;
+  }) {
     const tools = new Map<string, SchoolTool>();
     for (const tool of options.tools) {
       if (tools.has(tool.name)) throw new Error(`duplicate tool name ${tool.name}`);
@@ -290,6 +326,9 @@ export class SchoolToolRunner {
     this.#approvals = options.approvals === undefined
       ? undefined
       : { ttlMs: DEFAULT_APPROVAL_TTL_MS, now: () => new Date(), ...options.approvals };
+    this.#overlay = options.overlay;
+    this.#mandates = options.mandates;
+    this.#audit = options.audit;
   }
 
   /** The tools, for an MCP `tools/list` response. */
@@ -316,7 +355,21 @@ export class SchoolToolRunner {
     session: { principal: VerifiedPrincipal; channel: ToolChannel },
     name: unknown,
     args: unknown,
-    options: { confirmWrites?: boolean; allowDrafts?: boolean } = {},
+    options: {
+      confirmWrites?: boolean;
+      allowDrafts?: boolean;
+      /** Optional signed `attest.verification-result/v1` presentations forwarded to an external Gatekeeper overlay. */
+      attestPresentations?: readonly { readonly requestId: string; readonly result: string }[];
+      /** Optional caller bearer token forwarded to an external Gatekeeper overlay. */
+      bearerToken?: string;
+      /**
+       * The client's raw Attest mandate chain (`_meta["attest.mandates"]`), untrusted. Absent, the
+       * call carries none; anything present is verified and enforced, and a malformed value refuses.
+       */
+      attestMandates?: unknown;
+      /** What the transport verified about the call's OAuth token, for binding a mandate chain. */
+      clientGrant?: VerifiedClientGrant;
+    } = {},
   ): Promise<SchoolToolOutcome> {
     if (options.confirmWrites === true && this.#approvals === undefined) {
       throw new Error("confirmWrites needs an approval queue");
@@ -336,11 +389,68 @@ export class SchoolToolRunner {
       if (target === undefined) return failure("not-found", "The requested resource was not found.", correlationId);
 
       const { decision } = await this.#engine.decide(requestFor(context, tool.action, target), { correlationId });
+      if (decision.effect === "deny") return await this.#refusal(context, tool.action, target);
+
+      // Attest agent mandates (ADR-0017): only after the floor, and only ever narrowing. A call the
+      // floor would queue must be within the mandate too before it is queued.
+      if (this.#mandates !== undefined || options.attestMandates !== undefined) {
+        const verdict = this.#mandates === undefined
+          ? { ok: false as const, code: "mandate_verification_unconfigured" }
+          : await this.#mandates.check({
+            principal: context.principal,
+            tool: tool.name,
+            effect: tool.effect ?? (tool.readOnly || READ_LIKE.has(tool.action) ? "read" : "write"),
+            action: tool.action,
+            resource: target.resource,
+            mandates: options.attestMandates,
+            ...(options.clientGrant === undefined ? {} : { grant: options.clientGrant }),
+          });
+        if (!verdict.ok) return await this.#mandateRefusal(context, tool.action, target, verdict.code);
+      }
+
       if (decision.effect === "require-approval") {
         if (this.#approvals === undefined) return { status: "approval-required", correlationId };
         return await this.#enqueue(context, tool, parsed.data, "approval", target);
       }
-      if (decision.effect === "deny") return await this.#refusal(context, tool.action, target);
+
+      // Strictly-narrowing external PDP overlay (Gatekeeper, ADR-0017): runs only after the local
+      // FERPA/academic floor allows, and can only deny, challenge, require approval, or fail closed.
+      if (this.#overlay !== undefined) {
+        const verdict = await this.#overlay.evaluate({
+          districtId: context.principal.districtId,
+          principalId: context.principal.principalId,
+          ...(context.principal.delegationId === undefined ? {} : { delegationId: context.principal.delegationId }),
+          channel: context.channel,
+          tool: tool.name,
+          action: tool.action,
+          resource: target.resource,
+          correlationId,
+          ...(options.attestPresentations === undefined ? {} : { attestPresentations: options.attestPresentations }),
+          ...(options.bearerToken === undefined ? {} : { bearerToken: options.bearerToken }),
+        });
+        if (verdict.outcome === "deny") return await this.#refusal(context, tool.action, target);
+        if (verdict.outcome === "indeterminate") {
+          return failure("unavailable", "External policy decision is temporarily unavailable.", correlationId);
+        }
+        if (verdict.outcome === "require-approval") {
+          if (this.#approvals === undefined) return { status: "approval-required", correlationId };
+          return await this.#enqueue(context, tool, parsed.data, "approval", target);
+        }
+        if (verdict.outcome === "challenge") {
+          if (verdict.reason === "approval_required") {
+            if (this.#approvals === undefined) return { status: "approval-required", correlationId };
+            return await this.#enqueue(context, tool, parsed.data, "approval", target);
+          }
+          return {
+            status: "challenge",
+            correlationId,
+            reason: verdict.reason,
+            ...(verdict.decisionId === undefined ? {} : { decisionId: verdict.decisionId }),
+            ...(verdict.attest === undefined ? {} : { attest: verdict.attest }),
+          };
+        }
+      }
+
       // An operation whose every call needs an approver waits for one, however the engine decided.
       if (tool.approval === "approver") {
         if (this.#approvals === undefined) return { status: "approval-required", correlationId };
@@ -373,7 +483,21 @@ export class SchoolToolRunner {
    * still pass before it runs; a requester confirming their own call learns only what the handler
    * tells them, and the recheck then decides whether a failed call is declined.
    */
-  async approve(session: DecisionSession, approvalId: unknown, options: { digest?: string } = {}): Promise<ToolDecisionOutcome> {
+  async approve(
+    session: DecisionSession,
+    approvalId: unknown,
+    options: {
+      digest?: string;
+      /** Optional cryptographic `attest.agent-approval/v1` JWS bound to `action.operationCommitment` (ADR-0017). */
+      attestApproval?: {
+        token: string;
+        context: MandateOperationContext;
+        mandateDigest: string;
+        revision?: number;
+        ports: MandateVerificationPorts;
+      };
+    } = {},
+  ): Promise<ToolDecisionOutcome> {
     const correlationId = crypto.randomUUID();
     const found = await this.#openForDecision(session, approvalId, correlationId);
     if ("outcome" in found) return found.outcome;
@@ -383,6 +507,33 @@ export class SchoolToolRunner {
     }
     if (options.digest !== undefined && options.digest !== action.digest) {
       return failure("conflict", "This is not the request you reviewed. Review it again.", correlationId);
+    }
+    if (options.attestApproval !== undefined) {
+      const expectedCommitment = action.operationCommitment
+        ?? await toolOperationCommitment({
+          tool: action.tool,
+          action: tool.action,
+          subject: action.subject,
+          channel: action.channel,
+          target: pin(target),
+          input: action.input,
+        });
+      try {
+        await verifyTransactionApproval(
+          options.attestApproval.token,
+          {
+            context: options.attestApproval.context,
+            mandateDigest: options.attestApproval.mandateDigest,
+            operationId: action.id,
+            revision: options.attestApproval.revision ?? 1,
+            operationDigest: expectedCommitment,
+          },
+          options.attestApproval.ports,
+        );
+      } catch (error) {
+        const detail = error instanceof AttestMandateError ? error.code : "invalid_approval";
+        return failure("forbidden", `Signed Attest approval was refused (${detail}).`, correlationId);
+      }
     }
     // A confirmation is decided by the requester themselves, in person (#mayDecide requires the
     // HTTP channel), so the change is made under their own standing authority: a client's
@@ -527,6 +678,14 @@ export class SchoolToolRunner {
     const call = { subject: context.principal, channel: context.channel, tool: tool.name, input: input as PendingToolAction["input"] };
     const idempotencyKey = await toolCallKey(call);
     const pinned = pin(target);
+    const operationCommitment = await toolOperationCommitment({
+      tool: tool.name,
+      action: tool.action,
+      subject: context.principal,
+      channel: context.channel,
+      target: pinned,
+      input: call.input,
+    });
     const candidate: PendingToolAction = {
       ...call,
       id: ToolApprovalId.parse(`apr_${crypto.randomUUID()}`),
@@ -535,6 +694,7 @@ export class SchoolToolRunner {
       idempotencyKey,
       target: pinned,
       digest: await toolActionDigest({ idempotencyKey, target: pinned }),
+      operationCommitment,
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + approvals.ttlMs).toISOString(),
       state: "pending",
@@ -552,6 +712,7 @@ export class SchoolToolRunner {
       needs: stored.needs,
       ...(stored.target === undefined ? {} : { target: stored.target }),
       ...(stored.digest === undefined ? {} : { digest: stored.digest }),
+      ...(stored.operationCommitment === undefined ? {} : { operationCommitment: stored.operationCommitment }),
     };
   }
 
@@ -681,6 +842,25 @@ export class SchoolToolRunner {
       return failure("not-found", "The requested resource was not found.", context.correlationId);
     }
     return failure("forbidden", `You may not ${action} this ${target.resource.kind}.`, context.correlationId);
+  }
+
+  /** Records a mandate refusal under a concrete rule ID, then answers `forbidden` naming the code. */
+  async #mandateRefusal(context: SchoolToolContext, action: Action, target: ToolTarget, code: string): Promise<SchoolToolOutcome> {
+    await this.#audit?.record({
+      correlationId: context.correlationId,
+      decidedAt: new Date().toISOString(),
+      principalId: context.principal.principalId,
+      districtId: context.principal.districtId,
+      action,
+      resourceKind: target.resource.kind,
+      ...(target.resource.id === undefined ? {} : { resourceId: target.resource.id }),
+      channel: context.channel,
+      effect: "deny",
+      reason: "no-matching-grant",
+      ruleId: `attest-mandate.${code.replaceAll("_", "-")}`,
+      ...(context.principal.delegationId === undefined ? {} : { delegationId: context.principal.delegationId }),
+    });
+    return failure("forbidden", `The Attest agent mandate does not permit this call (${code}).`, context.correlationId);
   }
 
   async #mayRead(context: SchoolToolContext, target: ToolTarget): Promise<boolean> {

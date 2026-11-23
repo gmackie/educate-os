@@ -44,7 +44,7 @@ import { changeAllocations, effectivePools } from "./funding.ts";
 import { applyRosterImport, runRosterSyncOver, type RosterSyncOutcome, type RosterSyncSettings, contentBody, installAndAssign, keepArtifact, publishStarterMaterial, runCiAndSuggest, termClosedEvents } from "./adapters.ts";
 import { CORRELATION_HEADER, errorResponse, fileResponse, jsonResponse, matchRoute, parsePart, readJsonBody } from "./http.ts";
 import { configPolicySource, DEFAULT_POLICY_FLOOR, DISTRICT_APP_RULES } from "./policy.ts";
-import { ROUTES, STUDENT_ARCHIVE_MEDIA_TYPE, type AssignmentViewBody, type DistrictExportManifest, type FileDownload, type McpDelegationScopeOption, type McpRegisteredClientView, type McpStatusBody, type McpToolCatalogEntry, type OperationRouteName, type ParsedRouteInput, type RouteName, type RouteResponse, type RouteSpec, type Surface, type WithCookie } from "./routes.ts";
+import { CLR_MEDIA_TYPE, ROUTES, STUDENT_ARCHIVE_MEDIA_TYPE, type AssignmentViewBody, type DistrictExportManifest, type FileDownload, type McpDelegationScopeOption, type McpRegisteredClientView, type McpStatusBody, type McpToolCatalogEntry, type OperationRouteName, type ParsedRouteInput, type RouteName, type RouteResponse, type RouteSpec, type Surface, type WithCookie } from "./routes.ts";
 import { McpBearerTokenId, McpBearerTokenRecord, mintMcpBearerSecret, toMcpBearerTokenView } from "./mcp-tokens.ts";
 import type { DistrictAppStores } from "./stores.ts";
 import { guardDirectoryOver, type GuardDirectory } from "./guard-directory.ts";
@@ -80,11 +80,13 @@ import { installCourse, previewCourseInstall, readingsFetch, type CourseInstallS
 // District export (SCHO-364)
 import { buildDistrictExport } from "./district-export.ts";
 // Student archive (SCHO-371)
-import { DistrictStudentRecordSource, StudentArchiveExporter } from "@educateos/portability";
+import { DistrictStudentRecordSource, StudentArchiveExporter, validateArchive } from "@educateos/portability";
+// Comprehensive Learner Record (ADR-0009)
+import { districtClrSubject, type DistrictClr } from "./clr.ts";
 // Operations (SCHO-263)
 // IT review (SCHO-376)
-import { decisionEntry, MAX_SCREENING_ENTRIES, OUTCOME_EFFECTS, screeningEntries, signInCoverage, type DecisionPageBody, type SignInDeployment } from "./admin-review.ts";
-import { WRITE_ACTIONS, type PolicyAuditPage } from "@educateos/policy";
+import { decisionEntry, MAX_LEDGER_DECISION_IDS, MAX_SCREENING_ENTRIES, OUTCOME_EFFECTS, screeningEntries, signInCoverage, type DecisionPageBody, type SealedEpochBody, type SignInDeployment } from "./admin-review.ts";
+import { ledgerDecisionIdPrefix, WRITE_ACTIONS, type DecisionLedger, type PolicyAuditPage, type SealedDecisionEpoch } from "@educateos/policy";
 import { DistrictOps, isOpsApiPath, type OpsAiUsage, type OpsAnalyticsSource, type OpsReleaseInfo } from "./ops.ts";
 // From Google Classroom (SCHO-403)
 import { studentClassroomGrades, teacherClassroomGrades, type ClassroomGradeSource, type ClassroomGradesInput } from "./classroom-grades.ts";
@@ -197,6 +199,11 @@ export interface DistrictAppOptions {
    * how many were withheld, and its bytes, for the Worker to log. Never who, or what.
    */
   onStudentArchiveExported?: (exported: { items: number; withheld: number; bytes: number }) => void;
+  /**
+   * The deployment's Comprehensive Learner Record issuer and status list (ADR-0009). Without it,
+   * `student.exportClr` and `admin.revokeClr` refuse with `unavailable`.
+   */
+  clr?: DistrictClr;
   /**
    * Told the ID of a configuration revision policy cannot read and passes over (SCHO-232), once per
    * revision, for the Worker to log. Shared code imports no logger, so the Node harness can run it.
@@ -450,6 +457,17 @@ const seedReleasesOnly: VerifyRelease = async (release) => {
 const AUDIT_PAGE = 50;
 /** What the admin audit log counts as a change: every write, and exports. */
 const ADMIN_CHANGES = [...WRITE_ACTIONS, "export"] as const;
+
+/** The district's decision ledger (ADR-0017), or `not-found` when it keeps none. */
+function decisionLedgerOf(stores: DistrictAppStores): DecisionLedger {
+  if (stores.decisionLedger === undefined) throw new EducateOsError("not-found", "This district keeps no decision ledger.");
+  return stores.decisionLedger;
+}
+
+/** A sealed epoch as the ledger routes answer it. */
+function sealedEpochBody(epoch: SealedDecisionEpoch): SealedEpochBody {
+  return { ...epoch, anchor: epoch.anchor === null ? null : { ...epoch.anchor } };
+}
 
 /** A page of the decision trail as the console lists it. */
 function decisionPage(page: PolicyAuditPage, snapshot: DistrictDirectorySnapshot): DecisionPageBody {
@@ -742,6 +760,24 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     } finally {
       rosterSyncRunning = false;
     }
+  }
+
+  /**
+   * The caller's own student archive (SCHO-371): the exporter asks the engine about every item as
+   * the caller, so what the archive holds is exactly what policy lets them export, each decision
+   * audited. `student.exportArchive` and `student.exportClr` both export through it.
+   */
+  function exportStudentArchive(ctx: RequestContext) {
+    const exporter = new StudentArchiveExporter({
+      artifacts: ctx.artifacts(),
+      workspaces: ctx.workspaces(),
+      directory: stores.directory,
+      policy: ctx.decider,
+      records: new DistrictStudentRecordSource({ assessment: stores.assessment, studio: stores.contentStudio, directory: stores.directory }),
+      mappings: stores.exportMappings,
+      now,
+    });
+    return exporter.exportStudentArchive(ctx.caller);
   }
 
   async function requireStudentLearning(ctx: RequestContext, studentId: PrincipalId, action: "read" | "configure" | "delete"): Promise<void> {
@@ -1396,22 +1432,36 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     "student.withdrawSubmission": (ctx, { params }) => ctx.assessment().withdraw(ctx.caller, params.submissionId),
     "student.officialGrades": (ctx, { params }) =>
       ctx.assessment().officialGrades(ctx.caller, params.assignmentId, ctx.principal.principalId),
-    // Student archive (SCHO-371): the exporter asks the engine about every item as the caller, so
-    // what the archive holds is exactly what policy lets them export, each decision audited.
+    // Student archive (SCHO-371): see exportStudentArchive.
     "student.exportArchive": async (ctx) => {
-      const exporter = new StudentArchiveExporter({
-        artifacts: ctx.artifacts(),
-        workspaces: ctx.workspaces(),
-        directory: stores.directory,
-        policy: ctx.decider,
-        records: new DistrictStudentRecordSource({ assessment: stores.assessment, studio: stores.contentStudio, directory: stores.directory }),
-        mappings: stores.exportMappings,
-        now,
-      });
-      const { bytes, manifest, withheld } = await exporter.exportStudentArchive(ctx.caller);
+      const { bytes, manifest, withheld } = await exportStudentArchive(ctx);
       options.onStudentArchiveExported?.({ items: manifest.items.length, withheld: withheld.length, bytes: bytes.byteLength });
       const fileName = `educateos-archive-${manifest.exportedAt.slice(0, 10)}.educateos`;
       return { fileName, mediaType: STUDENT_ARCHIVE_MEDIA_TYPE, base64: encodeBase64(bytes), manifest, withheld };
+    },
+    // Comprehensive Learner Record (ADR-0009): the archive is exported exactly as above, so the
+    // same surface and the same per-item decisions authorize it, and the issuer signs only over the
+    // learner that archive is about, who is always the caller.
+    "student.exportClr": async (ctx) => {
+      const clr = options.clr;
+      if (clr === undefined) {
+        throw new EducateOsError("unavailable", "Comprehensive Learner Record export is not available: the district has not configured a credential issuer.");
+      }
+      const { bytes, manifest } = await exportStudentArchive(ctx);
+      const archive = await validateArchive(bytes);
+      const principalId = ctx.principal.principalId;
+      const issuer = clr.issuer(async (issued, subject) => {
+        if (issued.manifest.exportId !== manifest.exportId || subject !== manifest.subject) {
+          throw new EducateOsError("forbidden", "A credential is issued only over the archive just exported for its learner.");
+        }
+        return districtClrSubject(ctx.snapshot, await stores.rosterSources.load(), (await stores.assessment.load()).state, principalId);
+      });
+      const signed = await issuer.issue(archive, manifest.subject);
+      return {
+        fileName: `educateos-clr-${manifest.exportedAt.slice(0, 10)}.jwt`,
+        mediaType: CLR_MEDIA_TYPE,
+        credential: new TextDecoder().decode(signed.bytes),
+      };
     },
 
     // Teacher
@@ -1968,6 +2018,19 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
       });
       return receipt;
     },
+    // Comprehensive Learner Record revocation (ADR-0009): only `admin.district.credentials` allows it.
+    "admin.revokeClr": async (ctx, { body }) => {
+      await ctx.require("configure", { kind: "district", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can revoke a credential.");
+      if (options.clr === undefined) throw new EducateOsError("unavailable", "The district has not configured a credential issuer.");
+      const { alreadyRevoked } = await options.clr.revoke(body.credentialId);
+      // The revocation itself, by the credential's ID alone: nothing about the learner.
+      await stores.audit.record({
+        correlationId: ctx.correlationId, decidedAt: now().toISOString(), principalId: ctx.principal.principalId,
+        districtId, action: "configure", resourceKind: "district", resourceId: body.credentialId,
+        channel: "http", effect: "allow", ruleId: "admin.clr.revoked",
+      });
+      return { credentialId: body.credentialId, alreadyRevoked };
+    },
     "admin.exportDistrict": async (ctx) => {
       await ctx.require("export", { kind: "district", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can export the district.");
       const exportedAt = now();
@@ -2216,6 +2279,36 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
         ...(query.principalId === undefined ? {} : { principalId: query.principalId }),
         ...(query.resourceKind === undefined ? {} : { resourceKind: query.resourceKind }),
       }), ctx.snapshot);
+    },
+    // The decision ledger (ADR-0017): the decision log's readers, and nobody else, read its proofs.
+    "admin.decisionLedger": async (ctx, { query }) => {
+      await ctx.require("list", { kind: "audit-event", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can read the decision ledger.");
+      const ledger = decisionLedgerOf(stores);
+      const latest = await ledger.latestEpoch();
+      return {
+        latestEpoch: latest === undefined ? null : sealedEpochBody(latest),
+        ...(query.correlationId === undefined ? {} : {
+          decisionIds: await ledger.decisionIdsWithPrefix(ledgerDecisionIdPrefix(query.correlationId), MAX_LEDGER_DECISION_IDS),
+        }),
+      };
+    },
+    "admin.decisionProof": async (ctx, { params }) => {
+      await ctx.require("list", { kind: "audit-event", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can read the decision ledger.");
+      const ledger = decisionLedgerOf(stores);
+      const proof = await ledger.proofForDecision(params.decisionId);
+      const latest = await ledger.latestEpoch();
+      if (proof === undefined || latest === undefined) {
+        throw new EducateOsError("not-found", "No proof for that decision: it is unknown, not sealed into an epoch yet, or redacted after its retention period.");
+      }
+      return {
+        proof: {
+          ...proof,
+          decision: { ...proof.decision, obligations: [...proof.decision.obligations] },
+          epoch: { ...proof.epoch, anchor: proof.epoch.anchor === null ? null : { ...proof.epoch.anchor } },
+          path: [...proof.path],
+        },
+        latestEpoch: sealedEpochBody(latest),
+      };
     },
     "admin.screeningLog": async (ctx) => {
       await ctx.require("list", { kind: "audit-event", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can read Hall Monitor's decisions.");

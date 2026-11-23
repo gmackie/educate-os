@@ -190,14 +190,22 @@ export function describeCall(args: {
   toolArgs: Record<string, unknown>;
   mode: "read" | "action";
   classifiedBy: ClassificationSource;
+  /** The deployment's outbound policy requires a person to approve this call. */
+  policyRequiresApproval?: boolean;
 }): { title: string } & RenderedDescription {
-  const provenance = args.mode === "read"
+  const policy = args.policyRequiresApproval
+    ? " This deployment's access policy requires approval for this call."
+    : "";
+  const provenance = args.mode === "read" && args.policyRequiresApproval
+    ? "The server declares this tool read-only, but this deployment's access policy requires " +
+      "approval before it runs. Nothing has been sent yet."
+    : args.mode === "read"
     ? args.classifiedBy === "server-annotation"
       ? "The server declares this tool read-only, so it runs without approval. That claim comes " +
         "from the server itself."
       : "Treated as read-only by this deployment."
     : "Treated as an action because the server did not declare it read-only. Nothing has been " +
-      "sent yet.";
+      "sent yet." + policy;
 
   // The arguments are the agent's text, and the agent is who this prompt protects the user from.
   // They are also the whole payload of the call, so the approver must see every byte: they go in

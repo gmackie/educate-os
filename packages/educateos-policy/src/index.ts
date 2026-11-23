@@ -11,3 +11,7 @@ export * from "./delegations.ts";
 export * from "./guardians.ts";
 export * from "./guardian-guidance.ts";
 export * from "./academics.ts";
+export * from "./attest-mandates.ts";
+export * from "./decision-ledger.ts";
+export * from "./gatekeeper-pdp.ts";
+export * from "./mandate-gate.ts";

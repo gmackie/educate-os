@@ -3,9 +3,9 @@ import type { SubjectRef } from "./archive.ts";
 import type { ValidatedArchive } from "./validate.ts";
 
 /**
- * The seam for 1EdTech Comprehensive Learner Record (CLR) 2.0 exports. Nothing implements it yet,
- * on purpose. A CLR 2.0 credential is a verifiable credential the district signs as issuer, so
- * issuing one needs:
+ * The seam for 1EdTech Comprehensive Learner Record (CLR) 2.0 exports. `DistrictClrIssuer`
+ * (`clr-issuer.ts`) implements it for a district that opts in. A CLR 2.0 credential is a verifiable
+ * credential the district signs as issuer, so issuing one needs:
  *
  * - issuer signing keys the district holds and publishes, with rotation and revocation;
  * - a district decision about which records are achievements it will assert, under which

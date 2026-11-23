@@ -1407,6 +1407,9 @@ importers:
       '@educateos/policy':
         specifier: workspace:*
         version: link:../educateos-policy
+      '@educateos/portability':
+        specifier: workspace:*
+        version: link:../educateos-portability
       '@educateos/releases':
         specifier: workspace:*
         version: link:../educateos-releases

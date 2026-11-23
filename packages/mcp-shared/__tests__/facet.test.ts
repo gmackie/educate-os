@@ -1,4 +1,5 @@
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
 import { McpFacetBase } from "../src/facet.js";
 import { McpSessionBase } from "../src/session.js";
@@ -54,6 +55,7 @@ class TestFacet extends McpFacetBase<object, {
   ): Promise<T> {
     this.remoteCalls++;
     const client = {
+      callTool: async () => ({ content: [{ type: "text", text: "sent" }] }),
       findTool: async (name: string) => this.remoteTools.find(tool => tool.name === name),
       listTools: async (
         _maxTools: number,
@@ -189,4 +191,100 @@ it("bounds concurrent catalog reads", async () => {
   expect(active).toBe(4);
   release();
   await Promise.all(searches);
+});
+
+describe("outbound policy at apply time", () => {
+  function sqlStorage() {
+    const db = new DatabaseSync(":memory:");
+    return {
+      exec<T>(query: string, ...bindings: SQLInputValue[]) {
+        const rows = bindings.length > 0
+          ? db.prepare(query).all(...bindings)
+          : /^\s*(?:SELECT|PRAGMA|INSERT.*RETURNING)/is.test(query)
+            ? db.prepare(query).all()
+            : (db.exec(query), []);
+        return {
+          toArray: () => rows as T[],
+          one: () => rows[0] as T,
+        };
+      },
+    };
+  }
+
+  function facetWith(env: object) {
+    const ctx = {
+      props: { endpoint: "https://example.com/mcp", scope: {} },
+      storage: { kv: {}, sql: sqlStorage() },
+    };
+    return new TestFacet(ctx as never, env);
+  }
+
+  // A facet whose deployment configures the policy, answering with whatever `outcomes` holds next.
+  function governed(outcomes: object[]) {
+    const asked: unknown[] = [];
+    const subject = facetWith({
+      MCP_PDP_ORIGIN: "https://gatekeeper.example.com",
+      MCP_PDP_TENANT: "district-1",
+      MCP_PDP_TOKEN: "pep-token",
+      MCP_PDP: {
+        fetch: async (_url: string, init: RequestInit) => {
+          asked.push(JSON.parse(init.body as string));
+          return Response.json(outcomes.shift());
+        },
+      },
+    });
+    return { subject, asked };
+  }
+
+  const write = { classification: "write", autoApprovable: false } as const;
+
+  it("asks again before sending an approved call, and sends it when still allowed", async () => {
+    const { subject, asked } = governed([{ outcome: "allow" }]);
+    const staged = subject.stageAction("create_issue", { title: "x" }, write);
+
+    await subject.applyAction(staged.id);
+
+    expect(subject.remoteCalls).toBe(1);
+    expect(subject.lookupAction(staged.id)?.state).toBe("applied");
+    expect(asked).toEqual([{
+      action: "workshop.mcp.create_issue",
+      resourceId: "mcp:example.com/mcp",
+      purpose: "mcp.tool.write",
+    }]);
+  });
+
+  it("does not send an approved call the policy has since denied or cannot answer", async () => {
+    for (const outcome of [{ outcome: "deny", reason: "revoked" }, { outcome: "indeterminate" }]) {
+      const { subject } = governed([outcome]);
+      const staged = subject.stageAction("create_issue", {}, write);
+
+      await expect(subject.applyAction(staged.id)).rejects.toThrow(/Nothing was sent/);
+      expect(subject.remoteCalls).toBe(0);
+      // Nothing reached the server, so the record stays retryable rather than outcome-unknown.
+      expect(subject.lookupAction(staged.id)).toMatchObject({ state: "failed", retryable: true });
+    }
+  });
+
+  it("accepts a person's approval for require-approval, but not an auto-approval", async () => {
+    const approval = { outcome: "challenge", reason: "approval_required" };
+    const manual = governed([approval]);
+    const byPerson = manual.subject.stageAction("create_issue", {}, write);
+    await manual.subject.applyAction(byPerson.id);
+    expect(manual.subject.remoteCalls).toBe(1);
+
+    const auto = governed([approval]);
+    const autoApproved = auto.subject.stageAction(
+      "create_issue", {}, { classification: "write", autoApprovable: true });
+    await expect(auto.subject.applyAction(autoApproved.id)).rejects.toThrow(/requires a person/);
+    expect(auto.subject.remoteCalls).toBe(0);
+  });
+
+  it("applies without asking anything when no policy is configured", async () => {
+    const subject = facetWith({});
+    const staged = subject.stageAction(
+      "create_issue", {}, { classification: "write", autoApprovable: true });
+    await subject.applyAction(staged.id);
+    expect(subject.remoteCalls).toBe(1);
+    expect(subject.lookupAction(staged.id)?.state).toBe("applied");
+  });
 });

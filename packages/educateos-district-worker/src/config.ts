@@ -43,10 +43,16 @@ export const ExternalDistrictMcpSettings = z.strictObject({
   /** The district's public origin. The resource, and every token's only audience, is `<origin>/mcp`. */
   origin: HttpsOrigin,
   /**
-   * The authorization server's issuer (e.g. Nathan), compared exactly with each token's `iss`.
+   * The authorization server's token issuer, compared exactly with each token's `iss`.
    * The district must list it in `trustedIssuers` and link people's subjects under it.
    */
   issuer: z.url({ protocol: /^https$/ }).max(2048),
+  /**
+   * Optional RFC 9728 / RFC 8414 authorization server URL advertised to MCP clients when it differs
+   * from the JWT `iss` claim (for example Nathan NATH-14's `/mcp-oauth` vs `/api/auth`). Defaults
+   * to `issuer`.
+   */
+  authorizationServer: z.url({ protocol: /^https$/ }).max(2048).optional(),
   /** Its JWKS URL, on the issuer's origin. Keys are fetched from here only, never from a token. */
   jwksUri: z.url({ protocol: /^https$/ }).max(2048),
   /** The asymmetric algorithms it signs access tokens with. */
@@ -55,13 +61,164 @@ export const ExternalDistrictMcpSettings = z.strictObject({
   allowDrafts: z.boolean().optional(),
   /** Exact browser origins allowed to call `/mcp`. Absent, only clients that send no Origin. */
   allowedOrigins: z.array(HttpsOrigin).max(30).optional(),
-}).refine((mcp) => new URL(mcp.jwksUri).origin === new URL(mcp.issuer).origin, { message: "jwksUri must be on the issuer's origin", path: ["jwksUri"] });
+}).refine((mcp) => new URL(mcp.jwksUri).origin === new URL(mcp.issuer).origin, { message: "jwksUri must be on the issuer's origin", path: ["jwksUri"] })
+  .refine((mcp) => mcp.authorizationServer === undefined || new URL(mcp.authorizationServer).origin === new URL(mcp.issuer).origin, { message: "authorizationServer must be on the issuer's origin", path: ["authorizationServer"] });
 
 /**
- * The district's organization MCP endpoint: either built-in Cloudflare OAuth 2.1 (zero external
- * IdP) or an external OAuth authorization server. Absent, `/mcp` and its metadata answer 404.
+ * First-class Nathan remote MCP mode (NATH-14 / NATH-15 / ADR-0017): advertises Nathan's
+ * `/mcp-oauth` authorization server via RFC 9728, verifies EdDSA `at+jwt` tokens under
+ * `<nathanOrigin>/api/auth`, checks live grant revocation within 30 s (via `NATHAN` binding or
+ * `/mcp-oauth/grant`), and bridges verified scopes into bounded IF-06 delegations.
  */
-export const DistrictMcpSettings = z.union([ExternalDistrictMcpSettings, BuiltInDistrictMcpSettings]);
+export const NathanDistrictMcpSettings = z.strictObject({
+  /** Nathan IdP / NATH-14 remote MCP mode. */
+  mode: z.literal("nathan"),
+  /** The district's public origin. The resource, and every token's only audience, is `<origin>/mcp`. */
+  origin: HttpsOrigin,
+  /** Nathan's bare HTTPS origin, e.g. `https://login.northfield.example`. */
+  nathanOrigin: HttpsOrigin,
+  /** Optional override for Nathan's token `iss` (defaults to `<nathanOrigin>/api/auth`). */
+  issuer: z.url({ protocol: /^https$/ }).max(2048).optional(),
+  /** Optional override for Nathan's JWKS URL (defaults to `<issuer>/jwks`). */
+  jwksUri: z.url({ protocol: /^https$/ }).max(2048).optional(),
+  /** Allowed asymmetric signing algorithms (defaults to `["EdDSA"]`). */
+  algorithms: z.array(z.enum(["EdDSA", "ES256", "RS256", "PS256"])).min(1).optional(),
+  /** Scopes advertised in RFC 9728 metadata (defaults to `["lms:read", "lms:draft", "lms:write", "mcp:tools"]`). */
+  scopes: z.array(z.string().min(1).max(64)).min(1).max(16).optional(),
+  /** Live grant verification mode (`"binding-or-http"` default; `"jwt-only"` skips `/mcp-oauth/grant`). */
+  grantCheck: z.enum(["binding-or-http", "jwt-only"]).optional(),
+  /** When true, requires an explicit IF-06 delegation row instead of bridging Nathan's verified scopes. */
+  requireExplicitDelegation: z.boolean().optional(),
+  /** When true, low-risk draft tools run immediately while consequential writes wait in the approval queue. */
+  allowDrafts: z.boolean().default(true),
+  /** Exact browser origins allowed to call `/mcp`. Absent, only clients that send no Origin. */
+  allowedOrigins: z.array(HttpsOrigin).max(30).optional(),
+}).refine((mcp) => mcp.issuer === undefined || new URL(mcp.issuer).origin === mcp.nathanOrigin, { message: "issuer must be on nathanOrigin", path: ["issuer"] })
+  .refine((mcp) => mcp.jwksUri === undefined || new URL(mcp.jwksUri).origin === mcp.nathanOrigin, { message: "jwksUri must be on nathanOrigin", path: ["jwksUri"] });
+
+/**
+ * Optional Nathan browser/API authentication alongside Cloudflare Access (ADR-0003, ADR-0017).
+ * The district must list the Nathan issuer in `trustedIssuers` or `additionalTrustedIssuers`.
+ */
+export const DistrictNathanAuthSettings = z.strictObject({
+  /** Nathan's bare HTTPS origin, e.g. `https://login.northfield.example`. */
+  nathanOrigin: HttpsOrigin,
+  /** Optional token `iss` override (defaults to `<nathanOrigin>/api/auth`). */
+  issuer: z.url({ protocol: /^https$/ }).max(2048).optional(),
+  /** Optional JWKS URL override (defaults to `<issuer>/jwks`). */
+  jwksUri: z.url({ protocol: /^https$/ }).max(2048).optional(),
+  /** Exact expected audience(s) on Nathan API access tokens (e.g. `https://northfield.educateos.io/api`). */
+  audiences: z.array(z.url({ protocol: /^https$/ }).max(2048)).min(1).max(8),
+  /** Allowed asymmetric algorithms (defaults to `["EdDSA"]`). */
+  algorithms: z.array(z.enum(["EdDSA", "ES256", "RS256", "PS256"])).min(1).optional(),
+}).refine((n) => n.issuer === undefined || new URL(n.issuer).origin === n.nathanOrigin, { message: "issuer must be on nathanOrigin", path: ["issuer"] })
+  .refine((n) => n.jwksUri === undefined || new URL(n.jwksUri).origin === n.nathanOrigin, { message: "jwksUri must be on nathanOrigin", path: ["jwksUri"] });
+
+/**
+ * Optional strictly-narrowing Gatekeeper PDP overlay for tool calls (ADR-0017). Runs inside the
+ * district's own Cloudflare account (via `GATEKEEPER` service binding or HTTPS origin); can only
+ * add denials, approvals, or Attest challenges on top of EducateOS's FERPA floor.
+ */
+export const DistrictGatekeeperPdpSettings = z.strictObject({
+  /** Gatekeeper Worker bare HTTPS origin (used as request origin even when reached via `GATEKEEPER` binding). */
+  origin: HttpsOrigin,
+  /** Explicit Gatekeeper tenant ID mapped to this district. */
+  tenant: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/i, "expected a Gatekeeper tenant ID"),
+  /** Wire protocol (`"tenant-authorize"` default, or OpenID `"authzen"`). */
+  protocol: z.enum(["tenant-authorize", "authzen"]).default("tenant-authorize"),
+  /** Prefix for canonical action keys (defaults to `"educateos.mcp"`). */
+  actionPrefix: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/i).optional(),
+  /** Per-call timeout in milliseconds (100..10000). */
+  timeoutMs: z.int().min(100).max(10_000).optional(),
+});
+
+const Base64UrlCoordinate = z.string().regex(/^[A-Za-z0-9_-]{43}$/, "expected a base64url P-256 coordinate");
+
+/**
+ * Optional Attest agent mandate enforcement on `/mcp` tool calls (ADR-0017). A client may send a
+ * root-first chain of `attest.agent-mandate/v1` JWS in `_meta["attest.mandates"]`; it is verified
+ * against these keys and can only narrow what the caller's token and delegation already allow.
+ * There is no live status service: a mandate is active until its `validUntil` unless its payload
+ * digest is in `revokedDigests`.
+ */
+export const DistrictAttestMandateSettings = z.strictObject({
+  /** Public ES256 (P-256) keys trusted to sign mandates. */
+  trustedIssuers: z.array(z.strictObject({
+    /** The mandate `issuer` (for a delegate agent, its HTTPS client ID). */
+    issuer: z.url({ protocol: /^https$/ }).max(2048),
+    /** The JWS `kid`. */
+    kid: z.string().min(1).max(256),
+    /** The public key. A private component is refused. */
+    jwk: z.strictObject({
+      kty: z.literal("EC"),
+      crv: z.literal("P-256"),
+      x: Base64UrlCoordinate,
+      y: Base64UrlCoordinate,
+      kid: z.string().max(256).optional(),
+      alg: z.literal("ES256").optional(),
+      use: z.literal("sig").optional(),
+    }),
+    /** `root` (default) may issue a chain's first mandate; `delegate` only verifies child links. */
+    role: z.enum(["root", "delegate"]).optional(),
+  })).min(1).max(50)
+    .refine((keys) => new Set(keys.map((k) => `${k.issuer} ${k.kid}`)).size === keys.length, "issuer and kid pairs repeat"),
+  /** When true, every `/mcp` tool call must carry a valid chain. Either way, a chain sent is enforced. */
+  require: z.boolean().default(false),
+  /** Payload digests (lowercase SHA-256 hex) of revoked mandates. */
+  revokedDigests: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(1000).optional(),
+});
+
+/**
+ * Opt-in GATE-12 hash-chained decision ledger (ADR-0017). When enabled, every policy decision the
+ * district audits is also appended, in the same SQLite transaction as its audit row, as a salted
+ * hash-chain leaf; the hourly district job seals the waiting leaves into RFC 6962 Merkle epochs, and
+ * district administrators read each decision's third-party inclusion proof at
+ * `/api/admin/audit/ledger/proofs/:decisionId`. Leaves of family decisions are redacted (hashes
+ * kept) when the home-learning retention purge deletes their audit rows.
+ */
+export const DistrictDecisionLedgerSettings = z.strictObject({
+  /** Must be `true`: absent settings leave the ledger off. */
+  enabled: z.literal(true),
+  /**
+   * Minutes between seals (60 by default, 60..10080). Sealing runs on the district's hourly Cron
+   * Trigger, which seals when at least this long has passed since the latest epoch, so an interval
+   * shorter than an hour cannot be honoured and is refused.
+   */
+  sealIntervalMinutes: z.int().min(60).max(10_080).default(60),
+  /** The most leaves one epoch seals (10000 by default); a larger backlog seals into several epochs. */
+  maxLeavesPerEpoch: z.int().min(1).max(10_000).optional(),
+  /**
+   * Optional ATTE-19 anchor: a district-owned HTTPS endpoint each sealed root is POSTed to
+   * (`educateos.decision-root/v1`), reached through the `DECISION_ANCHOR` service binding when the
+   * Worker has one, with `DECISION_ANCHOR_TOKEN` as a bearer secret when set. A failed anchor
+   * leaves the epoch sealed with `anchor: null`; it never blocks sealing or a decision.
+   */
+  anchor: z.strictObject({ url: z.url({ protocol: /^https$/ }).max(2048) }).optional(),
+});
+/** The decision ledger settings. */
+export type DistrictDecisionLedgerSettings = z.infer<typeof DistrictDecisionLedgerSettings>;
+
+/**
+ * The district's Comprehensive Learner Record issuer (ADR-0009). Its keys are Worker secrets
+ * (`CLR_SIGNING_KEY`, `CLR_RETIRED_KEYS`), never configuration.
+ */
+export const DistrictClrSettings = z.strictObject({
+  /**
+   * The district's own public origin (ADR-0014), which the issuer's `did:web` and profile are
+   * named by and its documents served at. A district that changes hostname keeps the old one
+   * serving them, since `did:web` keeps no history.
+   */
+  origin: HttpsOrigin,
+  /** The issuer's display name. Defaults to the district's name in its directory. */
+  issuerName: z.string().trim().min(1).max(200).optional(),
+});
+
+/**
+ * The district's organization MCP endpoint: built-in Cloudflare OAuth 2.1 (zero external IdP),
+ * first-class Nathan (`NATH-14`/`NATH-15`), or a generic external OAuth authorization server.
+ * Absent, `/mcp` and its metadata answer 404.
+ */
+export const DistrictMcpSettings = z.union([NathanDistrictMcpSettings, ExternalDistrictMcpSettings, BuiltInDistrictMcpSettings]);
 /** The district's MCP endpoint settings. */
 export type DistrictMcpSettings = z.infer<typeof DistrictMcpSettings>;
 
@@ -178,11 +335,38 @@ export const DistrictWorkerConfig = z.strictObject({
     contact: z.string().trim().min(3).max(200).optional(),
   }).optional(),
   /**
-   * The organization MCP endpoint (SCHO-174). Absent (the default), `/mcp` and its metadata are
-   * 404. Turn it on only once the district's authorization server issues tokens for it (NATH-6)
-   * and the Access application exempts `/mcp` and `/.well-known/oauth-protected-resource*`.
+   * The organization MCP endpoint (SCHO-174 / ADR-0017). Absent (the default), `/mcp` and its
+   * metadata are 404. Supports built-in Cloudflare OAuth 2.1, Nathan (`mode: "nathan"`), or a
+   * generic external OAuth issuer.
    */
   mcp: DistrictMcpSettings.optional(),
+  /**
+   * Optional Nathan IdP authentication for `/api` and browser sign-in alongside Cloudflare Access
+   * (ADR-0003, ADR-0017).
+   */
+  nathanAuth: DistrictNathanAuthSettings.optional(),
+  /**
+   * Optional strictly-narrowing Gatekeeper PDP overlay for school/MCP tool calls (ADR-0017).
+   */
+  gatekeeperPdp: DistrictGatekeeperPdpSettings.optional(),
+  /**
+   * Optional GATE-12 hash-chained decision ledger with scheduled Merkle epoch sealing (ADR-0017).
+   * Absent (the default), no ledger is kept and the ledger routes answer `not-found`.
+   */
+  decisionLedger: DistrictDecisionLedgerSettings.optional(),
+  /**
+   * Optional Attest agent mandate enforcement on `/mcp` tool calls (ADR-0017). Only narrows; has
+   * no effect without `mcp`.
+   */
+  attestMandates: DistrictAttestMandateSettings.optional(),
+  /**
+   * Comprehensive Learner Record issuance (ADR-0009, ADR-0017). With it and a `CLR_SIGNING_KEY`
+   * secret, a student can take a CLR 2.0 credential of their teacher-approved achievements with
+   * their archive, signed by the district, and the district publishes its `did:web` document, key
+   * set, issuer profile and status list at `origin`. Absent, or without the secret, CLRs are
+   * refused as `unavailable` and those paths are 404.
+   */
+  clr: DistrictClrSettings.optional(),
   /**
    * Demo districts only (SCHO-326): the showcase an administrator may seed and present
    * (`/api/demo/showcase/*`, see showcase.ts). It takes effect only when the Worker's committed

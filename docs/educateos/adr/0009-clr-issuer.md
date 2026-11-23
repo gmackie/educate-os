@@ -1,7 +1,9 @@
 # ADR-0009: Comprehensive Learner Record issuer
 
 - Status: **Proposed.** It needs the decision of a district governance owner. Engineering can't
-  accept it alone.
+  accept it alone. An opt-in implementation exists (2026-11-22, see
+  [Implementation](#implementation-opt-in-2026-11-22)); it is off in every district until that
+  district configures it, and it departs from the recommendation in the ways listed there.
 - Date: 2026-10-21
 - Issue: SCHO-91 (follow-up of SCHO-32). Code seam: `ClrIssuer` in
   `packages/educateos-portability/src/clr.ts`.
@@ -168,6 +170,48 @@ the learner known by the publisher"
   - an opt-in for A3;
   - key rotation and revocation actions, each audited without any learner data.
 - The archive format doc's CLR section points here.
+
+## Implementation (opt-in, 2026-11-22)
+
+`DistrictClrIssuer` (`packages/educateos-portability/src/clr-issuer.ts`) implements the seam, and
+the district Worker wires it in (`packages/educateos-district-worker/src/clr.ts`, ADR-0017). It is
+on only in a district that sets `DISTRICT_CONFIG.clr` and the `CLR_SIGNING_KEY` secret; everywhere
+else a CLR request is refused with `unavailable`, as `UNCONFIGURED_CLR_ISSUER` refuses it.
+
+What follows the recommendation:
+
+- **Custody: K1.** A dedicated Ed25519 key in a Worker secret (`CLR_SIGNING_KEY`, a private JWK).
+  Rotation adds the old public key to `CLR_RETIRED_KEYS`, which stays published; a compromised key
+  is marked `revoked` there, stays published, and nothing it signed verifies.
+- **Achievements: A1 only so far, teacher-released.** A class of a completed term is asserted as
+  a course completion when a teacher approved at least one official grade for the learner in it;
+  the grade itself (A3) is never asserted. Anything not teacher-approved is left out, and with
+  nothing left there is no credential. **A2 is not produced:** the district has no rule yet for a
+  teacher-approved "attained" competency, so its resolver offers none.
+- **Identifier: L3.** The roster's `sourcedId` as a `oneRosterSourcedId` `IdentityObject`, hashed
+  with a fresh salt per credential, beside a pairwise `urn:uuid:` subject ID (L5) for the JWT `sub`.
+  A learner no roster imported gets no credential.
+- **Revocation.** A Bitstring Status List of 131,072 entries in the district's object, indices
+  allocated at random, published as a signed `BitstringStatusListCredential` whose `encodedList`
+  is GZIP-compressed and multibase base64url, as Bitstring Status List 1.0 requires. Each nested
+  achievement credential carries its CLR's entry, so revoking the CLR revokes them too. A district
+  administrator revokes (`admin.revokeClr`, rule `admin.district.credentials`), audited by the
+  credential's ID only. No refresh service.
+- **Publication.** `/.well-known/did.json` (`did:web`, every key's `controller` the issuer profile
+  `https://<origin>/credentials/issuer`) and the status list are served on the district's origin
+  with no sign-in; the one-origin installer exempts them from Access when `clr` is configured.
+
+Where it departs, for the governance owner to accept or send back:
+
+1. **Proof format.** Credentials are compact VC-JWTs signed `EdDSA` with the Ed25519 key, not the
+   recommended `eddsa-rdfc-2022` Data Integrity proof (P1), which needs an RDF canonicalization
+   dependency that has not been reviewed. CLR 2.0 names `RS256` as the VC-JWT minimum, so a
+   verifier that supports only `RS256` cannot check these; that, or adding P1, is open.
+2. **JWK Set path.** It is `/credentials/jwks.json`, not `/.well-known/jwks.json`, which the
+   built-in MCP OAuth server already serves with its own access-token keys.
+3. **Who requests.** The learner requests their own CLR, with exactly the authorization of their
+   archive export (`student.exportArchive`: the student surface, as themselves). The guardian
+   route for a learner below the self-consent age is not built.
 
 ## Decisions needed from the district governance owner
 

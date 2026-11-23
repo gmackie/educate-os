@@ -9,7 +9,8 @@
     "./registry": "./src/registry.ts",
     "./discovery": "./src/discovery.ts",
     "./oauth-server": "./src/oauth-server.ts",
-    "./lms-tools": "./src/lms-tools.ts"
+    "./lms-tools": "./src/lms-tools.ts",
+    "./nathan-auth": "./src/nathan-auth.ts"
   },
   "scripts": {
     "test:run": "vitest run && vitest run --config vitest.worker.config.ts",

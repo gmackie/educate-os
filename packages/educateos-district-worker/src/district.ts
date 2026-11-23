@@ -7,6 +7,11 @@ import { createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
 import { createSchoolMcpApi, type McpAuthenticator } from "@educateos/external-mcp";
 import { describeMcpCatalog, lmsSchoolToolDescriptors, type LmsToolDescriptor } from "@educateos/external-mcp/lms-tools";
 import {
+  NATHAN_DEFAULT_MCP_SCOPES,
+  NathanMcpAuthority,
+  type NathanMcpBinding,
+} from "@educateos/external-mcp/nathan-auth";
+import {
   BUILTIN_OAUTH_AUTHORIZE_PATH,
   BUILTIN_OAUTH_BYPASS_PATHS,
   createBuiltInMcpOAuth,
@@ -28,12 +33,20 @@ import {
   type AccessSignInResolution,
   type EmailKeyedUserMatch,
 } from "@educateos/identity";
-import { SchoolToolRunner } from "@educateos/policy";
+import {
+  AttestMandateGate,
+  createGatekeeperHttpOverlay,
+  SchoolToolRunner,
+  staticMandateTrust,
+  type ExternalPolicyOverlay,
+} from "@educateos/policy";
+import { decisionRootAnchor, districtDecisionLedger, type DistrictDecisionLedger } from "./decision-ledger.ts";
 import { analyticsSettings, authorityFor, classroomCourseOf, cloudflareAnalytics, createDistrictApp, PublisherTrust, readProductAnalyticsDeployment, type ClassroomGradeSource, type DistrictApp, type DistrictAppOptions, type RosterSourceFactory } from "@educateos/district-app";
 import { clever, googleclassroom } from "@educateos/integrations";
 import { durableDistrictStores, type DistrictSqlStorage } from "@educateos/district-app/durable-stores";
 import { createSchoolToolService, type SchoolToolService } from "@educateos/gatekeeper";
 import { accessAudiences, accessRequestVerifier } from "./access.ts";
+import { composeRequestVerifiers, nathanRequestVerifier, type NathanGatewayBinding } from "./nathan.ts";
 import { readDistrictWorkerConfig, type DistrictWorkerConfig } from "./config.ts";
 import { ReleaseTrust } from "@educateos/releases";
 // Communication (SCHO-189)
@@ -51,6 +64,8 @@ import { DurableObjectRecordTable } from "@educateos/lti-district/durable-object
 // Demo showcase (SCHO-326)
 import { showcaseEnabled, startDistrictShowcase, withShowcaseReadings, type DistrictShowcase, type ShowcaseEvent } from "./showcase.ts";
 import { demoOperatorEnabled, startDemoOperator, type DemoOperator, type DemoOperatorEvent } from "./demo-operator.ts";
+// Comprehensive Learner Record (ADR-0009)
+import { startDistrictClr, type DistrictClrService } from "./clr.ts";
 
 /** The district application and its school tools. */
 export interface District {
@@ -68,6 +83,10 @@ export interface District {
   showcase: DistrictShowcase | undefined;
   /** The demo operator's token-authenticated seed routes, on a demo district with `DEMO_OPERATOR_TOKEN` only (SCHO-326, see demo-operator.ts). */
   demoOperator: DemoOperator | undefined;
+  /** The decision ledger's scheduled sealing, when `DISTRICT_CONFIG.decisionLedger` turns the ledger on (ADR-0017). */
+  decisionLedger: DistrictDecisionLedger | undefined;
+  /** The Comprehensive Learner Record issuer's public documents, when the district configures one (ADR-0009, see clr.ts). */
+  clr: DistrictClrService | undefined;
 }
 
 /** The paths the organization MCP endpoint and its built-in OAuth 2.1 server answer. */
@@ -129,6 +148,8 @@ export interface DistrictSettings {
   classroomServiceAccountKey?: string | undefined;
   /** `DEVICE_TOKEN_SECRET`, the key device access tokens are MACed with (SCHO-261). Without it no device signs in. */
   deviceTokenSecret?: string | undefined;
+  /** `DECISION_ANCHOR_TOKEN`, the bearer secret sealed decision roots are anchored with (ADR-0017), when `decisionLedger.anchor` is set. */
+  decisionAnchorToken?: string | undefined;
   // Operations (SCHO-263)
   /** `CF_ANALYTICS_TOKEN`, the read-only Cloudflare token `/api/ops/analytics` reads with. Without it analytics is 501. */
   analyticsToken?: string | undefined;
@@ -154,6 +175,11 @@ export interface DistrictSettings {
   // Product analytics (SCHO-350)
   /** `PRODUCT_ANALYTICS`, the analytics service the district's pages may send usage events to, as JSON. Without it analytics stays off. */
   productAnalytics?: string | undefined;
+  // Comprehensive Learner Record (ADR-0009)
+  /** `CLR_SIGNING_KEY`, the active private Ed25519 issuing JWK. Without it, or `DISTRICT_CONFIG.clr`, no CLR is issued. */
+  clrSigningKey?: string | undefined;
+  /** `CLR_RETIRED_KEYS`, the public JWKs of rotated issuing keys, as a JSON array. */
+  clrRetiredKeys?: string | undefined;
 }
 
 /** What a district reaches outside its storage. */
@@ -168,6 +194,18 @@ export interface DistrictSeams {
   accessKeys?: JWTVerifyGetKey;
   /** The keys MCP access tokens are verified with (SCHO-174). Defaults to the configured `mcp.jwksUri`. */
   mcpKeys?: JWTVerifyGetKey;
+  /** Optional keys Nathan browser/API tokens are verified with (ADR-0017). Defaults to `nathanAuth.jwksUri`. */
+  nathanKeys?: JWTVerifyGetKey;
+  /** Optional same-account `NathanVerifier` service binding (NATH-14, ADR-0017). */
+  nathanBinding?: NathanMcpBinding & NathanGatewayBinding;
+  /** Optional fetch for Nathan HTTP `/mcp-oauth/grant` checks (defaults to global fetch). */
+  nathanFetch?: typeof fetch;
+  /** Optional strictly-narrowing Gatekeeper PDP overlay override (or derived from `DISTRICT_CONFIG.gatekeeperPdp`). */
+  gatekeeperOverlay?: ExternalPolicyOverlay;
+  /** Optional fetch for Gatekeeper PDP HTTP calls (e.g. a same-account `GATEKEEPER` service binding). */
+  gatekeeperFetch?: typeof fetch;
+  /** Optional fetch sealed decision roots are anchored with (e.g. a same-account `DECISION_ANCHOR` service binding). */
+  decisionAnchorFetch?: typeof fetch;
   /** The Worker's Cloudflare Email Service binding (`SEND_EMAIL`), if it has one (SCHO-189). */
   sendEmail?: SendEmailBinding;
   /** Told the ID of a configuration revision policy cannot read and passes over (SCHO-232), to log it. */
@@ -369,7 +407,10 @@ const logger = createLogger<{ principalId: string }>({ component: "educateos.dis
 export async function startDistrict(storage: DistrictSqlStorage, settings: DistrictSettings, seams: DistrictSeams): Promise<District> {
   const config = readDistrictWorkerConfig(settings.config);
   const runtimeTable = new DurableObjectRecordTable(storage);
-  const stores = durableDistrictStores(storage, config.directory, plannerRuntimeLifecycle(runtimeTable));
+  // The decision ledger (ADR-0017) is opt-in: each leaf commits the release it was decided under.
+  const stores = durableDistrictStores(storage, config.directory, plannerRuntimeLifecycle(runtimeTable), config.decisionLedger === undefined ? {} : {
+    decisionLedger: { releaseId: settings.releaseVersion ?? null },
+  });
   if (config.additionalTrustedIssuers !== undefined) {
     const { snapshot, version } = await stores.directory.load();
     const trustedIssuers = [...new Set([...snapshot.district.trustedIssuers, ...config.additionalTrustedIssuers])];
@@ -398,13 +439,30 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     }
   };
   const audiences = accessAudiences(settings.accessAudiences);
-  const verifyRequest = accessRequestVerifier({
-    issuer: settings.accessIssuer ?? "",
-    audiences,
-    ...(seams.accessKeys === undefined ? {} : { keys: seams.accessKeys }),
-    ...(config.cleverSso === undefined ? {} : { clever: config.cleverSso }),
-    onVerified: bootstrapSignIn,
-  });
+  const accessVerifier = settings.accessIssuer && audiences.length > 0
+    ? accessRequestVerifier({
+      issuer: settings.accessIssuer,
+      audiences,
+      ...(seams.accessKeys === undefined ? {} : { keys: seams.accessKeys }),
+      ...(config.cleverSso === undefined ? {} : { clever: config.cleverSso }),
+      onVerified: bootstrapSignIn,
+    })
+    : undefined;
+  const nathanVerifier = config.nathanAuth === undefined
+    ? undefined
+    : nathanRequestVerifier({
+      issuer: config.nathanAuth.issuer ?? `${config.nathanAuth.nathanOrigin}/api/auth`,
+      jwksUri: config.nathanAuth.jwksUri ?? `${config.nathanAuth.issuer ?? `${config.nathanAuth.nathanOrigin}/api/auth`}/jwks`,
+      audiences: config.nathanAuth.audiences,
+      ...(config.nathanAuth.algorithms === undefined ? {} : { algorithms: config.nathanAuth.algorithms }),
+      ...(seams.nathanKeys === undefined ? {} : { keys: seams.nathanKeys }),
+      ...(seams.nathanBinding === undefined ? {} : { binding: seams.nathanBinding }),
+      onVerified: bootstrapSignIn,
+    });
+  if (accessVerifier === undefined && nathanVerifier === undefined) {
+    throw new Error("Cloudflare Access issuer and audience must both be configured (or configure DISTRICT_CONFIG.nathanAuth).");
+  }
+  const verifyRequest = composeRequestVerifiers(accessVerifier, nathanVerifier);
   const authority = authorityFor(config.authority);
   const marketplaceTrust = readMarketplaceTrust(settings.marketplaceTrust);
   const courseLibraryTrust = readCourseLibraryTrust(settings.courseLibraryTrust);
@@ -421,6 +479,12 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
   const ltiPlatform = settings.ltiToolOrigin !== undefined && settings.ltiToolOrigin !== "" && ltiPlatformEnabled(settings.ltiPlatform);
   // Demo showcase (SCHO-326): on only where the configuration and the deployment both name it.
   const showcase = showcaseEnabled(config.demo, settings.demoShowcase);
+  const clr = await startDistrictClr(storage, {
+    config: config.clr,
+    districtName: (await stores.directory.load()).snapshot.district.name,
+    signingKey: settings.clrSigningKey,
+    retiredKeys: settings.clrRetiredKeys,
+  });
   const app = await createDistrictApp({
     stores,
     verifyRequest,
@@ -429,7 +493,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     // audience tags themselves are not passed, only how many there are.
     signIn: {
       verifier: "cloudflare-access",
-      teamDomain: settings.accessIssuer!,
+      teamDomain: settings.accessIssuer ?? config.nathanAuth?.issuer ?? config.nathanAuth?.nathanOrigin ?? "",
       applications: audiences.length,
       ...(config.cleverSso === undefined ? {} : { cleverDistrictId: config.cleverSso.districtId }),
     },
@@ -441,6 +505,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     ...(seams.onUnreadableConfigRevision === undefined ? {} : { onUnreadableConfigRevision: seams.onUnreadableConfigRevision }),
     ...(seams.onDistrictExported === undefined ? {} : { onDistrictExported: seams.onDistrictExported }),
     ...(seams.onStudentArchiveExported === undefined ? {} : { onStudentArchiveExported: seams.onStudentArchiveExported }),
+    ...(clr === undefined ? {} : { clr }),
     authority,
     // Scheduled roster sync (SCHO-203)
     rosterSource: workerRosterSource(settings.cleverDistrictToken, seams.rosterFetch ?? ((input, init) => fetch(input, init)),
@@ -489,6 +554,18 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
   });
 
   const directory = new AcademicDirectory({ store: stores.directory, authority, authorizer: app.engine });
+  const gatekeeperOverlay: ExternalPolicyOverlay | undefined = seams.gatekeeperOverlay ?? (
+    config.gatekeeperPdp === undefined
+      ? undefined
+      : createGatekeeperHttpOverlay({
+        origin: config.gatekeeperPdp.origin,
+        tenant: config.gatekeeperPdp.tenant,
+        protocol: config.gatekeeperPdp.protocol,
+        ...(config.gatekeeperPdp.actionPrefix === undefined ? {} : { actionPrefix: config.gatekeeperPdp.actionPrefix }),
+        ...(config.gatekeeperPdp.timeoutMs === undefined ? {} : { timeoutMs: config.gatekeeperPdp.timeoutMs }),
+        ...(seams.gatekeeperFetch === undefined ? {} : { fetch: seams.gatekeeperFetch }),
+      })
+  );
   const lti = settings.ltiToolOrigin === undefined || settings.ltiToolOrigin === ""
     ? undefined
     : startDistrictLti({
@@ -514,6 +591,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     engine: app.engine,
     tools: toolDescriptors.map((d) => d.tool),
     approvals: { store: stores.toolApprovals },
+    ...(gatekeeperOverlay === undefined ? {} : { overlay: gatekeeperOverlay }),
   });
   const authenticateBrowser = async (request: Request) => {
     try {
@@ -584,7 +662,24 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     tools,
     lti,
     principals,
-    mcp: startDistrictMcp(storage, config, stores, app, toolDescriptors, authenticateBrowser, seams.mcpKeys),
+    decisionLedger: config.decisionLedger === undefined || stores.decisionLedger === undefined ? undefined : districtDecisionLedger(stores.decisionLedger, config.decisionLedger, {
+      anchor: decisionRootAnchor(config.decisionLedger, {
+        ...(seams.decisionAnchorFetch === undefined ? {} : { fetch: seams.decisionAnchorFetch }),
+        token: settings.decisionAnchorToken,
+      }),
+    }),
+    mcp: startDistrictMcp(
+      storage,
+      config,
+      stores,
+      app,
+      toolDescriptors,
+      authenticateBrowser,
+      seams.mcpKeys,
+      gatekeeperOverlay,
+      seams.nathanBinding,
+      seams.nathanFetch,
+    ),
     showcase: showcase === undefined ? undefined : startDistrictShowcase({
       app,
       verifyRequest,
@@ -598,6 +693,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
       verifyRequest,
       ...(seams.onDemoOperatorEvent === undefined ? {} : { onEvent: seams.onDemoOperatorEvent }),
     }),
+    clr,
   };
 }
 
@@ -616,13 +712,33 @@ function startDistrictMcp(
   descriptors: readonly LmsToolDescriptor[],
   authenticateBrowser: (request: Request) => Promise<{ principalId: import("@educateos/contracts").PrincipalId; districtId: import("@educateos/contracts").DistrictId } | null>,
   keys: JWTVerifyGetKey | undefined,
+  gatekeeperOverlay: ExternalPolicyOverlay | undefined,
+  nathanBinding: NathanMcpBinding | undefined,
+  nathanFetch: typeof fetch | undefined,
 ): District["mcp"] {
   const settings = config.mcp;
   const allowDrafts = settings?.allowDrafts === true;
+  // Attest agent mandates (ADR-0017): the OAuth scopes a mandated call must also hold. Nathan's
+  // scopes name the effect; the built-in and external issuers grant `mcp:tools` alone.
+  const mandateGate = settings === undefined || config.attestMandates === undefined
+    ? undefined
+    : new AttestMandateGate({
+      audience: `${settings.origin}/mcp`,
+      require: config.attestMandates.require,
+      ports: staticMandateTrust({
+        trustedIssuers: config.attestMandates.trustedIssuers,
+        ...(config.attestMandates.revokedDigests === undefined ? {} : { revokedDigests: config.attestMandates.revokedDigests }),
+      }),
+      requiredScopes: settings.mode === "nathan"
+        ? (effect) => [effect === "read" ? "lms:read" : effect === "draft" ? "lms:draft" : "lms:write"]
+        : () => [MCP_SCOPE],
+    });
   const mcpRunner = new SchoolToolRunner({
     engine: app.engine,
     tools: descriptors.map((d) => d.tool),
     approvals: { store: stores.toolApprovals },
+    ...(gatekeeperOverlay === undefined ? {} : { overlay: gatekeeperOverlay }),
+    ...(mandateGate === undefined ? {} : { mandates: mandateGate, audit: stores.audit }),
   });
   const catalogEntries = describeMcpCatalog(descriptors, allowDrafts);
 
@@ -643,8 +759,27 @@ function startDistrictMcp(
     return undefined;
   }
 
-  const isExternal = "issuer" in settings;
+  const isNathan = settings.mode === "nathan";
+  const isExternal = !isNathan && "issuer" in settings;
   const oauthStorage = new DurableObjectMcpOAuthStorage(storage);
+
+  const nathanAuth: NathanMcpAuthority | undefined = isNathan
+    ? new NathanMcpAuthority({
+      resource: `${settings.origin}/mcp`,
+      nathanOrigin: settings.nathanOrigin,
+      ...(settings.issuer === undefined ? {} : { issuer: settings.issuer }),
+      ...(settings.jwksUri === undefined ? {} : { jwksUri: settings.jwksUri }),
+      ...(settings.algorithms === undefined ? {} : { algorithms: settings.algorithms }),
+      ...(keys === undefined ? {} : { keys }),
+      ...(nathanBinding === undefined ? {} : { binding: nathanBinding }),
+      ...(settings.grantCheck === undefined ? {} : { grantCheck: settings.grantCheck }),
+      ...(settings.requireExplicitDelegation === undefined ? {} : { requireExplicitDelegation: settings.requireExplicitDelegation }),
+      ...(nathanFetch === undefined ? {} : { fetch: nathanFetch }),
+      directory: async () => (await stores.directory.load()).snapshot,
+      delegations: stores.delegations,
+    })
+    : undefined;
+
   const externalAuth: McpAuthenticator | undefined = isExternal
     ? new DelegatedResourceAuthority({
       resource: `${settings.origin}/mcp`,
@@ -659,6 +794,7 @@ function startDistrictMcp(
     })
     : undefined;
 
+  const upstreamAuth: McpAuthenticator | undefined = nathanAuth ?? externalAuth;
   const builtInOAuth = createBuiltInMcpOAuth({
     origin: settings.origin,
     districtId: app.districtId,
@@ -669,16 +805,28 @@ function startDistrictMcp(
     policy: app.engine,
     mcpTokens: stores.mcpTokens,
     authenticateBrowser,
-    ...(externalAuth === undefined ? {} : { externalAuthenticator: externalAuth }),
+    ...(upstreamAuth === undefined ? {} : { externalAuthenticator: upstreamAuth }),
   });
 
-  const authorizationServer = isExternal ? settings.issuer : settings.origin;
-  const tokens: McpAuthenticator = isExternal
+  const authorizationServer = isNathan
+    ? nathanAuth!.authorizationServer
+    : isExternal
+      ? (settings.authorizationServer ?? settings.issuer)
+      : settings.origin;
+  const advertisedScopes = isNathan ? (settings.scopes ?? NATHAN_DEFAULT_MCP_SCOPES) : [MCP_SCOPE];
+  const tokens: McpAuthenticator = upstreamAuth !== undefined
     ? {
       authenticate: async (token: string) => {
-        // Scoped personal bearer tokens (`edum_*`) still work alongside external OAuth issuers.
+        // Scoped personal bearer tokens (`edum_*`) still work alongside Nathan or external OAuth issuers.
         if (token.startsWith("edum_")) return builtInOAuth.authenticate(token);
-        return externalAuth!.authenticate(token);
+        return upstreamAuth.authenticate(token);
+      },
+      // The same, with the token's verified OAuth client for binding Attest mandate chains.
+      authenticateWithGrant: async (token: string) => {
+        if (token.startsWith("edum_")) return builtInOAuth.authenticateWithGrant(token);
+        return upstreamAuth.authenticateWithGrant !== undefined
+          ? upstreamAuth.authenticateWithGrant(token)
+          : { principal: await upstreamAuth.authenticate(token) };
       },
     }
     : builtInOAuth;
@@ -687,7 +835,7 @@ function startDistrictMcp(
     status: {
       enabled: true,
       endpoint: `${settings.origin}/mcp`,
-      authMode: isExternal ? "external" : "builtin",
+      authMode: upstreamAuth !== undefined ? "external" : "builtin",
       issuer: authorizationServer,
       allowDrafts,
       allowedOrigins: settings.allowedOrigins ?? [],
@@ -704,7 +852,7 @@ function startDistrictMcp(
     tokens,
     allowedOrigins: settings.allowedOrigins ?? [],
     allowDrafts,
-    resource: { origin: settings.origin, authorizationServers: [authorizationServer], scopes: [MCP_SCOPE] },
+    resource: { origin: settings.origin, authorizationServers: [authorizationServer], scopes: advertisedScopes },
     // 2026-07-28 clients that can open a URL are sent to the teacher's approval page for a queued write.
     approvalUrl: (approvalId) => `${settings.origin}/teach/#/mcp/${encodeURIComponent(approvalId)}`,
     requestStateKey: () => builtInOAuth.requestStateKey(),
@@ -715,7 +863,7 @@ function startDistrictMcp(
     fetch(request: Request): Promise<Response> {
       const { pathname } = new URL(request.url);
       if (oauthPaths.has(pathname)) {
-        if (isExternal) return Promise.resolve(new Response(null, { status: 404 }));
+        if (upstreamAuth !== undefined) return Promise.resolve(new Response(null, { status: 404 }));
         return builtInOAuth.fetch(request);
       }
       return mcpApi.fetch(request);

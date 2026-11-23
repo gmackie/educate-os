@@ -17,6 +17,25 @@ import {
   type PolicyAuditSink,
   type StoredPolicyAuditEvent,
 } from "./audit.ts";
+import {
+  canonicalDecision,
+  decisionCommitment,
+  decisionProofFromSpan,
+  LEDGER_GENESIS,
+  ledgerLeafHash,
+  merkleRoot,
+  verifyDecisionChain,
+  type DecisionLedger,
+  type DecisionProof,
+  type DecisionRootAnchor,
+  type LedgerAnchorReceipt,
+  type LedgerAppendOptions,
+  type LedgerChainRow,
+  type LedgerDecision,
+  type LedgerRedaction,
+  type SealedDecisionEpoch,
+  type SyncPolicyAuditSink,
+} from "./decision-ledger.ts";
 
 export type { StoredPolicyAuditEvent } from "./audit.ts";
 
@@ -100,7 +119,7 @@ function parseRow(raw: Record<string, unknown>): StoredPolicyAuditEvent {
  * Reads page through the trail in order, or fetch every decision of one invocation by the
  * correlation ID its error body carries.
  */
-export class DurableObjectPolicyAuditSink implements PolicyAuditSink, PolicyAuditReader, PolicyAuditRetention {
+export class DurableObjectPolicyAuditSink implements PolicyAuditSink, SyncPolicyAuditSink, PolicyAuditReader, PolicyAuditRetention {
   readonly #storage: AuditSqlStorage;
   #ready = false;
 
@@ -109,6 +128,11 @@ export class DurableObjectPolicyAuditSink implements PolicyAuditSink, PolicyAudi
   }
 
   async record(event: PolicyAuditEvent): Promise<void> {
+    this.recordSync(event);
+  }
+
+  /** {@link record}, synchronously: so a decision ledger can commit the row with its leaf (ADR-0017). */
+  recordSync(event: PolicyAuditEvent): void {
     const parsed = PolicyAuditEvent.parse(event);
     this.#exec(
       `INSERT INTO ${POLICY_AUDIT_TABLE} (correlation_id, decided_at, effect, event_json) VALUES (?, ?, ?, ?)`,
@@ -181,5 +205,274 @@ export class DurableObjectPolicyAuditSink implements PolicyAuditSink, PolicyAudi
       this.#ready = true;
     }
     return this.#storage.sql.exec(query, ...bindings).toArray();
+  }
+}
+
+/** SQLite tables holding the GATE-12 hash-chained decision ledger inside a district Durable Object. */
+export const DECISION_LEDGER_TABLE = "educateos_decision_ledger";
+/** SQLite table holding sealed RFC 6962 Merkle epochs for the decision ledger. */
+export const DECISION_EPOCHS_TABLE = "educateos_decision_epochs";
+
+// Leaves are append-only at the storage layer: no delete, and only two updates, each of which keeps
+// the hashes. Sealing sets a leaf's epoch once, to a sealed epoch that covers it. Redaction (once
+// sealed, when its decision has aged past the audit trail's retention) nulls the salt and the
+// canonical decision together: the chain links and the sealed Merkle roots still verify, but the
+// identifiers the leaf committed to are gone. Epochs are never changed or removed.
+// `salt` and `canonical` were NOT NULL before redaction existed; that schema was never deployed,
+// as nothing outside the tests opened a ledger before the district wiring (ADR-0017).
+const LEDGER_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS ${DECISION_LEDGER_TABLE} (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    decision_id TEXT NOT NULL UNIQUE,
+    prev_hash TEXT NOT NULL UNIQUE,
+    leaf_hash TEXT NOT NULL,
+    salt TEXT,
+    canonical TEXT,
+    epoch INTEGER,
+    CHECK ((salt IS NULL) = (canonical IS NULL))
+  )`,
+  `CREATE TABLE IF NOT EXISTS ${DECISION_EPOCHS_TABLE} (
+    epoch INTEGER PRIMARY KEY,
+    first_seq INTEGER NOT NULL,
+    last_seq INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    first_prev_hash TEXT NOT NULL,
+    last_leaf_hash TEXT NOT NULL,
+    root TEXT NOT NULL,
+    sealed_at INTEGER NOT NULL,
+    anchor_json TEXT
+  )`,
+  `CREATE TRIGGER IF NOT EXISTS ${DECISION_LEDGER_TABLE}_no_delete BEFORE DELETE ON ${DECISION_LEDGER_TABLE}
+    BEGIN SELECT RAISE(ABORT, 'decision ledger rows are append-only'); END`,
+  `CREATE TRIGGER IF NOT EXISTS ${DECISION_LEDGER_TABLE}_seal_or_redact_only BEFORE UPDATE ON ${DECISION_LEDGER_TABLE}
+    WHEN NOT (
+      NEW.seq IS OLD.seq AND NEW.decision_id IS OLD.decision_id
+      AND NEW.prev_hash IS OLD.prev_hash AND NEW.leaf_hash IS OLD.leaf_hash
+      AND (
+        (OLD.epoch IS NULL AND NEW.salt IS OLD.salt AND NEW.canonical IS OLD.canonical
+          AND EXISTS (SELECT 1 FROM ${DECISION_EPOCHS_TABLE} e WHERE e.epoch = NEW.epoch AND NEW.seq BETWEEN e.first_seq AND e.last_seq))
+        OR (OLD.epoch IS NOT NULL AND NEW.epoch IS OLD.epoch AND NEW.salt IS NULL AND NEW.canonical IS NULL)
+      )
+    )
+    BEGIN SELECT RAISE(ABORT, 'decision ledger rows are append-only'); END`,
+  `CREATE TRIGGER IF NOT EXISTS ${DECISION_EPOCHS_TABLE}_no_delete BEFORE DELETE ON ${DECISION_EPOCHS_TABLE}
+    BEGIN SELECT RAISE(ABORT, 'decision epochs are immutable'); END`,
+  `CREATE TRIGGER IF NOT EXISTS ${DECISION_EPOCHS_TABLE}_no_update BEFORE UPDATE ON ${DECISION_EPOCHS_TABLE}
+    BEGIN SELECT RAISE(ABORT, 'decision epochs are immutable'); END`,
+];
+
+function randomSaltHex(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function parseLedgerRow(raw: Record<string, unknown>): LedgerChainRow {
+  return {
+    seq: Number(raw.seq),
+    decisionId: String(raw.decision_id),
+    prevHash: String(raw.prev_hash),
+    leafHash: String(raw.leaf_hash),
+    salt: raw.salt === null || raw.salt === undefined ? null : String(raw.salt),
+    canonical: raw.canonical === null || raw.canonical === undefined ? null : String(raw.canonical),
+    epoch: raw.epoch === null || raw.epoch === undefined ? null : Number(raw.epoch),
+  };
+}
+
+function parseEpochRow(raw: Record<string, unknown>): SealedDecisionEpoch {
+  return {
+    epoch: Number(raw.epoch),
+    firstSeq: Number(raw.first_seq),
+    lastSeq: Number(raw.last_seq),
+    size: Number(raw.size),
+    firstPrevHash: String(raw.first_prev_hash),
+    lastLeafHash: String(raw.last_leaf_hash),
+    root: String(raw.root),
+    sealedAt: Number(raw.sealed_at),
+    anchor: raw.anchor_json ? (JSON.parse(String(raw.anchor_json)) as LedgerAnchorReceipt) : null,
+  };
+}
+
+/**
+ * Durable Object SQLite implementation of the Gatekeeper GATE-12 write-ahead hash-chained decision
+ * ledger (ADR-0017). Because a district's Durable Object is its single writer, every leaf append
+ * computes against the exact committed head in one synchronous transaction without forks.
+ */
+export class DurableObjectDecisionLedger implements DecisionLedger {
+  readonly #storage: AuditSqlStorage;
+  readonly #now: () => number;
+  #ready = false;
+
+  constructor(storage: AuditSqlStorage, options: { now?: () => number } = {}) {
+    this.#storage = storage;
+    this.#now = options.now ?? Date.now;
+  }
+
+  #ensureReady(): void {
+    if (this.#ready) return;
+    this.#storage.transactionSync(() => {
+      for (const statement of LEDGER_SCHEMA) this.#storage.sql.exec(statement);
+    });
+    this.#ready = true;
+  }
+
+  async append(decision: LedgerDecision, options: LedgerAppendOptions = {}): Promise<LedgerChainRow> {
+    this.#ensureReady();
+    const canonical = canonicalDecision(decision);
+    const salt = randomSaltHex();
+    const commitment = await decisionCommitment(canonical, salt);
+    // Compute against the current head; if another concurrent async caller raced before the sync
+    // transaction committed, retry with the updated head so `prev_hash` stays strictly chained.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const [head] = this.#storage.sql.exec(`SELECT seq, leaf_hash FROM ${DECISION_LEDGER_TABLE} ORDER BY seq DESC LIMIT 1`).toArray();
+      const prevHash = head === undefined ? LEDGER_GENESIS : String(head.leaf_hash);
+      const leafHash = await ledgerLeafHash(prevHash, commitment);
+      try {
+        return this.#storage.transactionSync(() => {
+          const [latest] = this.#storage.sql.exec(`SELECT seq, leaf_hash FROM ${DECISION_LEDGER_TABLE} ORDER BY seq DESC LIMIT 1`).toArray();
+          const currentPrev = latest === undefined ? LEDGER_GENESIS : String(latest.leaf_hash);
+          if (currentPrev !== prevHash) throw new Error("ledger_head_moved");
+          this.#storage.sql.exec(
+            `INSERT INTO ${DECISION_LEDGER_TABLE} (decision_id, prev_hash, leaf_hash, salt, canonical, epoch) VALUES (?, ?, ?, ?, ?, NULL)`,
+            decision.id,
+            prevHash,
+            leafHash,
+            salt,
+            canonical,
+          );
+          // In the same transaction: if it throws, the leaf is rolled back with it.
+          options.alongside?.();
+          const [inserted] = this.#storage.sql.exec(
+            `SELECT seq, decision_id, prev_hash, leaf_hash, salt, canonical, epoch FROM ${DECISION_LEDGER_TABLE} WHERE decision_id = ?`,
+            decision.id,
+          ).toArray();
+          return parseLedgerRow(inserted!);
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message === "ledger_head_moved" && attempt < 3) continue;
+        throw error;
+      }
+    }
+    throw new Error("ledger_contention");
+  }
+
+  async sealEpoch(options: { maxLeaves?: number; anchor?: DecisionRootAnchor } = {}): Promise<SealedDecisionEpoch | null> {
+    this.#ensureReady();
+    const maxLeaves = Math.min(Math.max(1, options.maxLeaves ?? 10_000), 10_000);
+    const lastEpoch = await this.latestEpoch();
+    const firstSeq = (lastEpoch?.lastSeq ?? 0) + 1;
+    const expectedPrev = lastEpoch?.lastLeafHash ?? LEDGER_GENESIS;
+    const rows = this.#storage.sql.exec(
+      `SELECT seq, decision_id, prev_hash, leaf_hash, salt, canonical, epoch FROM ${DECISION_LEDGER_TABLE} WHERE seq >= ? ORDER BY seq LIMIT ?`,
+      firstSeq,
+      maxLeaves,
+    ).toArray().map(parseLedgerRow);
+    if (rows.length === 0) return null;
+    const check = await verifyDecisionChain(rows, firstSeq, expectedPrev);
+    if (!check.ok) throw new Error(`ledger_chain_broken:${check.problems[0]?.kind ?? "unknown"}@${check.problems[0]?.seq ?? firstSeq}`);
+    const epochNumber = (lastEpoch?.epoch ?? 0) + 1;
+    const root = await merkleRoot(rows.map((r) => r.leafHash));
+    const base: Omit<SealedDecisionEpoch, "anchor"> = {
+      epoch: epochNumber,
+      firstSeq: rows[0]!.seq,
+      lastSeq: rows[rows.length - 1]!.seq,
+      size: rows.length,
+      firstPrevHash: rows[0]!.prevHash,
+      lastLeafHash: rows[rows.length - 1]!.leafHash,
+      root,
+      sealedAt: this.#now(),
+    };
+    let anchor: LedgerAnchorReceipt | null = null;
+    if (options.anchor !== undefined) {
+      try {
+        anchor = await options.anchor.anchor(base);
+      } catch {
+        anchor = null;
+      }
+    }
+    this.#storage.transactionSync(() => {
+      this.#storage.sql.exec(
+        `INSERT INTO ${DECISION_EPOCHS_TABLE} (epoch, first_seq, last_seq, size, first_prev_hash, last_leaf_hash, root, sealed_at, anchor_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        base.epoch,
+        base.firstSeq,
+        base.lastSeq,
+        base.size,
+        base.firstPrevHash,
+        base.lastLeafHash,
+        base.root,
+        base.sealedAt,
+        anchor === null ? null : JSON.stringify(anchor),
+      );
+      this.#storage.sql.exec(
+        `UPDATE ${DECISION_LEDGER_TABLE} SET epoch = ? WHERE seq >= ? AND seq <= ?`,
+        base.epoch,
+        base.firstSeq,
+        base.lastSeq,
+      );
+    });
+    return { ...base, anchor };
+  }
+
+  async proofForDecision(decisionId: string): Promise<DecisionProof | undefined> {
+    this.#ensureReady();
+    const [raw] = this.#storage.sql.exec(
+      `SELECT seq, decision_id, prev_hash, leaf_hash, salt, canonical, epoch FROM ${DECISION_LEDGER_TABLE} WHERE decision_id = ?`,
+      decisionId,
+    ).toArray();
+    if (raw === undefined) return undefined;
+    const row = parseLedgerRow(raw);
+    if (row.epoch === null || row.canonical === null) return undefined;
+    const epoch = await this.epoch(row.epoch);
+    if (epoch === undefined) return undefined;
+    const span = this.#storage.sql.exec(
+      `SELECT seq, decision_id, prev_hash, leaf_hash, salt, canonical, epoch FROM ${DECISION_LEDGER_TABLE} WHERE seq >= ? AND seq <= ? ORDER BY seq`,
+      epoch.firstSeq,
+      epoch.lastSeq,
+    ).toArray().map(parseLedgerRow);
+    return decisionProofFromSpan(row, epoch, span);
+  }
+
+  async redact(redaction: LedgerRedaction): Promise<number> {
+    this.#ensureReady();
+    if (redaction.resourceKinds.length === 0) return 0;
+    const before = z.number().int().parse(redaction.before);
+    const kinds = redaction.resourceKinds.map(() => "?").join(", ");
+    // The action is `<resourceKind>:<action>`; the trigger lets only this update through.
+    const where = `epoch IS NOT NULL AND canonical IS NOT NULL
+      AND json_extract(canonical, '$.at') < ?
+      AND substr(json_extract(canonical, '$.action'), 1, instr(json_extract(canonical, '$.action'), ':') - 1) IN (${kinds})`;
+    return this.#storage.transactionSync(() => {
+      const [row] = this.#storage.sql.exec(`SELECT COUNT(*) AS n FROM ${DECISION_LEDGER_TABLE} WHERE ${where}`, before, ...redaction.resourceKinds).toArray();
+      this.#storage.sql.exec(`UPDATE ${DECISION_LEDGER_TABLE} SET salt = NULL, canonical = NULL WHERE ${where}`, before, ...redaction.resourceKinds);
+      return Number(row?.n ?? 0);
+    });
+  }
+
+  async decisionIdsWithPrefix(prefix: string, limit: number): Promise<string[]> {
+    this.#ensureReady();
+    const n = z.number().int().min(1).max(MAX_AUDIT_PAGE).parse(limit);
+    // A range over the unique index rather than LIKE, so an ID's `_` and `%` are never wildcards.
+    return this.#storage.sql.exec(
+      `SELECT decision_id FROM ${DECISION_LEDGER_TABLE} WHERE decision_id >= ? AND decision_id < ? ORDER BY seq LIMIT ?`,
+      prefix,
+      `${prefix}\u{10FFFF}`,
+      n,
+    ).toArray().map((r) => String(r.decision_id));
+  }
+
+  async epoch(epochNumber: number): Promise<SealedDecisionEpoch | undefined> {
+    this.#ensureReady();
+    const [row] = this.#storage.sql.exec(
+      `SELECT epoch, first_seq, last_seq, size, first_prev_hash, last_leaf_hash, root, sealed_at, anchor_json FROM ${DECISION_EPOCHS_TABLE} WHERE epoch = ?`,
+      epochNumber,
+    ).toArray();
+    return row === undefined ? undefined : parseEpochRow(row);
+  }
+
+  async latestEpoch(): Promise<SealedDecisionEpoch | undefined> {
+    this.#ensureReady();
+    const [row] = this.#storage.sql.exec(
+      `SELECT epoch, first_seq, last_seq, size, first_prev_hash, last_leaf_hash, root, sealed_at, anchor_json FROM ${DECISION_EPOCHS_TABLE} ORDER BY epoch DESC LIMIT 1`,
+    ).toArray();
+    return row === undefined ? undefined : parseEpochRow(row);
   }
 }

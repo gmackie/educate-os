@@ -22,6 +22,8 @@ type ActionRow = {
   retryable: number | null;
   result_json: string | null;
   error: string | null;
+  classification: string | null;
+  auto_approvable: number | null;
 };
 
 function fromRow(row: ActionRow): StoredAction {
@@ -37,8 +39,23 @@ function fromRow(row: ActionRow): StoredAction {
       ? JSON.parse(row.result_json) as StoredAction["result"]
       : undefined,
     error: row.error ?? undefined,
+    classification: row.classification === "read" || row.classification === "write"
+      ? row.classification
+      : undefined,
+    autoApprovable: row.auto_approvable === null ? undefined : row.auto_approvable === 1,
   };
 }
+
+/** How a call was submitted for approval, recorded so it can be re-checked when it is applied. */
+export type StagedSubmission = {
+  /** The call's classification when it was staged. */
+  classification: "read" | "write";
+  /** The `autoApprovable` verdict it was submitted with. */
+  autoApprovable: boolean;
+};
+
+/** A refusal raised before a call is sent: the action fails, but nothing reached the server. */
+export class ApplyRefusedError extends Error {}
 
 /** Reported when a claim expired: the call was dispatched but its outcome was never observed. */
 export const APPLY_OUTCOME_UNKNOWN_MESSAGE =
@@ -60,8 +77,21 @@ export class ActionStore {
       claimed_at INTEGER,
       retryable INTEGER CHECK (retryable IS NULL OR retryable IN (0, 1)),
       result_json TEXT CHECK (result_json IS NULL OR json_valid(result_json)),
-      error TEXT
+      error TEXT,
+      classification TEXT CHECK (classification IS NULL OR classification IN ('read', 'write')),
+      auto_approvable INTEGER CHECK (auto_approvable IS NULL OR auto_approvable IN (0, 1))
     ) STRICT`);
+    // Tables created before these columns existed gain them empty; see `StoredAction`.
+    const columns = new Set(sql.exec<{ name: string }>("PRAGMA table_info(mcp_actions)")
+      .toArray().map(column => column.name));
+    if (!columns.has("classification")) {
+      sql.exec(`ALTER TABLE mcp_actions ADD COLUMN classification TEXT
+        CHECK (classification IS NULL OR classification IN ('read', 'write'))`);
+    }
+    if (!columns.has("auto_approvable")) {
+      sql.exec(`ALTER TABLE mcp_actions ADD COLUMN auto_approvable INTEGER
+        CHECK (auto_approvable IS NULL OR auto_approvable IN (0, 1))`);
+    }
     // A fresh store means a fresh Durable Object activation. Any persisted claim belonged to an
     // interrupted prior activation and must never be replayed because the write may have landed.
     sql.exec(
@@ -91,7 +121,11 @@ export class ActionStore {
     );
   }
 
-  stage(toolName: string, args: Record<string, unknown>): StoredAction {
+  stage(
+    toolName: string,
+    args: Record<string, unknown>,
+    submission: StagedSubmission,
+  ): StoredAction {
     let argsJson: string;
     let storedArgs: Record<string, unknown>;
     try {
@@ -116,11 +150,14 @@ export class ActionStore {
 
     const submittedAt = Date.now();
     const { id } = this.#sql.exec<{ id: number }>(
-      `INSERT INTO mcp_actions (tool_name, args_json, state, submitted_at)
-       VALUES (?, ?, 'pending', ?) RETURNING id`,
-      toolName, argsJson, submittedAt,
+      `INSERT INTO mcp_actions
+         (tool_name, args_json, state, submitted_at, classification, auto_approvable)
+       VALUES (?, ?, 'pending', ?, ?, ?) RETURNING id`,
+      toolName, argsJson, submittedAt, submission.classification, Number(submission.autoApprovable),
     ).one();
-    return { id, toolName, args: storedArgs, state: "pending", submittedAt };
+    return {
+      id, toolName, args: storedArgs, state: "pending", submittedAt, ...submission,
+    };
   }
 
   discard(id: number): void {
@@ -131,6 +168,7 @@ export class ActionStore {
     id: number,
     call: (fn: (client: McpClient) => Promise<McpToolCallResult>) => Promise<McpToolCallResult>,
     log: McpLog,
+    authorize?: (action: StoredAction) => Promise<void>,
   ): Promise<void> {
     const stored = this.get(id);
     if (!stored) throw new Error(`MCP action ${id} is unknown.`);
@@ -148,6 +186,26 @@ export class ActionStore {
     stored.error = undefined;
     stored.result = undefined;
     this.#save(stored);
+
+    // Checked after the claim, so a second apply cannot slip past while this one waits. Throwing
+    // `ApplyRefusedError` means nothing was sent, so the record stays retryable.
+    if (authorize) {
+      try {
+        await authorize(stored);
+      } catch (err) {
+        stored.state = "failed";
+        stored.retryable = true;
+        stored.claimedAt = undefined;
+        stored.error = err instanceof ApplyRefusedError
+          ? err.message
+          : `Calling "${stored.toolName}" was not sent: the approval could not be re-checked.`;
+        this.#save(stored);
+        this.#prune();
+        throw err instanceof ApplyRefusedError
+          ? err
+          : new ApplyRefusedError(stored.error, { cause: err });
+      }
+    }
 
     let result: McpToolCallResult;
     try {

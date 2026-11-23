@@ -50,7 +50,7 @@ import { DeviceId, DevicePlatform, DeviceRevocationReason, DeviceStatus } from "
 import { KeyId } from "@educateos/fleet/ops";
 import { EnrollOpsKeyInput, GrantedOpsScopes, OpsAuditBody, OpsKeyBody } from "./ops.ts";
 // IT review (SCHO-376)
-import { AdminAuditLogQuery, DecisionLogQuery, DecisionPageBody, ScreeningLogBody, SignInSettingsBody } from "./admin-review.ts";
+import { AdminAuditLogQuery, DecisionLedgerBody, DecisionLedgerQuery, DecisionLogQuery, DecisionPageBody, DecisionProofResponseBody, LedgerDecisionId, ScreeningLogBody, SignInSettingsBody } from "./admin-review.ts";
 import {
   AcademicTerm,
   ActivityDefinitionId,
@@ -816,6 +816,32 @@ export const StudentArchiveBody = z.strictObject({
 });
 /** A student archive. */
 export type StudentArchiveBody = z.infer<typeof StudentArchiveBody>;
+
+// Comprehensive Learner Record (ADR-0009)
+
+/** The media type of a CLR 2.0 credential the district issues: a compact VC-JWT. */
+export const CLR_MEDIA_TYPE = "application/vc+jwt";
+
+/**
+ * A student's CLR 2.0 credential as the route answers it: the compact VC-JWT, signed by the
+ * district, over the teacher-approved achievements of the archive it was issued from.
+ */
+export const StudentClrBody = z.strictObject({
+  fileName: z.string(),
+  mediaType: z.literal(CLR_MEDIA_TYPE),
+  /** The compact VC-JWT. */
+  credential: z.string(),
+});
+/** A student's CLR. */
+export type StudentClrBody = z.infer<typeof StudentClrBody>;
+
+/** A credential the district issued, by the `id` (its VC-JWT `jti`) it carries. */
+export const ClrCredentialRef = z.strictObject({ credentialId: z.string().min(1).max(512) });
+
+/** What revoking a credential did: its status list bit is set, now or already. */
+export const ClrRevocationBody = z.strictObject({ credentialId: z.string(), alreadyRevoked: z.boolean() });
+/** A credential revocation. */
+export type ClrRevocationBody = z.infer<typeof ClrRevocationBody>;
 
 // Guardians (ADR-0012, SCHO-188): shapes
 
@@ -1613,6 +1639,13 @@ export const ROUTES = {
    * ever the caller's: there is nothing to name another student by.
    */
   "student.exportArchive": route({ method: "GET", path: "/api/student/archive", surface: "student", response: StudentArchiveBody }),
+  /**
+   * The caller's own Comprehensive Learner Record (ADR-0009): their archive is exported exactly as
+   * `student.exportArchive` exports it, as themselves, and the district's configured issuer signs
+   * a CLR 2.0 credential over the teacher-approved achievements of the learner it is about. Only
+   * ever the caller's. `unavailable` when the district has configured no issuer.
+   */
+  "student.exportClr": route({ method: "POST", path: "/api/student/archive/clr", surface: "student", body: z.strictObject({}), response: StudentClrBody, status: 201 }),
 
   // Teacher: classes
   "teacher.listOfferings": route({ method: "GET", path: "/api/teacher/offerings", surface: "teacher", response: z.array(TeachingOfferingBody) }),
@@ -2071,6 +2104,13 @@ export const ROUTES = {
    * replaces, so an old caller is told 404 rather than handed a ZIP it reads as JSON.
    */
   "admin.exportDistrict": route({ method: "GET", path: "/api/admin/district/export.zip", surface: "admin", download: "application/zip", response: FileDownload }),
+  /**
+   * Revokes a Comprehensive Learner Record the district issued (ADR-0009): sets its bit on the
+   * district's published status list, so it and the achievements nested in it stop verifying.
+   * District administrators only; the decision and the revocation are audited by the credential's
+   * ID alone, never anything about the learner. `unavailable` when no issuer is configured.
+   */
+  "admin.revokeClr": route({ method: "POST", path: "/api/admin/credentials/revoke", surface: "admin", body: ClrCredentialRef, response: ClrRevocationBody }),
   /**
    * The directory as a OneRoster 1.1 bulk CSV export for Apple School Manager: one ZIP, named
    * `oneroster-apple-school-manager.zip`, of `manifest.csv`, `orgs.csv`, `academicSessions.csv`,
@@ -2685,6 +2725,16 @@ export const ROUTES = {
    * failed validation is listed too.
    */
   "admin.auditLog": route({ method: "GET", path: "/api/admin/audit/admin-actions", surface: "admin", query: AdminAuditLogQuery, response: DecisionPageBody }),
+  /**
+   * The GATE-12 decision ledger's latest sealed epoch (ADR-0017), and the ledger IDs of one
+   * request's decisions. `not-found` unless the district keeps a ledger.
+   */
+  "admin.decisionLedger": route({ method: "GET", path: "/api/admin/audit/ledger", surface: "admin", query: DecisionLedgerQuery, response: DecisionLedgerBody }),
+  /**
+   * One ledger decision's third-party inclusion proof (`gatekeeper.decision-proof/v1`) and the
+   * latest sealed epoch. `not-found` until the decision's epoch is sealed, and once it is redacted.
+   */
+  "admin.decisionProof": route({ method: "GET", path: "/api/admin/audit/ledger/proofs/:decisionId", surface: "admin", params: params({ decisionId: LedgerDecisionId }), response: DecisionProofResponseBody }),
   /** Hall Monitor's decisions on students' discussion posts, across the district's classes. */
   "admin.screeningLog": route({ method: "GET", path: "/api/admin/audit/screening", surface: "admin", response: ScreeningLogBody }),
   /** How the district signs people in, read-only. */

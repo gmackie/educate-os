@@ -19,7 +19,7 @@ import {
   type ServerContext,
 } from "@modelcontextprotocol/server";
 import { EducateOsError, type DistrictId, type VerifiedPrincipal } from "@educateos/contracts";
-import type { SchoolToolOutcome, SchoolToolRunner } from "@educateos/policy";
+import { ATTEST_MANDATES_META_KEY, type SchoolToolOutcome, type SchoolToolRunner, type VerifiedClientGrant } from "@educateos/policy";
 export * from "./auth.ts";
 
 /** The protocol revisions served: 2026-07-28 (modern, stateless), and 2025-11-25 as the legacy profile. */
@@ -65,6 +65,12 @@ const json = (body: unknown, status = 200) =>
 export interface McpAuthenticator {
   /** The verified subject the token acts for, delegation included. */
   authenticate(token: string): Promise<VerifiedPrincipal>;
+  /**
+   * As `authenticate`, also returning what was verified about the token's OAuth client, which binds
+   * an Attest agent mandate chain to the caller (ADR-0017). Absent, or without a `grant` (a
+   * personal token), a call that carries a mandate chain is refused.
+   */
+  authenticateWithGrant?(token: string): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant }>;
   /** The narrow JSON token exchange behind POST `/token`; absent, `/token` is not served. */
   exchange?(assertion: string): Promise<unknown>;
 }
@@ -151,7 +157,7 @@ export function createSchoolMcpApi(options: {
     });
 
   /** One request's server, acting for the subject the bearer token was verified as. */
-  function serverFor(principal: VerifiedPrincipal): Server {
+  function serverFor(principal: VerifiedPrincipal, bearerToken?: string, grant?: VerifiedClientGrant): Server {
     const server = new Server(
       { name: "educateos-school-tools", version: "0.3.0" },
       {
@@ -175,13 +181,33 @@ export function createSchoolMcpApi(options: {
         }
         return await followUp(ctx, state);
       }
+      const rawPresentations = call.data._meta?.["attest.presentations"];
+      const attestPresentations = Array.isArray(rawPresentations)
+        ? rawPresentations.filter(
+          (item): item is { requestId: string; result: string } =>
+            item !== null &&
+            typeof item === "object" &&
+            typeof (item as { requestId?: unknown }).requestId === "string" &&
+            typeof (item as { result?: unknown }).result === "string",
+        )
+        : undefined;
+      // An Attest agent mandate chain (compact JWS, root first) is passed on as sent, never
+      // filtered: the runner verifies it, and anything present that does not verify refuses.
+      const attestMandates = call.data._meta?.[ATTEST_MANDATES_META_KEY];
       let outcome: SchoolToolOutcome;
       try {
         outcome = await options.runner.invoke(
           { principal, channel: "mcp-tool" },
           call.data.name,
           call.data.arguments,
-          { confirmWrites: true, ...(options.allowDrafts === true ? { allowDrafts: true } : {}) },
+          {
+            confirmWrites: true,
+            ...(options.allowDrafts === true ? { allowDrafts: true } : {}),
+            ...(attestPresentations !== undefined && attestPresentations.length > 0 ? { attestPresentations } : {}),
+            ...(bearerToken === undefined ? {} : { bearerToken }),
+            ...(attestMandates === undefined ? {} : { attestMandates }),
+            ...(grant === undefined ? {} : { clientGrant: grant }),
+          },
         );
       } catch {
         throw new ProtocolError(ProtocolErrorCode.InternalError, "Tool service unavailable");
@@ -229,19 +255,27 @@ export function createSchoolMcpApi(options: {
     }
     return server;
   }
-  const principalOf = (authInfo: AuthInfo | undefined): VerifiedPrincipal => {
-    const principal = (authInfo?.extra as { principal?: VerifiedPrincipal } | undefined)?.principal;
-    if (principal === undefined) throw new Error("Unauthenticated MCP request");
-    return principal;
+  const principalOf = (authInfo: AuthInfo | undefined): { principal: VerifiedPrincipal; bearerToken?: string; grant?: VerifiedClientGrant } => {
+    const extra = authInfo?.extra as { principal?: VerifiedPrincipal; bearerToken?: string; grant?: VerifiedClientGrant } | undefined;
+    if (extra?.principal === undefined) throw new Error("Unauthenticated MCP request");
+    return {
+      principal: extra.principal,
+      ...(extra.bearerToken === undefined ? {} : { bearerToken: extra.bearerToken }),
+      ...(extra.grant === undefined ? {} : { grant: extra.grant }),
+    };
   };
-  const modern = createMcpHandler(({ authInfo }) => serverFor(principalOf(authInfo)), {
+  const modern = createMcpHandler(({ authInfo }) => {
+    const { principal, bearerToken, grant } = principalOf(authInfo);
+    return serverFor(principal, bearerToken, grant);
+  }, {
     legacy: "reject",
     responseMode: "json",
     maxRequestBodySize: MAX_BODY_BYTES,
   });
   /** The 2025-11-25 profile: one stateless exchange per request, answered as JSON rather than SSE. */
   async function legacy(request: Request, authInfo: AuthInfo): Promise<Response> {
-    const server = serverFor(principalOf(authInfo));
+    const { principal, bearerToken, grant } = principalOf(authInfo);
+    const server = serverFor(principal, bearerToken, grant);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -312,12 +346,25 @@ export function createSchoolMcpApi(options: {
         }
       }
       let principal: VerifiedPrincipal;
+      let grant: VerifiedClientGrant | undefined;
       const bearer = /^Bearer ([^\s]+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
       try {
         if (!bearer || bearer.length > 16384) throw new Error("Missing bearer");
-        principal = await options.tokens.authenticate(bearer);
+        if (options.tokens.authenticateWithGrant !== undefined) {
+          ({ principal, grant } = await options.tokens.authenticateWithGrant(bearer));
+        } else {
+          principal = await options.tokens.authenticate(bearer);
+        }
         if (principal.districtId !== options.districtId) throw new Error("Wrong district");
       } catch (error) {
+        // When an external authorization server (e.g. Nathan) or its JWKS is temporarily unreachable,
+        // fail closed with 503 so clients retry instead of discarding a valid token.
+        if (error instanceof EducateOsError && error.code === "unavailable") {
+          return Response.json(
+            { error: "temporarily_unavailable" },
+            { status: 503, headers: { "cache-control": "no-store", "retry-after": "5" } },
+          );
+        }
         // A good token whose client may not act here: 403, so the client does not loop on sign-in.
         if (error instanceof EducateOsError && error.code === "forbidden") return json({ error: "forbidden" }, 403);
         return new Response(null, {
@@ -328,7 +375,7 @@ export function createSchoolMcpApi(options: {
         });
       }
       // The SDK never derives authInfo from headers: it carries only the subject verified above.
-      const authInfo: AuthInfo = { token: "", clientId: "", scopes: [], extra: { principal } };
+      const authInfo: AuthInfo = { token: "", clientId: "", scopes: [], extra: { principal, bearerToken: bearer, ...(grant === undefined ? {} : { grant }) } };
       return (await isLegacyRequest(request, undefined, { maxRequestBodySize: MAX_BODY_BYTES }))
         ? legacy(request, authInfo)
         : modern.fetch(request, { authInfo });
@@ -357,3 +404,4 @@ async function limitedBody(request: Request): Promise<string> {
 export * from "./token-store.ts";
 export * from "./oauth-server.ts";
 export * from "./lms-tools.ts";
+export * from "./nathan-auth.ts";

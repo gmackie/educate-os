@@ -354,6 +354,43 @@ The deploy inputs are in `deploy-inputs.json`. They are all vars:
   Without it, each student post waits for a teacher's approval, flagged `screening_not_configured`,
   unless `unscreenedStudentPosts` is `"publish"`, which only synthetic demo districts should set.
   None of these is a deploy input yet, so the installer does not offer them.
+- `clr` (optional, in `DISTRICT_CONFIG`, ADR-0009), with the secrets `CLR_SIGNING_KEY` and
+  `CLR_RETIRED_KEYS`: Comprehensive Learner Record issuance. See
+  [Comprehensive Learner Records](#comprehensive-learner-records-adr-0009).
+
+## Comprehensive Learner Records (ADR-0009)
+
+A district that sets `DISTRICT_CONFIG.clr` (`origin`, its own public https origin, and an optional
+`issuerName`, defaulting to the district's name) and the `CLR_SIGNING_KEY` secret issues CLR 2.0
+credentials (`src/clr.ts`, `DistrictClrIssuer` in `@educateos/portability`). Missing either, a CLR
+request answers 503 `unavailable` and the public paths below answer 404.
+
+- `CLR_SIGNING_KEY` (secret): the active issuing key, a private Ed25519 JWK (`kty`, `crv`, `x`,
+  `d`) with its `kid`. It is dedicated to credentials, separate from the fleet and Hall Monitor
+  keys. A malformed key, or an `x` that is not `d`'s public half, fails the district's start.
+- `CLR_RETIRED_KEYS` (secret or var): a JSON array of the public JWKs (each with its `kid`) of the
+  keys the district rotated away from. They stay published so what they signed still verifies.
+  Mark a compromised key `"revoked": true`: it stays published, but nothing it signed verifies,
+  and the district reissues. A private `d` here fails the start.
+- To rotate yearly: generate a new key, put the old one's public JWK first in `CLR_RETIRED_KEYS`,
+  and set `CLR_SIGNING_KEY` to the new one. Never remove a retired key.
+
+A student takes their CLR with `student.exportClr` (`POST /api/student/archive/clr`): their archive
+is exported exactly as `student.exportArchive` exports it, as themselves, and the issuer signs over
+the learner it is about. The learner is identified by the roster's `sourcedId`, salted and hashed
+per credential; a student no roster imported gets none. Each class of a completed term with a
+teacher-approved official grade is asserted as a course completion, never the grade. A district
+administrator revokes a credential by its `id` with `admin.revokeClr`
+(`POST /api/admin/credentials/revoke`), audited as `admin.clr.revoked` with the credential's ID
+only. The status list is kept in the district's object (`educateos_clr_status`: index, credential
+ID, issue and revocation times, nothing about the learner).
+
+Public, with no sign-in, so a deployment exempts them from Access (the one-origin installer does,
+when `DISTRICT_CONFIG` has `clr`): `/.well-known/did.json` (the `did:web` document),
+`/credentials/issuer` (the issuer profile), `/credentials/jwks.json` (the JWK Set; not
+`/.well-known/jwks.json`, which the built-in MCP OAuth server serves with its own token keys) and
+`/credentials/status/1` (the signed Bitstring Status List credential). A district that changes
+hostname must keep the old one serving them, as `did:web` keeps no history.
 
 ## Email and scheduled jobs (SCHO-189)
 

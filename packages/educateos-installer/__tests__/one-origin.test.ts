@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ACCESS_BYPASS_PATHS,
+  ACCESS_CLR_BYPASS_PATHS,
   ACCESS_MCP_BYPASS_PATHS,
   ACCESS_PAIRING_BROWSER_PATHS,
   compileDesiredState,
@@ -11,6 +12,7 @@ import {
   type DesiredAccessPolicy,
   type DesiredWorker,
   type DesiredWorkerSecret,
+  districtClrEnabled,
   districtMcpEnabled,
   dryRunDrift,
   install,
@@ -215,6 +217,19 @@ describe("one-origin desired state", () => {
         .toEqual(ACCESS_BYPASS_PATHS.map((path) => HOST + path).toSorted());
     }
     expect(districtMcpEnabled(undefined)).toBe(false);
+  });
+
+  it("exempts the CLR issuer's verification documents from Access only when DISTRICT_CONFIG has clr (ADR-0009)", async () => {
+    const release = await goldenRelease();
+    const bypass = (config: string) =>
+      compile(release, { services: { [DISTRICT]: { enabled: true, vars: { DISTRICT_CONFIG: config } } } }).app("access:application:bypass")!.destinations.toSorted();
+    expect(bypass(JSON.stringify({ synthetic: true, clr: { origin: `https://${HOST}` } })))
+      .toEqual([...ACCESS_BYPASS_PATHS, "/.well-known/did.json", "/credentials/issuer", "/credentials/jwks.json", "/credentials/status/1"].map((path) => HOST + path).toSorted());
+    expect(ACCESS_CLR_BYPASS_PATHS).toHaveLength(4);
+    for (const config of [DISTRICT_VARS.DISTRICT_CONFIG, JSON.stringify({ clr: null }), "not json"]) {
+      expect(bypass(config), config).toEqual(ACCESS_BYPASS_PATHS.map((path) => HOST + path).toSorted());
+    }
+    expect(districtClrEnabled(undefined)).toBe(false);
   });
 
   it("lists the district's bootstrap administrators in the backend's ADMINS by principal (SCHO-441)", async () => {

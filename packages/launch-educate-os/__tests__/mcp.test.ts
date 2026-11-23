@@ -440,4 +440,132 @@ describe("mcp enable and disable (built-in Cloudflare OAuth)", () => {
     const parsedAfter = JSON.parse(servicesAfter["educateos-district-worker"]!.vars.DISTRICT_CONFIG);
     expect(parsedAfter.mcp).toBeUndefined();
   });
+
+  it("enables Nathan MCP mode with --mode nathan --nathan-origin, trusts /api/auth, and probes /mcp-oauth metadata", async () => {
+    const NATHAN = "https://login.northfield.example";
+    const { mcp: _off, ...noMcp } = districtConfig();
+    const { dir, path } = writeAnswersFile(oneOriginAnswers(noMcp));
+
+    // Missing --nathan-origin is refused cleanly.
+    const missing = await run(["mcp", "enable", "--mode", "nathan", "--yes"], { cwd: dir });
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toMatch(/--nathan-origin/);
+
+    // Passing --nathan-origin with --mode builtin is refused cleanly.
+    const mismatched = await run(["mcp", "enable", "--mode", "builtin", "--nathan-origin", NATHAN, "--yes"], { cwd: dir });
+    expect(mismatched.code).toBe(1);
+
+    const enabled = await run(["mcp", "enable", "--mode", "nathan", "--nathan-origin", NATHAN, "--yes"], { cwd: dir });
+    expect(enabled.code).toBe(0);
+    expect(enabled.stdout).toContain("Nathan IdP");
+    const services = (await readAnswers(path))!.install.services as Record<string, { vars: { DISTRICT_CONFIG: string } }>;
+    const parsed = JSON.parse(services["educateos-district-worker"]!.vars.DISTRICT_CONFIG);
+    expect(parsed.mcp).toEqual({
+      mode: "nathan",
+      origin: ORIGIN,
+      nathanOrigin: NATHAN,
+      allowDrafts: true,
+    });
+    expect(parsed.additionalTrustedIssuers).toContain(`${NATHAN}/api/auth`);
+
+    // Offline status reports Nathan mode and trusted issuer ok.
+    const offline = await run(["mcp", "status", "--offline"], { cwd: dir });
+    expect(offline.code).toBe(0);
+    expect(offline.stdout).toMatch(/ok\s+endpoint\s+on in DISTRICT_CONFIG \(Nathan IdP \(NATH-14\/15\)\)/);
+    expect(offline.stdout).toMatch(/ok\s+issuer\s+tokens come from https:\/\/login\.northfield\.example\/api\/auth \(authorization server https:\/\/login\.northfield\.example\/mcp-oauth\), which the district trusts/);
+
+    // Live status checks RFC 9728 metadata naming /mcp-oauth and 401 challenge.
+    const { fetchImpl } = scriptedFetch({
+      [`${ORIGIN}/.well-known/oauth-protected-resource/mcp`]: () =>
+        json({ resource: RESOURCE, authorization_servers: [`${NATHAN}/mcp-oauth`], scopes_supported: ["lms:read", "lms:write"] }),
+      [RESOURCE]: () =>
+        new Response(null, {
+          status: 401,
+          headers: { "www-authenticate": `Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="lms:read lms:write"` },
+        }),
+    });
+    const live = await run(["mcp", "status", "--json"], { cwd: dir, fetch: fetchImpl });
+    const checks = events(live.stdout).filter((e) => e.event === "mcp");
+    expect(checks.find((c) => c.check === "live" && /authorization server https:\/\/login\.northfield\.example\/mcp-oauth/.test(String(c.detail)))?.status).toBe("ok");
+    expect(checks.find((c) => c.check === "challenge" && /401 naming the metadata/.test(String(c.detail)))?.status).toBe("ok");
+  });
+});
+
+describe("gatekeeper enable, disable and status (Gatekeeper PDP overlay, ADR-0017)", () => {
+  const GATEKEEPER = "https://gatekeeper.northfield.example";
+  const districtJson = async (path: string) => {
+    const services = (await readAnswers(path))!.install.services as Record<string, { vars: { DISTRICT_CONFIG: string } }>;
+    return JSON.parse(services["educateos-district-worker"]!.vars.DISTRICT_CONFIG) as Record<string, unknown>;
+  };
+
+  it("prints its help, and refuses unknown subcommands and its flags on mcp", async () => {
+    const { dir } = writeAnswersFile(oneOriginAnswers(districtConfig()));
+    const help = await run(["gatekeeper", "--help"], { cwd: dir });
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain("gatekeeper enable");
+    expect((await run(["gatekeeper", "frobnicate"], { cwd: dir })).code).toBe(2);
+    expect((await run(["gatekeeper"], { cwd: dir })).code).toBe(2);
+    const misplaced = await run(["mcp", "status", "--tenant", "northfield", "--offline"], { cwd: dir });
+    expect(misplaced.code).toBe(2);
+    expect(misplaced.stderr).toContain("--tenant is for launch-educate-os gatekeeper enable");
+  });
+
+  it("enables the overlay in DISTRICT_CONFIG, reports it in status, and disables it cleanly", async () => {
+    const { dir, path } = writeAnswersFile(oneOriginAnswers(districtConfig()));
+
+    const enabled = await run(["gatekeeper", "enable", "--origin", GATEKEEPER, "--tenant", "northfield", "--protocol", "authzen", "--timeout-ms", "4000", "--yes"], { cwd: dir });
+    expect(enabled.code).toBe(0);
+    expect(enabled.stdout).toContain("DISTRICT_CONFIG.gatekeeperPdp");
+    expect((await districtJson(path)).gatekeeperPdp).toEqual({ origin: GATEKEEPER, tenant: "northfield", protocol: "authzen", timeoutMs: 4000 });
+    // The rest of DISTRICT_CONFIG is kept.
+    expect((await districtJson(path)).mcp).toEqual(districtConfig().mcp);
+
+    // Enabling again with the same settings changes nothing.
+    const again = await run(["gatekeeper", "enable", "--origin", GATEKEEPER, "--tenant", "northfield", "--protocol", "authzen", "--timeout-ms", "4000", "--yes"], { cwd: dir });
+    expect(again.stdout).toContain("None: the answers already turn on this Gatekeeper overlay.");
+
+    const status = await run(["gatekeeper", "status"], { cwd: dir });
+    expect(status.code).toBe(0);
+    expect(status.stdout).toMatch(/ok\s+gatekeeper\s+Gatekeeper overlay on: tenant northfield at https:\/\/gatekeeper\.northfield\.example \(authzen\)/);
+    expect(status.stdout).toMatch(/--\s+mandates\s+off/);
+    const mcpStatus = await run(["mcp", "status", "--offline"], { cwd: dir });
+    expect(mcpStatus.stdout).toMatch(/ok\s+gatekeeper\s+Gatekeeper overlay on/);
+
+    const disabled = await run(["gatekeeper", "disable", "--yes"], { cwd: dir });
+    expect(disabled.code).toBe(0);
+    expect((await districtJson(path)).gatekeeperPdp).toBeUndefined();
+    expect((await run(["gatekeeper", "status"], { cwd: dir })).stdout).toMatch(/--\s+gatekeeper\s+off/);
+  });
+
+  it("refuses a missing or unusable origin, tenant, protocol or timeout, changing nothing", async () => {
+    const { dir, path } = writeAnswersFile(oneOriginAnswers(districtConfig()));
+    const before = readFileSync(path, "utf8");
+    for (const args of [
+      ["--tenant", "northfield"],
+      ["--origin", "http://gatekeeper.northfield.example", "--tenant", "northfield"],
+      ["--origin", `${GATEKEEPER}/api`, "--tenant", "northfield"],
+      ["--origin", GATEKEEPER],
+      ["--origin", GATEKEEPER, "--tenant", "north field"],
+      ["--origin", GATEKEEPER, "--tenant", "northfield", "--protocol", "gatekeeper"],
+      ["--origin", GATEKEEPER, "--tenant", "northfield", "--timeout-ms", "20000"],
+    ]) {
+      const result = await run(["gatekeeper", "enable", ...args, "--yes"], { cwd: dir });
+      expect(result.code, args.join(" ")).toBe(1);
+    }
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  it("changes nothing without --yes and no terminal, and reports Attest mandate settings", async () => {
+    const config = districtConfig({ attestMandates: { trustedIssuers: [{ issuer: "https://consent.northfield.example", kid: "k1", jwk: {} }], require: true } });
+    const { dir, path } = writeAnswersFile(oneOriginAnswers(config));
+    const before = readFileSync(path, "utf8");
+    const result = await run(["gatekeeper", "enable", "--origin", GATEKEEPER, "--tenant", "northfield"], { cwd: dir });
+    expect(result.code).toBe(2);
+    expect(readFileSync(path, "utf8")).toBe(before);
+    const status = await run(["gatekeeper", "status", "--json"], { cwd: dir });
+    expect(events(status.stdout).find((e) => e.check === "mandates")).toMatchObject({
+      status: "ok",
+      detail: expect.stringContaining("every /mcp tool call must carry a chain"),
+    });
+  });
 });

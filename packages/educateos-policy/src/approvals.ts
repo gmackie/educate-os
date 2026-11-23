@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { AuthorizationRequest, PrincipalId, ResourceRef, UtcTimestamp } from "@educateos/contracts";
+import { Action, AuthorizationRequest, PrincipalId, ResourceRef, UtcTimestamp } from "@educateos/contracts";
+import { attestCanonicalJson, attestSha256Hex } from "./attest-mandates.ts";
 import type { ToolChannel } from "./tools.ts";
 
 /** The ID of a queued tool action: `apr_` and an opaque body. It may belong in contracts later. */
@@ -87,6 +88,12 @@ export const PendingToolAction = z.strictObject({
    * that names a digest runs only if it is this one.
    */
   digest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  /**
+   * Canonical Attest-compatible SHA-256 operation commitment over `{schema, tool, action, subject,
+   * target, input}` (ADR-0017), used to bind `attest.agent-approval/v1` credentials and MCP
+   * `2026-07-28` approval prompts to the exact immutable operation definition.
+   */
+  operationCommitment: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   /** When it was queued. */
   createdAt: UtcTimestamp,
   /** When it stops being approvable. */
@@ -177,6 +184,35 @@ export async function toolCallKey(call: Pick<PendingToolAction, "subject" | "cha
  */
 export async function toolActionDigest(action: Pick<PendingToolAction, "idempotencyKey"> & { target: PinnedToolTarget }): Promise<string> {
   return sha256Hex(canonicalJson([action.idempotencyKey, action.target]));
+}
+
+/**
+ * Canonical Attest-compatible SHA-256 operation commitment over a queued tool call's exact
+ * immutable parameters (ADR-0017). Any change to subject, tool, action, target, version, or input
+ * produces a different commitment, so an `attest.agent-approval/v1` credential bound to this
+ * digest cannot be replayed on modified terms.
+ */
+export async function toolOperationCommitment(call: {
+  tool: string;
+  action: Action;
+  subject: PendingToolAction["subject"];
+  channel: ToolChannel;
+  target: PinnedToolTarget;
+  input: PendingToolAction["input"];
+}): Promise<string> {
+  return attestSha256Hex(attestCanonicalJson({
+    schema: "educateos.tool-operation/v1",
+    tool: call.tool,
+    action: call.action,
+    channel: call.channel,
+    subject: {
+      districtId: call.subject.districtId,
+      principalId: call.subject.principalId,
+      ...(call.subject.delegationId === undefined ? {} : { delegationId: call.subject.delegationId }),
+    },
+    target: call.target,
+    input: call.input,
+  }));
 }
 
 async function sha256Hex(text: string): Promise<string> {

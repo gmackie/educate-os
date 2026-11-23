@@ -16,6 +16,7 @@ import {
   subjectFactsFrom,
   type DelegationStore,
   type PolicyDecider,
+  type VerifiedClientGrant,
 } from "@educateos/policy";
 import {
   MCP_BEARER_TOKEN_PREFIX,
@@ -276,6 +277,8 @@ export interface BuiltInMcpOAuthOptions {
 
 /** Built-in OAuth 2.1 HTTP handler + combined MCP bearer authenticator. */
 export interface BuiltInMcpOAuth extends McpAuthenticator {
+  /** As `authenticate`, with the OAuth client the access token was issued to (none for `edum_*`). */
+  authenticateWithGrant(token: string): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant }>;
   /** Handles metadata, JWKS, DCR, `/oauth/authorize`, `/oauth/token` and `/oauth/revoke`. */
   fetch(request: Request): Promise<Response>;
   /** Lists registered OAuth clients for the Admin Management UI. */
@@ -960,6 +963,14 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
   }
 
   async function authenticate(token: string): Promise<VerifiedPrincipal> {
+    return (await authenticateWithGrant(token)).principal;
+  }
+
+  /**
+   * As `authenticate`, with the access token's client, scopes and expiry for binding an Attest
+   * mandate chain. A personal `edum_*` token has no OAuth client, so it carries no grant.
+   */
+  async function authenticateWithGrant(token: string): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant }> {
     const at = new Date(now());
     // 1. Scoped personal bearer token (`edum_*`) minted in the Management UI.
     if (token.startsWith(MCP_BEARER_TOKEN_PREFIX)) {
@@ -987,7 +998,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       }
       // Best-effort last-used timestamp update for the Management UI.
       await options.mcpTokens.touch(record.id, at.toISOString()).catch(() => undefined);
-      return { districtId: options.districtId, principalId: record.principalId, delegationId: delegation.id };
+      return { principal: { districtId: options.districtId, principalId: record.principalId, delegationId: delegation.id } };
     }
 
     // 2. Built-in OAuth 2.1 ES256 access JWT (`typ: at+jwt`).
@@ -1006,7 +1017,10 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       jwtPayload = verified.payload as Record<string, unknown>;
     } catch {
       if (options.externalAuthenticator !== undefined) {
-        return options.externalAuthenticator.authenticate(token);
+        const external = options.externalAuthenticator;
+        return external.authenticateWithGrant !== undefined
+          ? external.authenticateWithGrant(token)
+          : { principal: await external.authenticate(token) };
       }
       throw unauthenticated();
     }
@@ -1040,7 +1054,10 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
     // The token names the delegation it was issued under; a re-consent's new delegation is not it.
     // A revoked delegation invalidates its tokens (401); a re-consent's new delegation is not this one.
     if (matching.length !== 1 || matching[0]!.id !== delegationId) throw unauthenticated();
-    return { districtId: options.districtId, principalId: person.id, delegationId: matching[0]!.id };
+    return {
+      principal: { districtId: options.districtId, principalId: person.id, delegationId: matching[0]!.id },
+      grant: { issuer: origin, clientId, audience: resource, scopes: scope.split(" ").filter(Boolean), expiresAt: exp * 1000 },
+    };
   }
 
   /**
@@ -1069,6 +1086,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
 
   return {
     authenticate,
+    authenticateWithGrant,
     requestStateKey,
     async listClients(): Promise<McpRegisteredClientView[]> {
       return await options.storage.listClients();

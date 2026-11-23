@@ -104,6 +104,15 @@ export class SchoolToolsSessionCore {
           ...(outcome.digest === undefined ? {} : { digest: outcome.digest }),
         });
         return { status: "awaiting-decision", correlationId: outcome.correlationId };
+      case "challenge":
+        return {
+          status: "error",
+          code: "forbidden",
+          message: outcome.reason === "attest_presentation_required"
+            ? "A credential presentation is required before this tool can run."
+            : "Additional verification is required before this tool can run.",
+          correlationId: outcome.correlationId,
+        };
       case "error":
         return { status: "error", ...outcome.error };
     }
