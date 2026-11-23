@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   ArtifactId,
   DistrictId,
+  EducateOsError,
   OfferingId,
   PrincipalId,
   type DistrictDirectorySnapshot,
@@ -79,6 +80,8 @@ export function northfieldDistrict() {
     ["art_elena-lab", { offeringId: BIO, owner: "prn_nf-student-elena", text: "Elena's lab report" }],
   ]);
   const ran: { tool: string; subject: VerifiedPrincipal }[] = [];
+  // A refusal the next grade's handler throws once, as a district bug since fixed would.
+  let refuseNextGrade: EducateOsError | undefined;
   const artifactTarget = (artifactId: string) => {
     const artifact = artifacts.get(artifactId);
     return artifact && courseTarget(artifact.offeringId, "artifact", artifact.owner, artifactId);
@@ -117,6 +120,9 @@ export function northfieldDistrict() {
       annotations: { readOnlyHint: true },
       resource: async ({ offeringId, studentId }) => courseTarget(offeringId, "official-grade", studentId),
       handler: async ({ score }, context) => {
+        const refusal = refuseNextGrade;
+        refuseNextGrade = undefined;
+        if (refusal !== undefined) throw refusal;
         ran.push({ tool: "record_grade", subject: context.principal });
         return { recorded: score };
       },
@@ -135,5 +141,6 @@ export function northfieldDistrict() {
     // A stand-in for the district application's `/api`: it echoes whom and what it served.
     serveAs: async (servedAs, request) => Response.json({ servedAs, method: request.method, path: new URL(request.url).pathname }),
   });
-  return { service, runner, approvals, audit: audit.events, artifacts, ran, directory };
+  const refuseNextGradeWith = (message: string) => void (refuseNextGrade = new EducateOsError("validation-failed", message));
+  return { service, runner, approvals, audit: audit.events, artifacts, ran, directory, refuseNextGradeWith };
 }

@@ -120,6 +120,31 @@ describe("the EducateOS gatekeeper session", () => {
     expect(decision).toMatchObject({ principalId: P.morgan.principalId, channel: "http", effect: "allow", ruleId: "grade.official.teacher-direct" });
   });
 
+  it("classifies a district error as retryable only while the district still holds the action pending", () => {
+    const error = { code: "validation-failed" as const, message: "Not this time.", correlationId: "c-1" };
+    expect(decisionResult({ status: "error", error, stillPending: true })).toEqual({ kind: "retry", message: "Not this time." });
+    expect(decisionResult({ status: "error", error })).toEqual({ kind: "refused", message: "Not this time." });
+    expect(decisionResult({ status: "error", error: { ...error, code: "unavailable" } })).toEqual({ kind: "retry", message: "Not this time." });
+    expect(decisionResult({ status: "error", error: { ...error, code: "conflict" } })).toEqual({ kind: "refused", message: "Not this time." });
+    expect(decisionResult({ status: "applied", approvalId: "tap_1" as never, value: null, correlationId: "c-1" })).toEqual({ kind: "done" });
+  });
+
+  it("retries a change the district refused for this attempt but still holds pending, and a later approval applies it", async () => {
+    const district = northfieldDistrict();
+    const teacher = sessionFor(P.morgan, district);
+    await teacher.session.callTool("record_grade", { offeringId: BIO, studentId: P.amara.principalId, score: 88 });
+    const [change] = teacher.submitted;
+
+    // A handler validation error (as the district's agent-feedback bug raised) leaves it pending.
+    district.refuseNextGradeWith("Feedback from an agent, tool or evaluator must name what suggested it.");
+    expect(await teacher.approve(change!)).toEqual({ kind: "retry", message: "Feedback from an agent, tool or evaluator must name what suggested it." });
+    expect((await district.approvals.get(change!.approvalId as never))!.state).toBe("pending");
+    expect(district.ran).toEqual([]);
+
+    expect(await teacher.approve(change!)).toEqual({ kind: "done" });
+    expect(district.ran).toEqual([{ tool: "record_grade", subject: P.morgan }]);
+  });
+
   it("shows the pinned target and digest, and approves only the change the person reviewed", async () => {
     const { session, submitted, approve, approvals, ran } = sessionFor(P.amara);
     await session.callTool("edit_artifact", { artifactId: "art_amara-lab", text: "v2" });

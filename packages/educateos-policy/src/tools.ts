@@ -249,13 +249,16 @@ export interface DecisionSession {
 
 /**
  * The outcome of an approval or decline. `already-applied` answers an approval of an action that
- * has already run, so a retried approval never runs it twice.
+ * has already run, so a retried approval never runs it twice. An `error` with `stillPending` set
+ * means the approved change failed while running and the action waits again for a decision, so a
+ * later approval may apply it; without it, the error says nothing about whether the action is
+ * still waiting.
  */
 export type ToolDecisionOutcome =
   | { status: "applied"; approvalId: ToolApprovalId; value: unknown; correlationId: string }
   | { status: "already-applied"; approvalId: ToolApprovalId; correlationId: string }
   | { status: "declined"; approvalId: ToolApprovalId; correlationId: string }
-  | { status: "error"; error: EducateOsErrorBody };
+  | { status: "error"; error: EducateOsErrorBody; stillPending?: true };
 
 /**
  * A queued action as its requester may see it from a tool channel: what it is and where it stands,
@@ -570,9 +573,10 @@ export class SchoolToolRunner {
         ? action
         : { ...action, state: "declined" as const, decidedAt: approvals.now().toISOString(), declineReason: "The change can no longer be made here." };
       await approvals.store.transition(action.id, "claimed", settled);
-      if (error instanceof EducateOsError) return { status: "error", error: { ...error.toBody(), correlationId } };
+      const stillPending = settled === action ? { stillPending: true as const } : {};
+      if (error instanceof EducateOsError) return { status: "error", error: { ...error.toBody(), correlationId }, ...stillPending };
       console.error("approved school tool failed", { tool: tool.name, correlationId, error });
-      return failure("unavailable", "The change could not be applied. It is still waiting for a decision.", correlationId);
+      return { ...failure("unavailable", "The change could not be applied. It is still waiting for a decision.", correlationId), ...stillPending };
     }
     const applied: PendingToolAction = { ...action, state: "applied", decidedBy: session.principal.principalId, decidedAt: approvals.now().toISOString() };
     await approvals.store.transition(action.id, "claimed", applied);

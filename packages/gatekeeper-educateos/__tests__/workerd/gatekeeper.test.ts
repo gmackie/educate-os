@@ -102,6 +102,22 @@ describe("the EducateOS gatekeeper Worker", () => {
     expect(district.ran.filter((r) => r.tool === "record_grade")).toHaveLength(graded + 1);
   });
 
+  it("keeps a change the district refused for this attempt but still holds pending, so a later approval reaches the district", async () => {
+    const teacher = await connect(P.morgan.principalId);
+    const grade = await hooks().callTool(teacher.accountObjectId, "record_grade", { offeringId: BIO, studentId: P.amara.principalId, score: 64 });
+    expect(grade.result).toMatchObject({ status: "awaiting-decision" });
+    const graded = district.ran.filter((r) => r.tool === "record_grade").length;
+
+    district.refuseNextGradeWith("Feedback from an agent, tool or evaluator must name what suggested it.");
+    expect(await hooks().apply(teacher.accountObjectId, grade.actions[0]!.id))
+      .toBe("Feedback from an agent, tool or evaluator must name what suggested it.");
+    expect(district.ran.filter((r) => r.tool === "record_grade")).toHaveLength(graded);
+
+    // The Workshop did not record a terminal failure: approving again applies it at the district.
+    expect(await hooks().apply(teacher.accountObjectId, grade.actions[0]!.id)).toBeNull();
+    expect(district.ran.filter((r) => r.tool === "record_grade")).toHaveLength(graded + 1);
+  });
+
   it("stops acting for an account once it is revoked", async () => {
     const { accountObjectId } = await connect(P.amara.principalId);
     await hooks().revoke(accountObjectId);
