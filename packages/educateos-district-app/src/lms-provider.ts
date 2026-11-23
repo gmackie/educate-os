@@ -1,4 +1,7 @@
-import { assessmentRecordQueries, type AssessmentRecordQueries, type AssessmentRecordStore, type AssignmentBinding } from "@educateos/assessment";
+import { assessmentRecordQueries, type AssessmentRecordQueries, type AssessmentState, type AssignmentBinding } from "@educateos/assessment";
+import type { CourseOutline } from "@educateos/curriculum";
+import type { DiscussionBoard } from "@educateos/discussions";
+import type { DistrictAppStores } from "./stores.ts";
 import type { DistrictId, GradeAuthority, GradeRouteReader, GradeRouteSummary, OfferingId, PrincipalId } from "@educateos/contracts";
 
 /**
@@ -67,13 +70,33 @@ export interface LmsRecords extends AssessmentRecordQueries {
   submissionOwner(submissionId: string): Promise<{ offeringId: OfferingId; studentPrincipalId: PrincipalId } | undefined>;
   /** The assignments bound in one of the district's offerings, in the order the LMS holds them. */
   assignmentsIn(districtId: DistrictId, offeringId: string): Promise<readonly AssignmentBinding[]>;
+  /** An offering's modules and pages, or `undefined` if it has none. */
+  courseOutline(offeringId: OfferingId): Promise<CourseOutline | undefined>;
+  /** The discussion boards of these offerings that exist, for the screening log's safety review. */
+  discussionBoards(offeringIds: readonly OfferingId[]): Promise<DiscussionBoard[]>;
+  /**
+   * The whole assessment record, for the whole-district export only. Every other caller uses a
+   * narrow query, so the record can move to baseLMS without anyone else reading all of it.
+   */
+  exportAssessment(): Promise<AssessmentState>;
+  /** One offering's LMS records as the district export writes them, leaving out what is empty. */
+  exportOffering(offeringId: OfferingId): Promise<LmsOfferingExport>;
 }
 
+/** One offering's LMS records in the district export, each written as `offerings/<id>/<name>.json`. */
+export type LmsOfferingExport = Partial<Record<"course-content" | "discussions" | "quizzes" | "gradebook" | "announcements", unknown>>;
+
+/** The stores the built-in LMS-lite keeps its course records in. */
+export type LmsLiteStores = Pick<DistrictAppStores, "assessment" | "courseContent" | "discussions" | "quizzes" | "gradebooks"> & {
+  readonly communication: Pick<DistrictAppStores["communication"], "announcements">;
+};
+
 /**
- * The {@link LmsProvider} over the built-in LMS-lite's assessment records. Without `gradeRoutes`
- * (a deployment with no grade routes), every offering's official grades are `unset`.
+ * The {@link LmsProvider} over the built-in LMS-lite's stores. Without `gradeRoutes` (a deployment
+ * with no grade routes), every offering's official grades are `unset`.
  */
-export function lmsLiteProvider(store: Pick<AssessmentRecordStore, "load">, gradeRoutes?: GradeRouteReader): LmsProvider {
+export function lmsLiteProvider(stores: LmsLiteStores, gradeRoutes?: GradeRouteReader): LmsProvider {
+  const store = stores.assessment;
   return {
     kind: "lms-lite",
     async bindingFor(offeringId) {
@@ -96,6 +119,25 @@ export function lmsLiteProvider(store: Pick<AssessmentRecordStore, "load">, grad
       async assignmentsIn(districtId, offeringId) {
         const { state } = await store.load();
         return state.assignments.filter((a) => a.districtId === districtId && a.offeringId === offeringId);
+      },
+      courseOutline: (offeringId) => stores.courseContent.load(offeringId),
+      async discussionBoards(offeringIds) {
+        return (await Promise.all(offeringIds.map((id) => stores.discussions.load(id)))).filter((b) => b !== undefined);
+      },
+      async exportAssessment() {
+        return (await store.load()).state;
+      },
+      async exportOffering(offeringId) {
+        const gradebook = await stores.gradebooks.load(offeringId);
+        const announcements = await stores.communication.announcements.list(offeringId);
+        const files: LmsOfferingExport = {
+          "course-content": await stores.courseContent.load(offeringId),
+          discussions: await stores.discussions.load(offeringId),
+          quizzes: await stores.quizzes.load(offeringId),
+          gradebook: gradebook.revision === 0 && gradebook.markers.length === 0 ? undefined : gradebook,
+          announcements: announcements.length === 0 ? undefined : announcements,
+        };
+        return Object.fromEntries(Object.entries(files).filter(([, value]) => value !== undefined));
       },
     },
   };

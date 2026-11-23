@@ -24,7 +24,7 @@ export interface DemoGradebooksOptions {
   /** The district's fixture, which the Classroom fake is seeded from. */
   fixture: FixtureDistrict;
   /** The district application's stores: its directory, its roster's source map and its official grades. */
-  stores: Pick<DistrictAppStores, "directory" | "rosterSources" | "assessment">;
+  stores: Pick<DistrictAppStores, "directory" | "rosterSources" | "assessment" | "courseContent" | "discussions" | "quizzes" | "gradebooks" | "communication">;
   /** The Clever district the roster comes from, whose LMS Connect gradebook is one of the two routes. */
   clever: CleverDataFake;
   /** The issuer of the district's Clever identities, whose subjects are Clever user IDs. */
@@ -159,7 +159,7 @@ export function createDemoGradebooks(options: DemoGradebooksOptions): DemoGradeb
     districtId,
     directory: async () => (await linkedDirectory()).directory,
     routes,
-    approvals: new OfficialGradeApprovals({ districtId, columns, grades: lmsLiteProvider(stores.assessment).records }),
+    approvals: new OfficialGradeApprovals({ districtId, columns, grades: lmsLiteProvider(stores).records }),
     ledger: new InMemoryPassbackLedger(),
     sinks: [new ClassroomGradeSink(provider), new CleverLmsConnectGradeSink({ client: cleverClient, issuer: options.cleverIssuer })],
   });

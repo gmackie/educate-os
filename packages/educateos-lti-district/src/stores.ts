@@ -331,6 +331,11 @@ export class TableGradeRouteStore implements ConfigurableGradeRouteStore {
     const route = GradeRoute.parse(input);
     this.#table.atomically(() => this.#table.put(LTI_COLLECTIONS.gradeRoutes, route.offeringId, route));
   }
+
+  /** Every route that was set, in offering order. */
+  async list(): Promise<GradeRoute[]> {
+    return this.#table.list(LTI_COLLECTIONS.gradeRoutes).map(({ row }) => read(GradeRoute, row.value, LTI_COLLECTIONS.gradeRoutes));
+  }
 }
 
 /**

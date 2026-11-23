@@ -163,7 +163,10 @@ describe("teacher.classroomGrades", () => {
 });
 
 describe("grade routes (ADR-0018)", () => {
-  const routes = (route: GradeRouteSummary): GradeRouteReader => ({ routeFor: async (offeringId) => (offeringId === NF.eng9 ? route : undefined) });
+  const routes = (route: GradeRouteSummary): GradeRouteReader => ({
+    routeFor: async (offeringId) => (offeringId === NF.eng9 ? route : undefined),
+    list: async () => [{ ...route, offeringId: NF.eng9 as OfferingId }],
+  });
 
   it("reads the Classroom course an offering's grades are returned to, over the roster's", async () => {
     const routed = "880000000077";

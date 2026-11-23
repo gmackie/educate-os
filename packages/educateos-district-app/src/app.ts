@@ -525,7 +525,7 @@ function agentSuggestion(caller: Caller): { suggestedBy?: { kind: "ai"; modelId:
 
 export async function createDistrictApp(options: DistrictAppOptions): Promise<DistrictApp> {
   const { stores } = options;
-  const lms = lmsLiteProvider(stores.assessment, options.gradeRoutes);
+  const lms = lmsLiteProvider(stores, options.gradeRoutes);
   const districtId = (await stores.directory.load()).snapshot.district.id;
   const now = options.now ?? (() => new Date());
   const authority = authorityFor(options.authority);
@@ -2215,7 +2215,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     "admin.exportDistrict": async (ctx) => {
       await ctx.require("export", { kind: "district", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can export the district.");
       const exportedAt = now();
-      const { body, manifest } = await buildDistrictExport(stores, ctx.snapshot, ctx.principal.principalId, exportedAt);
+      const { body, manifest } = await buildDistrictExport(stores, lms.records, options.gradeRoutes, ctx.snapshot, ctx.principal.principalId, exportedAt);
       // Told once the whole ZIP has been sent, with its size; a failed or abandoned export tells nothing.
       let bytes = 0;
       const counted = body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
@@ -2508,7 +2508,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     },
     "admin.screeningLog": async (ctx) => {
       await ctx.require("list", { kind: "audit-event", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can read Hall Monitor's decisions.");
-      const boards = (await Promise.all(ctx.snapshot.offerings.map((o) => stores.discussions.load(o.id)))).filter((b) => b !== undefined);
+      const boards = await lms.records.discussionBoards(ctx.snapshot.offerings.map((o) => o.id));
       const entries = screeningEntries(boards, ctx.snapshot);
       return {
         screening: options.discussionScreening !== undefined ? "hall-monitor" as const

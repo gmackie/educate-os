@@ -57,13 +57,13 @@ describe("the LMS seam (ADR-0018)", () => {
 
   it("reports where each offering's official grades go, keeping unset apart from kept", async () => {
     const { lmsLiteProvider } = await import("../src/lms-provider.ts");
-    const { InMemoryAssessmentRecordStore } = await import("@educateos/assessment");
+    const { inMemoryDistrictStores } = await import("../src/stores.ts");
     const routes: Record<string, GradeRouteSummary> = {
       off_kept: { authority: "local" },
       off_canvas: { authority: "lms:canvas", via: "lti-ags" },
       off_classroom: { authority: "lms:google-classroom", via: "google-classroom", courseId: "880000000001" },
     };
-    const lms = lmsLiteProvider(new InMemoryAssessmentRecordStore(), { routeFor: async (id) => routes[id] });
+    const lms = lmsLiteProvider(inMemoryDistrictStores(NORTHFIELD), { routeFor: async (id) => routes[id], list: async () => [] });
     const grades = async (id: string) => (await lms.bindingFor(id as OfferingId)).officialGrades;
 
     expect(await grades("off_none")).toEqual({ state: "unset" });
@@ -73,6 +73,6 @@ describe("the LMS seam (ADR-0018)", () => {
     expect((await lms.bindingFor("off_none" as OfferingId)).records).toBe("lms-lite");
 
     // Without grade routes at all, nothing is kept or returned: every offering is unset.
-    expect((await lmsLiteProvider(new InMemoryAssessmentRecordStore()).bindingFor("off_kept" as OfferingId)).officialGrades).toEqual({ state: "unset" });
+    expect((await lmsLiteProvider(inMemoryDistrictStores(NORTHFIELD)).bindingFor("off_kept" as OfferingId)).officialGrades).toEqual({ state: "unset" });
   });
 });

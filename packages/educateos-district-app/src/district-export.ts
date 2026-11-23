@@ -7,13 +7,14 @@
 // file, but no content file is read until the ZIP stream reaches it, and each is let go once
 // written. A district of any size exports within a Worker's memory: what is held at once is the
 // records themselves and one content file.
-import { type ContentDigest, type DistrictDirectorySnapshot, type OfferingId, type PrincipalId } from "@educateos/contracts";
+import { type ContentDigest, type DistrictDirectorySnapshot, type GradeRouteReader, type OfferingId, type PrincipalId } from "@educateos/contracts";
 import type { ContentRef } from "@educateos/learning-artifacts";
 import type { ActivityDefinition, ActivityInstallation } from "@educateos/curriculum";
 import type { RubricRelease } from "@educateos/assessment-ci";
 import { zipStream, type ZipWriteEntry } from "@educateos/zip";
 import { isoWeekOf } from "./communication/model.ts";
 import { DISTRICT_EXPORT_EXCLUSIONS, DISTRICT_EXPORT_FORMAT, DistrictExportManifest } from "./routes.ts";
+import type { LmsOfferingExport, LmsRecords } from "./lms-provider.ts";
 import type { DistrictAppStores } from "./stores.ts";
 
 /** Where held content with `digest` is in the archive. */
@@ -23,20 +24,18 @@ const encoder = new TextEncoder();
 const json = (value: unknown): Uint8Array => encoder.encode(`${JSON.stringify(value, null, 2)}\n`);
 const DAY_MS = 86_400_000;
 
-/** The per-offering stores, each read by offering ID and written as `offerings/<id>/<name>.json`. */
-function offeringReaders(stores: DistrictAppStores, snapshot: DistrictDirectorySnapshot): Record<string, (offeringId: OfferingId) => Promise<unknown>> {
+/**
+ * One offering's files, each written as `offerings/<id>/<name>.json`: the LMS's records, as the LMS
+ * exports them (ADR-0018), and EducateOS's weekly notes.
+ */
+function offeringReaders(lmsFiles: ReadonlyMap<OfferingId, LmsOfferingExport>, stores: DistrictAppStores, snapshot: DistrictDirectorySnapshot): Record<string, (offeringId: OfferingId) => Promise<unknown>> {
+  const lms = (name: keyof LmsOfferingExport) => async (id: OfferingId) => lmsFiles.get(id)?.[name];
   return {
-    "course-content": (id) => stores.courseContent.load(id),
-    discussions: (id) => stores.discussions.load(id),
-    quizzes: (id) => stores.quizzes.load(id),
-    gradebook: async (id) => {
-      const gradebook = await stores.gradebooks.load(id);
-      return gradebook.revision === 0 && gradebook.markers.length === 0 ? undefined : gradebook;
-    },
-    announcements: async (id) => {
-      const announcements = await stores.communication.announcements.list(id);
-      return announcements.length === 0 ? undefined : announcements;
-    },
+    "course-content": lms("course-content"),
+    discussions: lms("discussions"),
+    quizzes: lms("quizzes"),
+    gradebook: lms("gradebook"),
+    announcements: lms("announcements"),
     // Weekly notes are kept by offering and week, with no listing: every week the term touches is
     // asked, from the week before it starts (a note sent the Sunday before) to the week it ends.
     "weekly-notes": async (id) => {
@@ -67,13 +66,25 @@ export interface DistrictExport {
  */
 export async function buildDistrictExport(
   stores: DistrictAppStores,
+  lms: Pick<LmsRecords, "exportAssessment" | "exportOffering" | "courseOutline">,
+  gradeRoutes: Pick<GradeRouteReader, "list"> | undefined,
   snapshot: DistrictDirectorySnapshot,
   exportedBy: PrincipalId,
   exportedAt: Date,
 ): Promise<DistrictExport> {
   const workspaces = (await stores.workspaces.load()).state;
   const artifacts = (await stores.artifactRecords.load()).state;
-  const assessment = (await stores.assessment.load()).state;
+  const assessment = await lms.exportAssessment();
+  const lmsFiles = new Map<OfferingId, LmsOfferingExport>();
+  for (const offering of snapshot.offerings) lmsFiles.set(offering.id, await lms.exportOffering(offering.id));
+  // Grade routes say where each class's approved grades go. Only that is exported: the platform
+  // services a route carries are the LMS's endpoints, re-learned on the next launch.
+  const routes = (await gradeRoutes?.list() ?? []).map((r) => ({
+    offeringId: r.offeringId,
+    authority: r.authority,
+    ...("via" in r ? { via: r.via } : {}),
+    ...("courseId" in r && r.courseId !== undefined ? { courseId: r.courseId } : {}),
+  }));
 
   const courseWorkspaces = workspaces.workspaces.filter((w) => w.kind === "course");
   const courseWorkspaceIds = new Set(courseWorkspaces.map((w) => w.id));
@@ -117,7 +128,7 @@ export async function buildDistrictExport(
   // Activities (SCHO-367): every installation an assignment or a module places, and every version
   // of each definition those installations, and the classes' course installs, were made from.
   const courseInstalls = (await Promise.all(snapshot.offerings.map((o) => stores.courseLibrary.loadInstalls(o.id)))).filter((i) => i !== undefined);
-  const outlines = (await Promise.all(snapshot.offerings.map((o) => stores.courseContent.load(o.id)))).filter((o) => o !== undefined);
+  const outlines = (await Promise.all(snapshot.offerings.map((o) => lms.courseOutline(o.id)))).filter((o) => o !== undefined);
   const activityIds = new Set<string>(assessment.assignments.map((a) => a.activityId));
   for (const outline of outlines) {
     for (const item of outline.modules.flatMap((m) => m.items)) if (item.kind === "activity") activityIds.add(item.activityId);
@@ -166,11 +177,12 @@ export async function buildDistrictExport(
     ["rubrics.json", json({ releases: rubricReleases })],
     ["course-library.json", json({ courses: libraryCourses, installs: courseInstalls })],
     ["marketplace-packs.json", json({ packs: marketplacePacks })],
+    ["grade-routes.json", json({ routes })],
   ]);
   let offeringFiles = 0;
   let weeklyNotes = 0;
   for (const offering of snapshot.offerings) {
-    for (const [name, read] of Object.entries(offeringReaders(stores, snapshot))) {
+    for (const [name, read] of Object.entries(offeringReaders(lmsFiles, stores, snapshot))) {
       const value = await read(offering.id);
       if (value === undefined) continue;
       if (name === "weekly-notes") weeklyNotes += (value as unknown[]).length;
@@ -212,6 +224,7 @@ export async function buildDistrictExport(
       libraryCourses: libraryCourses.length,
       marketplacePacks: marketplacePacks.length,
       weeklyNotes,
+      gradeRoutes: routes.length,
     },
     files: paths,
     notCopied: [...notCopied.values()].toSorted((a, b) => a.digest.localeCompare(b.digest)),

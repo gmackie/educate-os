@@ -56,6 +56,8 @@ export type GradeRouteSummary =
 export interface GradeRouteReader {
   /** The offering's grade route, or `undefined` when none was set. */
   routeFor(offeringId: OfferingId): Promise<GradeRouteSummary | undefined>;
+  /** Every route that was set, each with its offering, in offering order. */
+  list(): Promise<readonly (GradeRouteSummary & { readonly offeringId: OfferingId })[]>;
 }
 
 /**
