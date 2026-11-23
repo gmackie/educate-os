@@ -30,6 +30,8 @@ const McpSettings = z.object({
   scopes: z.array(z.string()).optional(),
   allowDrafts: z.boolean().optional(),
   allowedOrigins: z.array(z.string()).optional(),
+  /** Built-in mode only: issue DPoP-bound tokens alone (RFC 9449). Edited by hand; `mcp enable` keeps it. */
+  requireDpop: z.boolean().optional(),
 });
 /** The district's MCP endpoint settings, as far as the launcher reads them. */
 export type McpSettings = z.infer<typeof McpSettings>;

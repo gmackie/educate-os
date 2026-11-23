@@ -20,7 +20,9 @@ import {
 } from "@modelcontextprotocol/server";
 import { EducateOsError, type DistrictId, type VerifiedPrincipal } from "@educateos/contracts";
 import { ATTEST_MANDATES_META_KEY, type SchoolToolOutcome, type SchoolToolRunner, type VerifiedClientGrant } from "@educateos/policy";
+import { DPOP_AUTH_SCHEME, DPOP_HEADER, DPOP_SIGNING_ALGORITHMS, DpopProofError } from "./dpop.ts";
 export * from "./auth.ts";
+export * from "./dpop.ts";
 
 /** The protocol revisions served: 2026-07-28 (modern, stateless), and 2025-11-25 as the legacy profile. */
 export const MCP_PROTOCOL_VERSIONS = ["2026-07-28", "2025-11-25"] as const;
@@ -58,19 +60,36 @@ const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
 /**
+ * How an access token reached `/mcp`: its `Authorization` scheme, and for `DPoP` (RFC 9449) the
+ * request's proof and the method and URL the proof must name. An authenticator that does not
+ * check DPoP proofs must refuse a `DPoP` presentation.
+ */
+export interface McpTokenPresentation {
+  /** `Bearer`, or `DPoP` for a sender-constrained token. */
+  scheme: "Bearer" | "DPoP";
+  /** The `DPoP` header's proof, when one was sent. */
+  proof?: string;
+  /** The request method. */
+  method: string;
+  /** The request URL, at the resource's public origin. */
+  url: string;
+}
+
+/**
  * What the transport needs to know who a bearer token acts for: `SchoolTokenAuthority`, or a
  * protected-resource authority such as `DelegatedResourceAuthority`. `authenticate` throws to
  * refuse: an `EducateOsError` with code `forbidden` is answered 403, anything else 401.
  */
 export interface McpAuthenticator {
-  /** The verified subject the token acts for, delegation included. */
+  /** The verified subject a bearer token acts for, delegation included. */
   authenticate(token: string): Promise<VerifiedPrincipal>;
   /**
-   * As `authenticate`, also returning what was verified about the token's OAuth client, which binds
-   * an Attest agent mandate chain to the caller (ADR-0017). Absent, or without a `grant` (a
-   * personal token), a call that carries a mandate chain is refused.
+   * As `authenticate`, for a token presented as `presentation` (`Bearer` when absent), also
+   * returning what was verified about the token's OAuth client, which binds an Attest agent mandate
+   * chain to the caller (ADR-0017). Absent, or without a `grant` (a personal token), a call that
+   * carries a mandate chain is refused; absent, a `DPoP` presentation is refused.
    */
-  authenticateWithGrant?(token: string): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant }>;
+  authenticateWithGrant?(token: string, presentation?: McpTokenPresentation): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant }>;
   /** The narrow JSON token exchange behind POST `/token`; absent, `/token` is not served. */
   exchange?(assertion: string): Promise<unknown>;
 }
@@ -93,8 +112,18 @@ export function createSchoolMcpApi(options: {
   allowedOrigins: readonly string[];
   /** When true, tools marked `effect: "draft"` execute immediately while consequential writes still queue for human approval. */
   allowDrafts?: boolean;
-  /** Canonical public origin and trusted authorization servers for RFC 9728 discovery. */
-  resource?: { origin: string; authorizationServers: readonly string[]; scopes: readonly string[] };
+  /**
+   * Canonical public origin and trusted authorization servers for RFC 9728 discovery. `dpop`, when
+   * the authorization server issues DPoP-bound tokens (RFC 9449), is advertised as
+   * `dpop_signing_alg_values_supported` and `dpop_bound_access_tokens_required`, and names the
+   * algorithms a `DPoP` 401 challenge offers.
+   */
+  resource?: {
+    origin: string;
+    authorizationServers: readonly string[];
+    scopes: readonly string[];
+    dpop?: { algorithms: readonly string[]; required: boolean };
+  };
   /**
    * The page where a person decides a queued call, by approval ID. Given with `requestStateKey`, a
    * 2026-07-28 client that declares URL-mode elicitation is sent there as a multi-round-trip
@@ -312,13 +341,15 @@ export function createSchoolMcpApi(options: {
         return json({ error: "forbidden" }, 403);
       if (options.resource && (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp")) {
         if (request.method !== "GET") return new Response(null, { status: 405, headers: { allow: "GET" } });
+        const dpop = options.resource.dpop;
         return json({ resource: `${options.resource.origin}/mcp`, authorization_servers: options.resource.authorizationServers,
-          scopes_supported: options.resource.scopes, bearer_methods_supported: ["header"] });
+          scopes_supported: options.resource.scopes, bearer_methods_supported: ["header"],
+          ...(dpop === undefined ? {} : { dpop_signing_alg_values_supported: dpop.algorithms, dpop_bound_access_tokens_required: dpop.required }) });
       }
       if (path !== "/mcp" && (path !== "/token" || options.tokens.exchange === undefined)) return json({ error: "not_found" }, 404);
       if (request.method === "OPTIONS" && origin !== null) {
         const requested = (request.headers.get("access-control-request-headers") ?? "").toLowerCase().split(",").map((v) => v.trim()).filter(Boolean);
-        const allowed = ["authorization", "content-type", "mcp-protocol-version", "mcp-method", "mcp-name"];
+        const allowed = ["authorization", "content-type", "dpop", "mcp-protocol-version", "mcp-method", "mcp-name"];
         if (request.headers.get("access-control-request-method") !== "POST" || requested.some((h) => !allowed.includes(h)))
           return json({ error: "forbidden" }, 403);
         return new Response(null, { status: 204, headers: {
@@ -347,12 +378,18 @@ export function createSchoolMcpApi(options: {
       }
       let principal: VerifiedPrincipal;
       let grant: VerifiedClientGrant | undefined;
-      const bearer = /^Bearer ([^\s]+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+      // `Bearer <token>`, or `DPoP <token>` with its proof in the `DPoP` header (RFC 9449 §7.1).
+      const credential = /^(Bearer|DPoP) ([^\s]+)$/i.exec(request.headers.get("authorization") ?? "");
+      const scheme: McpTokenPresentation["scheme"] = credential?.[1]?.toLowerCase() === "dpop" ? DPOP_AUTH_SCHEME : "Bearer";
+      const bearer = credential?.[2];
+      const proof = request.headers.get(DPOP_HEADER);
       try {
         if (!bearer || bearer.length > 16384) throw new Error("Missing bearer");
+        const presentation: McpTokenPresentation = { scheme, method: request.method, url: request.url, ...(proof === null ? {} : { proof }) };
         if (options.tokens.authenticateWithGrant !== undefined) {
-          ({ principal, grant } = await options.tokens.authenticateWithGrant(bearer));
+          ({ principal, grant } = await options.tokens.authenticateWithGrant(bearer, presentation));
         } else {
+          if (scheme === DPOP_AUTH_SCHEME) throw new Error("DPoP is not supported by this authenticator");
           principal = await options.tokens.authenticate(bearer);
         }
         if (principal.districtId !== options.districtId) throw new Error("Wrong district");
@@ -367,6 +404,20 @@ export function createSchoolMcpApi(options: {
         }
         // A good token whose client may not act here: 403, so the client does not loop on sign-in.
         if (error instanceof EducateOsError && error.code === "forbidden") return json({ error: "forbidden" }, 403);
+        if (scheme === DPOP_AUTH_SCHEME || error instanceof DpopProofError) {
+          // RFC 9449 §7.1: a DPoP challenge, naming the proof as the fault when it was.
+          const algs = (options.resource?.dpop?.algorithms ?? DPOP_SIGNING_ALGORITHMS).join(" ");
+          const metadata = options.resource
+            ? `, resource_metadata="${options.resource.origin}/.well-known/oauth-protected-resource/mcp", scope="${options.resource.scopes.join(" ")}"`
+            : "";
+          return new Response(null, {
+            status: 401,
+            headers: {
+              "www-authenticate": `DPoP error="${error instanceof DpopProofError ? "invalid_dpop_proof" : "invalid_token"}", algs="${algs}"${metadata}`,
+              "cache-control": "no-store",
+            },
+          });
+        }
         return new Response(null, {
           status: 401,
           headers: { "www-authenticate": options.resource

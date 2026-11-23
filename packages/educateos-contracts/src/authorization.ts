@@ -84,6 +84,13 @@ export const ResourceKind = z.enum([
   "quiz",
   /** One student's attempt at a quiz, owned by that student (SCHO-191): their answers and how they scored. `course`. */
   "quiz-attempt",
+  /**
+   * A teacher's record that one student attained one of the district's approved competencies in an
+   * offering (ADR-0009 A2), naming its evidence by ID only. Owned by the student, `course`. A
+   * suggestion (an agent's, a co-teacher's) is kept but counts for nothing until a teacher of the
+   * offering approves it directly.
+   */
+  "competency-attainment",
   "learning-resource",
   /**
    * A standards framework release a district approves for use (SCHO-220): the learning goals its
@@ -122,6 +129,12 @@ export const ResourceKind = z.enum([
    * it expires (RFC 0002 §6): `restricted`, at the ceiling's scope, owned by its grantor.
    */
   "delegation",
+  /**
+   * An Attest agent mandate (`attest.agent-mandate/v1`, ADR-0017), named by its payload digest:
+   * `restricted`, at the district scope, owned by its subject when the mandate itself is shown.
+   * Only revocation is decided on it; the district never stores a mandate's contents.
+   */
+  "agent-mandate",
   /**
    * A family's home-learning record (ADR-0016): its adults, its children's profiles, their practice
    * queues and settings. `personal-private`, unowned, at the district scope, and reachable only

@@ -581,3 +581,43 @@ function byTimeThenId(aTime: string, aId: string, bTime: string, bId: string): n
   if (aTime !== bTime) return aTime < bTime ? -1 : 1;
   return aId < bId ? -1 : aId > bId ? 1 : 0;
 }
+
+/** What {@link exportCredentialOnlyArchive} takes. */
+export interface CredentialOnlyArchiveOptions {
+  /** Where its mapping is recorded. */
+  mappings: ExportMappingStore;
+  districtId: DistrictId;
+  /** The district's display name, as the archive names it. */
+  districtName: string;
+  /** The learner it is about. Never written into the archive: only into its mapping. */
+  learner: PrincipalId;
+  now: Date;
+  /** 32 random lowercase hex digits. Defaults to `crypto`. */
+  randomHex?: () => string;
+}
+
+/**
+ * An archive about one learner that holds none of their work: only its provenance, recording no
+ * decisions. A CLR requested by someone who may not export the learner's work, such as a minor's
+ * guardian (ADR-0009), is issued over one, so the credential is bound to an export of the learner
+ * without the work. Its mapping (the subject reference to the learner) is recorded like any export's.
+ */
+export async function exportCredentialOnlyArchive(options: CredentialOnlyArchiveOptions): Promise<StudentArchiveExport> {
+  const randomHex = options.randomHex ?? (() => crypto.randomUUID().replaceAll("-", ""));
+  const exportHex = randomHex();
+  const subjectHex = randomHex();
+  if (!/^[0-9a-f]{32}$/.test(exportHex) || !/^[0-9a-f]{32}$/.test(subjectHex)) throw new Error("randomHex must return 32 lowercase hex digits");
+  const exportId = exportHex as ExportId;
+  const subject = `learner-${subjectHex.slice(0, 16)}` as SubjectRef;
+  const exportedAt = options.now.toISOString();
+  const provenance: ArchiveProvenance = { format: "educateos.student-archive.provenance", formatVersion: 1, exportId, generator: "@educateos/portability", decisions: [] };
+  const { bytes, manifest } = await writeArchive(
+    { exportId, district: { displayName: options.districtName }, exportedAt, subject },
+    [{ path: PROVENANCE_PATH, kind: "provenance", mediaType: JSON_MEDIA_TYPE, rights: { mode: "export-metadata" }, bytes: canonicalJsonBytes(provenance) }],
+  );
+  await options.mappings.record({
+    exportId, districtId: options.districtId, principalId: options.learner, subject, exportedAt,
+    entries: [{ localId: subject, internalId: options.learner }],
+  });
+  return { exportId, bytes, manifest, withheld: [] };
+}

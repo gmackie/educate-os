@@ -3,7 +3,8 @@
 // to the deployed Worker, and the district decides every call from its own records: identity links,
 // the teacher's delegation (IF-06) and the live directory.
 import { createExecutionContext, env, runInDurableObject, SELF } from "cloudflare:test";
-import { importJWK, SignJWT, type JWK, type JWTPayload } from "jose";
+import { createLocalJWKSet, importJWK, SignJWT, type JWK, type JWTPayload } from "jose";
+import { ATTEST_MANDATE_PURPOSE, ATTEST_MANDATE_SCHEMA, attestKeyThumbprint, signAttestDocument, type AttestJwk } from "@educateos/policy";
 import { afterEach, describe, expect, it } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { NORTHFIELD } from "@educateos/fixtures";
@@ -270,6 +271,70 @@ describe("the organization MCP endpoint (SCHO-174)", () => {
         body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
       }));
       expect(afterRevoke.status).toBe(401);
+    });
+  });
+
+  it("refuses an Attest mandate on the very next call once its subject revokes it, from the district's own storage", async () => {
+    await runInDurableObject(env.DISTRICT.getByName("mcp-mandate-revocation"), async (_instance, state) => {
+      const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+      const issuerPrivate = (await crypto.subtle.exportKey("jwk", pair.privateKey)) as AttestJwk;
+      const { kty, crv, x, y } = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as AttestJwk;
+      const built = await startDistrict(state.storage, {
+        config: JSON.stringify({
+          ...TEST_CONFIG,
+          attestMandates: { trustedIssuers: [{ issuer: "https://consent.northfield.example", kid: "consent-1", jwk: { kty, crv, x, y } }] },
+        }),
+        accessIssuer: ACCESS_ISSUER,
+        accessAudiences: ACCESS_AUDIENCE,
+      }, {
+        importFetch: async () => new Response(null, { status: 404 }),
+        mcpKeys: createLocalJWKSet({ keys: [JSON.parse(env.TEST_MCP_ISSUER_PUBLIC_JWK) as JWK] }),
+      });
+      const asMorgan = { principal: { districtId: MORGAN.districtId, principalId: MORGAN.id }, channel: "http" as const, correlationId: "cor-mandate", origin: MCP_ORIGIN };
+      const clientId = `https://planner.example/${crypto.randomUUID()}/client.json`;
+      await built.app.callForTool("teacher.issueDelegation", { body: { client: { issuer: MCP_ISSUER, clientId }, ceiling: CEILING, durationHours: 1 } }, asMorgan);
+      const now = Date.now();
+      const mandate = await signAttestDocument({
+        schema: ATTEST_MANDATE_SCHEMA,
+        id: "mnd_worker",
+        issuer: "https://consent.northfield.example",
+        subject: MORGAN.id,
+        tenant: MORGAN.districtId,
+        // A bearer token proves no key, so the delegate is bound by client_id alone.
+        delegate: { clientId, keyThumbprint: await attestKeyThumbprint({ kty, crv, x, y }) },
+        audience: RESOURCE,
+        actions: ["educateos.mcp.get_roster"],
+        constraints: { resources: [`offering:${BIO.id}`], purposes: [ATTEST_MANDATE_PURPOSE], terms: { effect: { equals: "read" } } },
+        issuedAt: now - 60_000,
+        validFrom: now - 60_000,
+        validUntil: now + 3_600_000,
+        statusRef: "status:worker",
+        mayDelegate: false,
+        maxDelegationDepth: 0,
+      }, "consent-1", issuerPrivate);
+      const bearer = await token(MORGAN, clientId);
+      const call = async () => {
+        const response = await built.mcp!.fetch(new Request(RESOURCE, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${bearer}`, "mcp-protocol-version": "2025-11-25" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_roster", arguments: { offeringId: BIO.id }, _meta: { "attest.mandates": [mandate] } } }),
+        }));
+        expect(response.status).toBe(200);
+        return JSON.parse(((await response.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text) as { status: string; error?: { message: string } };
+      };
+      expect(await call()).toMatchObject({ status: "ok" });
+
+      // Rivera cannot end Morgan's mandate; Morgan can, and the next call refuses at once.
+      await expect(built.app.callForTool("teacher.revokeAgentMandate", { body: { mandate } }, { ...asMorgan, principal: { ...asMorgan.principal, principalId: RIVERA.id } })).rejects.toThrow();
+      expect(await call()).toMatchObject({ status: "ok" });
+      const revoked = await built.app.callForTool("teacher.revokeAgentMandate", { body: { mandate } }, asMorgan);
+      expect(revoked).toMatchObject({ revokedBy: MORGAN.id, via: "subject" });
+      const refused = await call();
+      expect(refused).toMatchObject({ status: "error" });
+      expect(refused.error?.message).toContain("(status_unavailable)");
+      // Only the digest, who and when are stored.
+      const rows = state.storage.sql.exec<{ revocation_json: string }>("SELECT revocation_json FROM educateos_agent_mandate_revocations").toArray();
+      expect(rows.map((r) => JSON.parse(r.revocation_json) as unknown)).toStrictEqual([revoked]);
     });
   });
 });

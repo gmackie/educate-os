@@ -42,6 +42,7 @@ import { InMemoryQuizStorage, type QuizStorage } from "@educateos/quizzes";
 import { assertWorkshopUserLinkAvailable, type WorkshopUserLink } from "@educateos/identity";
 import { InMemoryDelegationStore, InMemoryGuardianGuidanceGrantStore, InMemoryGuardianRelationshipStore, InMemoryToolApprovalStore, type DelegationStore, type GuardianRelationshipStore, type ToolApprovalStore } from "@educateos/policy";
 import { InMemoryMcpBearerTokenStore, type McpBearerTokenStore } from "./mcp-tokens.ts";
+import { InMemoryAgentMandateRevocationStore, type AgentMandateRevocationStore } from "./mandate-revocations.ts";
 import { InMemoryGuardianInvitationStore, InMemoryIdentityLinkStore, type GuardianInvitationStore, type IdentityLinkStore } from "@educateos/identity-links";
 import type { FundingAllocationRevision } from "./routes.ts";
 // Communication (SCHO-189)
@@ -58,6 +59,7 @@ import { InMemoryMarketplacePackStore, type MarketplacePackStore } from "./marke
 import { InMemoryCourseLibraryStore, type CourseLibraryStore } from "./course-library.ts";
 // Student archive (SCHO-371)
 import { InMemoryExportMappingStore, type ExportMappingStore } from "@educateos/portability";
+import { InMemoryCompetencyAttainmentStore, type CompetencyAttainmentStore } from "./competency-attainment.ts";
 
 /**
  * A district's configuration revisions, oldest first. Only applied revisions are kept: a draft or
@@ -349,12 +351,17 @@ export interface DistrictAppStores {
   toolApprovals: ToolApprovalStore;
   /** Scoped personal MCP bearer tokens, each bound to a delegation and stored hashed. */
   mcpTokens: McpBearerTokenStore;
+  /** Revoked Attest agent mandates, by payload digest, which the MCP mandate gate reads on every call (ADR-0017). */
+  agentMandateRevocations: AgentMandateRevocationStore;
   // Student archive (SCHO-371)
   /** How each student archive's export-local IDs map back to district IDs; kept here, never in the archive. */
   exportMappings: ExportMappingStore;
   // Home learning (ADR-0016)
   /** Families, their children's practice and the child sessions of a community installation. */
   homeLearning: HomeLearningStore;
+  // Competency attainment (ADR-0009 A2)
+  /** Teachers' records of students' attained competencies, the CLR's only `Competency` source. */
+  competencyAttainments: CompetencyAttainmentStore;
 }
 
 /** In-memory stores for one district, seeded with its directory. */
@@ -422,9 +429,12 @@ export function inMemoryDistrictStores(directory: DistrictDirectorySnapshot): Di
     delegations: new InMemoryDelegationStore(),
     toolApprovals: new InMemoryToolApprovalStore(),
     mcpTokens: new InMemoryMcpBearerTokenStore(),
+    agentMandateRevocations: new InMemoryAgentMandateRevocationStore(),
     // Student archive (SCHO-371)
     exportMappings: new InMemoryExportMappingStore(),
     // Home learning (ADR-0016)
     homeLearning: new InMemoryHomeLearningStore(),
+    // Competency attainment (ADR-0009 A2)
+    competencyAttainments: new InMemoryCompetencyAttainmentStore(),
   };
 }

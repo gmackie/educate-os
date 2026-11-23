@@ -314,10 +314,36 @@ A mandate only narrows. A chain that is sent is always enforced, even with `requ
 chain sent to a district without `attestMandates`, a chain on a personal `edum_*` token (no OAuth
 client to bind), or any invalid, expired, revoked or untrusted chain refuses the call with
 `forbidden`, recorded in the audit trail as `attest-mandate.<reason>`. With `require: true`, every
-`/mcp` tool call must carry a valid chain. Notes: `/mcp` tokens are bearer tokens, so the delegate
-is bound by `client_id`; the leaf's key thumbprint is not proven by DPoP. There is no live status
-service: list a revoked mandate's payload digest in `revokedDigests`, and issue short-lived
-mandates. The launcher reports these settings in `gatekeeper status` but does not edit them.
+`/mcp` tool call must carry a valid chain.
+
+**Holder key binding.** With a DPoP-bound access token from the built-in authorization server
+(see [DPoP](#dpop-sender-constrained-tokens) below), the leaf mandate's `delegate.keyThumbprint`
+must equal the token's `cnf.jkt`, which the request's DPoP proof proved; a mandate naming any other
+key refuses as `delegate_mismatch`. With a bearer token (an OAuth client that sends no DPoP proof,
+or any Nathan or external-issuer token) no key is proven, so the delegate is bound by `client_id`
+alone. Nathan rejects `cnf`, so in Nathan mode the binding is always `client_id`-only.
+
+**Revocation.** Every mandated call reads the district's live revocation list, so a revocation
+takes effect on the next call. Revoke over the district API (as a person, over `http`):
+
+- `POST /api/teacher/mcp/mandates/revoke` with `{ "mandate": "<compact JWS>" }`: the mandate's
+  subject revokes it. The mandate itself must be shown, because only its payload says whose it is;
+  its signature is not checked, since the digest commits to the payload, so a forged payload can
+  only ever revoke itself. Any mandate in a chain can be revoked this way (a child keeps its
+  parent's subject); revoking a parent ends every chain under it.
+- `POST /api/admin/mcp/mandates/revoke` with `{ "digest": "<sha-256 hex>" }` or
+  `{ "mandate": "…" }`: a district admin revokes any mandate, by digest alone if need be.
+- `GET /api/admin/mcp/mandates/revocations`: a district admin lists the revocations.
+
+The digest is `attestDocumentDigest` from `@educateos/policy` (`@attest/mandates`
+`documentDigest`): lowercase SHA-256 hex over the canonical payload. Only the digest, who revoked it,
+when and on which authority (`subject` or `admin`) are stored, never the mandate; a revocation is
+final. Each revocation is a policy decision (`agent-mandate.subject.revoke` or
+`admin.agent-mandates.manage`) recorded in the content-free audit trail with the digest as its
+resource ID; another teacher's attempt is refused with `forbidden` and audited too.
+`revokedDigests` in `DISTRICT_CONFIG` still works as a deployment seed beside the live list. Issue
+short-lived mandates anyway. The launcher reports these settings in `gatekeeper status` but does
+not edit them.
 
 #### Decision ledger (optional)
 
@@ -372,6 +398,32 @@ On a one-origin install, applying answers whose `DISTRICT_CONFIG` has `mcp` exem
 - **Scoped personal bearer tokens:** Staff and admins can also mint scoped `edum_*` bearer tokens in
   the Management UI (`/admin/#/mcp` or `/teach/#/mcp`) for headless CLI tools and scripts. Each token
   is bound to a real delegation, stored only as a SHA-256 digest, and revocable in one click.
+
+#### DPoP sender-constrained tokens
+
+The built-in authorization server supports DPoP (RFC 9449) and advertises
+`dpop_signing_alg_values_supported: ["ES256"]` in its RFC 8414 metadata; the protected resource
+metadata also carries `dpop_signing_alg_values_supported` and `dpop_bound_access_tokens_required`.
+DPoP is optional in the MCP authorization spec, so it is each client's choice unless the district
+requires it:
+
+- A token request (`/oauth/token`, code exchange or refresh) with a `DPoP` proof header gets an
+  access token bound to the proof's key (`cnf.jkt`, `token_type: "DPoP"`), and the refresh token is
+  bound to the same key: every refresh must prove it (`invalid_dpop_proof` otherwise, and the
+  refresh token stays usable by its holder). A token request without a proof gets a bearer token,
+  as before.
+- `/mcp` accepts a DPoP-bound token only as `Authorization: DPoP <token>` with a `DPoP` proof
+  signed by that key whose `htm`/`htu` name this request (`POST https://<origin>/mcp`, query
+  ignored), whose `ath` is the token's SHA-256, whose `iat` is at most 60 s old and at most 30 s
+  ahead, and whose `jti` has not been seen before for that key (a single-use cache in the district's
+  Durable Object storage). A DPoP-bound token presented as `Bearer`, or a bearer token presented as
+  `DPoP`, is refused. A refusal answers `401` with `WWW-Authenticate: DPoP error="invalid_dpop_proof"`
+  (or `invalid_token`) `, algs="ES256"`.
+- Server-provided DPoP nonces and the `dpop_jkt` authorization request parameter are not used.
+- Set `"requireDpop": true` in `DISTRICT_CONFIG.mcp` (built-in mode only) to issue and accept only
+  DPoP-bound OAuth tokens. Personal `edum_*` tokens are bearer tokens either way.
+- Nathan and external issuers' tokens are checked as bearer tokens: `DPoP` presentations and tokens
+  carrying `cnf` are refused.
 
 ### Who may use it and write safety
 

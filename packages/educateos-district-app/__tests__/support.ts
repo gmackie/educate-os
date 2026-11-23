@@ -115,7 +115,9 @@ export async function bootDistrict(
     // From Google Classroom (SCHO-403)
     | "classroomGrades" | "onClassroomGradesUnavailable"
     // Home learning (ADR-0016)
-    | "homeLearning" | "plannerAi" | "aiHelp" | "plannerActivityEvidence">> & { standards?: readonly string[] } = {},
+    | "homeLearning" | "plannerAi" | "aiHelp" | "plannerActivityEvidence"
+    // Comprehensive Learner Record (ADR-0009)
+    | "clr">> & { standards?: readonly string[] } = {},
 ): Promise<TestDistrict> {
   const idp = new TestIdentityProvider(directory.district.trustedIssuers[0]!);
   const stores = inMemoryDistrictStores(directory);
