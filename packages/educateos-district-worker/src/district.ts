@@ -46,7 +46,7 @@ import { clever, googleclassroom } from "@educateos/integrations";
 import { durableDistrictStores, type DistrictSqlStorage } from "@educateos/district-app/durable-stores";
 import { createSchoolToolService, type SchoolToolService } from "@educateos/gatekeeper";
 import { accessAudiences, accessRequestVerifier } from "./access.ts";
-import { composeRequestVerifiers, nathanRequestVerifier, type NathanGatewayBinding } from "./nathan.ts";
+import { composeRequestVerifiers, nathanRequestVerifier } from "./nathan.ts";
 import { readDistrictWorkerConfig, type DistrictWorkerConfig } from "./config.ts";
 import { ReleaseTrust } from "@educateos/releases";
 // Communication (SCHO-189)
@@ -197,7 +197,7 @@ export interface DistrictSeams {
   /** Optional keys Nathan browser/API tokens are verified with (ADR-0017). Defaults to `nathanAuth.jwksUri`. */
   nathanKeys?: JWTVerifyGetKey;
   /** Optional same-account `NathanVerifier` service binding (NATH-14, ADR-0017). */
-  nathanBinding?: NathanMcpBinding & NathanGatewayBinding;
+  nathanBinding?: NathanMcpBinding;
   /** Optional fetch for Nathan HTTP `/mcp-oauth/grant` checks (defaults to global fetch). */
   nathanFetch?: typeof fetch;
   /** Optional strictly-narrowing Gatekeeper PDP overlay override (or derived from `DISTRICT_CONFIG.gatekeeperPdp`). */
@@ -456,7 +456,6 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
       audiences: config.nathanAuth.audiences,
       ...(config.nathanAuth.algorithms === undefined ? {} : { algorithms: config.nathanAuth.algorithms }),
       ...(seams.nathanKeys === undefined ? {} : { keys: seams.nathanKeys }),
-      ...(seams.nathanBinding === undefined ? {} : { binding: seams.nathanBinding }),
       onVerified: bootstrapSignIn,
     });
   if (accessVerifier === undefined && nathanVerifier === undefined) {

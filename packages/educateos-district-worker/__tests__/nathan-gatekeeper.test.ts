@@ -64,22 +64,15 @@ describe("nathanRequestVerifier & composeRequestVerifiers (ADR-0003 / ADR-0017)"
     });
   });
 
-  it("accepts verified responses from a same-account NathanGatewayBinding", async () => {
-    const verifier = nathanRequestVerifier({
-      issuer: NATHAN_ISSUER,
-      jwksUri: NATHAN_JWKS,
-      audiences: [DISTRICT_AUD],
-      binding: {
-        async verifyRequest() {
-          return { authenticated: true, issuer: NATHAN_ISSUER, sub: "usr_binding", principalKind: "user" };
-        },
-      },
-    });
-    expect(await verifier(new Request(`${MCP_ORIGIN}/api/me`))).toEqual({
-      issuer: NATHAN_ISSUER,
-      subject: "usr_binding",
-      credential: "person",
-    });
+  it("refuses a DPoP-bound token presented as a bearer token", async () => {
+    const { privateKey, publicKey } = await generateKeyPair("EdDSA", { crv: "Ed25519" });
+    const verifier = nathanRequestVerifier({ issuer: NATHAN_ISSUER, jwksUri: NATHAN_JWKS, audiences: [DISTRICT_AUD], keys: async () => publicKey });
+    const now = Math.floor(Date.now() / 1000);
+    const bound = await new SignJWT({
+      iss: NATHAN_ISSUER, aud: DISTRICT_AUD, iat: now, exp: now + 300, sub: "usr_morgan", principal_kind: "user",
+      cnf: { jkt: "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I" },
+    }).setProtectedHeader({ alg: "EdDSA", typ: "at+jwt", kid: "k1" }).sign(privateKey);
+    expect(await verifier(new Request(`${MCP_ORIGIN}/api/me`, { headers: { authorization: `Bearer ${bound}` } }))).toBeUndefined();
   });
 });
 

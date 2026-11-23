@@ -206,7 +206,44 @@ This writes `mode: "nathan"` to `DISTRICT_CONFIG.mcp` and adds `https://login.no
 }
 ```
 
-In Nathan mode, RFC 9728 metadata advertises `https://login.northfield.example/mcp-oauth`, access tokens are verified as `EdDSA` RFC 9068 `at+jwt` tokens under `https://login.northfield.example/api/auth`, live grant revocation is checked within 30 s (via the `NATHAN` service binding or `POST /mcp-oauth/grant`, failing closed with HTTP 503 if Nathan is unreachable), and verified scopes (`lms:read`, `lms:draft`, `lms:write`) are intersected with any explicit per-class IF-06 delegation or bounded by the teacher's live roster standing.
+In Nathan mode, RFC 9728 metadata advertises `https://login.northfield.example/mcp-oauth`, access tokens are verified as `EdDSA` RFC 9068 `at+jwt` tokens under `https://login.northfield.example/api/auth`, live grant revocation is checked within 30 s (via the `NATHAN` service binding or `POST /mcp-oauth/grant`, failing closed with HTTP 503 if Nathan is unreachable), and verified scopes (`lms:read`, `lms:draft`, `lms:write`, `mcp:tools`) are intersected with any explicit per-class IF-06 delegation or bounded by the teacher's live roster standing.
+
+#### Setting up Nathan for a district
+
+Nathan has to know the district's `/mcp` before it will mint tokens for it. In the district's Nathan
+application:
+
+1. **Declare the scopes as permissions.** Nathan refuses any requested scope missing from the
+   resource's catalog (`invalid_scope`), and EducateOS advertises `lms:read lms:draft lms:write
+   mcp:tools` unless `scopes` narrows them. Declare every scope you advertise, mark `lms:write`
+   sensitive, and grant them through the Nathan roles staff hold.
+2. **Register the resource exactly.** The token's `aud` is the registered resource string, and
+   EducateOS compares it character for character with `<origin>/mcp` (for example
+   `https://educateos.northfield.example/mcp`: no trailing slash, same host and scheme).
+3. **Bind the district Worker to Nathan (recommended in production).** When both Workers are in the
+   same Cloudflare account, add a service binding named `NATHAN` to Nathan's `NathanVerifier`
+   entrypoint, pinned to the district's Nathan application:
+
+   ```jsonc
+   "services": [
+     { "binding": "NATHAN", "service": "<nathan auth worker>", "entrypoint": "NathanVerifier",
+       "props": { "applicationId": "<the district's Nathan application id>" } }
+   ]
+   ```
+
+   Nathan answers `mcpGrant` only for a binding whose `applicationId` owns the registered resource;
+   any other binding gets `{ "active": false }` for every token, which EducateOS treats as revoked
+   (401), because a binding's answer is authoritative and is not retried over HTTPS. Without the
+   binding, the grant check uses `POST <nathanOrigin>/mcp-oauth/grant`, which Nathan rate-limits per
+   client IP (600 a minute): districts that share egress can see 429s, which EducateOS answers as
+   503 so clients retry.
+4. **Keep `grantCheck` at its default in production.** `"jwt-only"` skips the live grant check and
+   gives up the 30-second revocation guarantee; it is for offline tests only.
+
+Nathan tokens are bearer tokens: EducateOS refuses a Nathan token carrying `cnf` (DPoP-bound) on
+both `/mcp` and `/api`, since it checks no proof of possession for them. If Nathan's
+`NATHAN_PAIRWISE_SECRET` is set, its sign-in tokens carry a pairwise `sub` while MCP tokens carry
+the user's id, so link both `(issuer, subject)` pairs to the person in the directory.
 
 If you prefer a generic external OAuth authorization server, supply `issuer`, `jwksUri` and `algorithms` (and optional `authorizationServer` when its RFC 8414 URL differs from the JWT `iss`):
 
