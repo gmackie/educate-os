@@ -144,8 +144,25 @@ not `cloudflare.config.ts`; they are not wizard inputs yet):
 
 Write policies for actions `workshop.mcp.<tool name>` on resource `mcp:<host><path>`, with purpose
 `mcp.tool.read` or `mcp.tool.write`; return `challenge` / `approval_required` to require a person's
-approval. Tool arguments are never sent. Calls are evaluated as the Workshop's PEP principal, not
-the individual user.
+approval. Tool arguments are never sent. By default calls are evaluated as the Workshop's PEP
+principal, not the individual user.
+
+To have Gatekeeper decide per user, also set these on the **Workshop backend** Worker:
+
+| Setting | Value |
+| --- | --- |
+| `USER_ASSERTION_SIGNING_KEY` (secret) | A P-256 private key, base64 PKCS#8 (`openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -outform DER \| base64`) |
+| `USER_ASSERTION_AUDIENCES` | The connectors to issue assertions to, by vendor id: `mcp`, `mcp_portal`, or both, comma-separated |
+
+Each tool call then also carries, in a `workshop-user-assertion` header, a 60-second ES256 token
+signed by the Workshop whose `sub` is the workspace owner's opaque Workshop user ID (never a name
+or email) and whose `aud` is the connector's vendor id. Gatekeeper verifies it against
+`https://<Workshop origin and path>/api/user-assertion/jwks` in its trusted-PEP `authenticate`
+port, and evaluates that user; the PEP token still authenticates the connector. With
+`MCP_PDP_PROTOCOL=authzen` the AuthZEN subject becomes that user, so Gatekeeper must serve its
+trusted-PEP evaluation for the request to be allowed. If the Workshop cannot produce a token it was
+configured to issue, the call is refused. Changing the key changes its `kid`; Gatekeeper refuses
+tokens until it refetches the JWKS (cached up to five minutes).
 
 ## 2. Connect AI clients to your district
 

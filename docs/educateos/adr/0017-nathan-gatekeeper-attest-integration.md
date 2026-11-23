@@ -87,9 +87,18 @@ with — and never weaken — EducateOS's existing guarantees.
   `challenge`/`approval_required` queues the call (even a read) with `autoApprovable: false`; nothing
   widens. Action `workshop.mcp.<tool>` (the reviewed canonical key for Gatekeeper's `mcp-tool`
   catalog binding `tool:<name>`), resource `mcp:<host><path>`, purpose `mcp.tool.read|write`; tool
-  arguments are never sent. The subject is the Worker's PEP credential, because the Workshop gives a
-  gatekeeper no verified user identity; per-user subjects would need a kernel API change. The
-  protocol client is reimplemented narrowly in `mcp-shared` rather than importing
+  arguments are never sent. The Worker's PEP credential authenticates every request. For per-user
+  decisions the kernel issues **user assertions**: `ApprovalQueue.getUserAssertion()` (and a third
+  `applyAction` argument at apply time) returns a 60-second ES256 JWS, `typ` `workshop-user+jwt`,
+  with `sub` the workspace owner's opaque Workshop user ID (no name or email), `aud` the
+  connector's vendor id, and a `jti`, signed with the deployment's `USER_ASSERTION_SIGNING_KEY` and
+  published as a JWKS at `/api/user-assertion/jwks`. It is issued only to vendors the deployment
+  lists in `USER_ASSERTION_AUDIENCES` (env vars, so neither a gatekeeper nor an admin session can
+  turn it on), names a user without granting anything, and is accepted nowhere in the Workshop.
+  The connectors send it in a `workshop-user-assertion` header (and as the AuthZEN subject), never
+  log it, and refuse a call if the Workshop fails to give one. Gatekeeper must verify it in its
+  trusted-PEP `authenticate` port to decide per user; that wiring is Gatekeeper's, not this repo's.
+  The protocol client is reimplemented narrowly in `mcp-shared` rather than importing
   `@educateos/policy`, keeping the generic Workshop library free of EducateOS contracts.
 
 ### 3. Attest `@attest/mandates` for exact approvals + `DistrictClrIssuer` (ADR-0009)
@@ -158,4 +167,5 @@ with — and never weaken — EducateOS's existing guarantees.
     `DecisionRootAnchor` port to fill.
   - The separate external MCP Worker (`@educateos/external-mcp`) keeps its own storage and does not
     keep a ledger.
-- No changes are required in `packages/workshop-backend` or `packages/workshop-shared`.
+- The only kernel change is the opt-in user assertion above (`workshop-shared` `gatekeeper.ts`,
+  `workshop-backend` `user-assertion.ts`); with its two env vars unset the kernel behaves as before.
