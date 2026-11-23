@@ -143,6 +143,8 @@ Northfield and Riverbend) landing on a different principal in each. `EDUCATEOS_H
 14. [One origin per district](adr/0014-one-origin-per-district.md)
 15. [New installs keep district storage in Cloudflare's US jurisdiction](adr/0015-us-data-jurisdiction.md)
 16. [Community installations and parent-managed home learning](adr/0016-community-installations-and-home-learning.md)
+17. [Nathan, Gatekeeper, and Attest integration](adr/0017-nathan-gatekeeper-attest-integration.md)
+18. [The product family boundary: baseLMS, ClassCheck and PlayTrek](adr/0018-product-family-boundary.md) (Proposed)
 
 ## Rules every EducateOS change follows
 
