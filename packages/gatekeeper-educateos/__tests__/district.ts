@@ -59,7 +59,7 @@ function courseTarget(offeringId: string, kind: ResourceKind, owner: string, id?
 }
 
 /** Northfield's district service, composed in process, and what its tools did. */
-export function northfieldDistrict() {
+export function northfieldDistrict(options: { pages?: (servedAs: VerifiedPrincipal, request: Request) => Promise<Response> } = {}) {
   const directory = InMemoryAcademicStore.seeded(NORTHFIELD);
   const audit = new InMemoryPolicyAuditSink();
   const engine = new PolicyEngine({
@@ -138,8 +138,9 @@ export function northfieldDistrict() {
       const signedIn = request.headers.get("x-test-principal");
       return signedIn === null ? null : principal(signedIn);
     },
-    // A stand-in for the district application's `/api`: it echoes whom and what it served.
-    serveAs: async (servedAs, request) => Response.json({ servedAs, method: request.method, path: new URL(request.url).pathname }),
+    // A stand-in for the district application's `/api`: unless a test serves its own pages, it
+    // echoes whom and what it served.
+    serveAs: options.pages ?? (async (servedAs, request) => Response.json({ servedAs, method: request.method, path: new URL(request.url).pathname })),
   });
   const refuseNextGradeWith = (message: string) => void (refuseNextGrade = new EducateOsError("validation-failed", message));
   return { service, runner, approvals, audit: audit.events, artifacts, ran, directory, refuseNextGradeWith };
