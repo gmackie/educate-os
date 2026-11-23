@@ -137,9 +137,13 @@ function pinnedTarget(target: PinnedToolTarget): NonNullable<SchoolChange["targe
  */
 export type DecisionResult = { kind: "done" } | { kind: "refused"; message: string } | { kind: "retry"; message: string };
 
-/** Classifies the district's answer to a decision the Workshop forwarded. */
+/**
+ * Classifies the district's answer to a decision the Workshop forwarded. An error after which the
+ * district still holds the action pending (such as a handler that refused this attempt) is
+ * retryable, so the Workshop's record agrees with the district's and a later approval reaches it.
+ */
 export function decisionResult(outcome: ToolDecisionOutcome): DecisionResult {
   if (outcome.status !== "error") return { kind: "done" };
   const { code, message } = outcome.error;
-  return code === "unavailable" ? { kind: "retry", message } : { kind: "refused", message };
+  return code === "unavailable" || outcome.stillPending === true ? { kind: "retry", message } : { kind: "refused", message };
 }

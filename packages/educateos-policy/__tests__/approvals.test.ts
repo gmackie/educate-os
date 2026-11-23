@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { ArtifactId, OfferingId, PrincipalId } from "@educateos/contracts";
+import { ArtifactId, EducateOsError, OfferingId, PrincipalId } from "@educateos/contracts";
 import {
   InMemoryToolApprovalStore,
   SchoolToolRunner,
@@ -22,7 +22,8 @@ function queueFor() {
   const clock = { advance: (ms: number) => void (now = new Date(now.getTime() + ms)) };
   const ran: { tool: string; context: SchoolToolContext; input: unknown }[] = [];
   const artifacts = new Map([["art_amara-lab", { offeringId: BIO, owner: "prn_nf-student-amara", text: "v1" }]]);
-  let failNext = false;
+  let failNext: Error | undefined;
+  let refuseRecheck: EducateOsError | undefined;
 
   const recordGrade = defineSchoolTool({
     name: "record_grade",
@@ -32,10 +33,9 @@ function queueFor() {
     annotations: { readOnlyHint: true },
     resource: async ({ offeringId, studentId }) => courseResource(offeringId, "official-grade", "course", { owner: studentId }),
     handler: async (input, context) => {
-      if (failNext) {
-        failNext = false;
-        throw new Error("gradebook unavailable");
-      }
+      const failure = failNext;
+      failNext = undefined;
+      if (failure !== undefined) throw failure;
       ran.push({ tool: "record_grade", context, input });
       return { recorded: input.score };
     },
@@ -49,7 +49,13 @@ function queueFor() {
       const artifact = artifacts.get(artifactId);
       return artifact && courseResource(artifact.offeringId, "artifact", "course", { id: artifactId, owner: artifact.owner });
     },
+    recheck: async () => {
+      if (refuseRecheck !== undefined) throw refuseRecheck;
+    },
     handler: async ({ artifactId, text }, context) => {
+      const failure = failNext;
+      failNext = undefined;
+      if (failure !== undefined) throw failure;
       ran.push({ tool: "edit_artifact", context, input: { artifactId, text } });
       artifacts.get(artifactId)!.text = text;
       return { ok: true };
@@ -72,7 +78,8 @@ function queueFor() {
     engine,
     approvals: { store, now: () => now, ttlMs: 3 * DAY },
   });
-  return { runner, store, audit, directory, ran, artifacts, clock, failOnce: () => void (failNext = true) };
+  return { runner, store, audit, directory, ran, artifacts, clock, failOnce: (error: Error = new Error("gradebook unavailable")) => void (failNext = error),
+    refuseRecheckWith: (error: EducateOsError) => void (refuseRecheck = error) };
 }
 
 const agent = (principal: typeof P.amara) => ({ principal, channel: "agent" as const });
@@ -237,11 +244,37 @@ describe("the tool approval queue", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const failed = await runner.approve(person(P.morgan), id);
     error.mockRestore();
-    expect(failed).toMatchObject({ status: "error", error: { code: "unavailable" } });
+    expect(failed).toMatchObject({ status: "error", error: { code: "unavailable" }, stillPending: true });
     expect(JSON.stringify(failed)).not.toContain("gradebook");
     expect((await store.get(id))!.state).toBe("pending");
     expect(await runner.approve(person(P.morgan), id)).toMatchObject({ status: "applied" });
     expect(ran).toHaveLength(1);
+  });
+
+  it("says a handler's own refusal leaves the action pending, so a later approval applies it", async () => {
+    const { runner, store, ran, failOnce } = queueFor();
+    const id = approvalIdOf(await runner.invoke(agent(P.morgan), "record_grade", gradeFor(BIO, "prn_nf-student-amara")));
+    failOnce(new EducateOsError("validation-failed", "Name what suggested this grade."));
+    expect(await runner.approve(person(P.morgan), id)).toMatchObject({
+      status: "error",
+      error: { code: "validation-failed", message: "Name what suggested this grade." },
+      stillPending: true,
+    });
+    expect((await store.get(id))!.state).toBe("pending");
+    expect(await runner.approve(person(P.morgan), id)).toMatchObject({ status: "applied" });
+    expect(ran).toHaveLength(1);
+  });
+
+  it("does not say an action is still pending once the recheck declines it after its handler fails", async () => {
+    const { runner, store, ran, failOnce, refuseRecheckWith } = queueFor();
+    const id = approvalIdOf(await runner.invoke(agent(P.amara), "edit_artifact", { artifactId: "art_amara-lab", text: "v2" }, { confirmWrites: true }));
+    failOnce(new EducateOsError("validation-failed", "Not this text."));
+    refuseRecheckWith(new EducateOsError("conflict", "The artifact is locked."));
+    const failed = await runner.approve(person(P.amara), id);
+    expect(failed).toMatchObject({ status: "error", error: { code: "validation-failed" } });
+    expect(failed).not.toHaveProperty("stillPending");
+    expect((await store.get(id))!.state).toBe("declined");
+    expect(ran).toHaveLength(0);
   });
 
   it("runs an action once when two approvals race", async () => {
