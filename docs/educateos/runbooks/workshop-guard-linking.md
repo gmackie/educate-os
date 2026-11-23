@@ -39,6 +39,13 @@ Roll out through Forge in this order:
 5. Verify teacher admission, student moderated input/output, unknown-account refusal and student
    refusal after deactivation. Read back the deployment ID, commit and actual provider version.
 
+The Workshop's AI spend is recorded in the guard's ledger, not the district's. The district reads
+it back through its `AI_GUARD_USAGE` binding to the guard's `EducateOsAiUsage` entrypoint, so
+`GET /api/admin/ai/usage` and `/api/admin/ai/cost-summary` include it, but only once the guard's
+`districtId` is the district's own: an operator-only guard's synthetic ledger is left out. The
+funding and projection reports still describe `DISTRICT_CONFIG`'s pools, not the guard's (see the
+guard's README, "Out of scope and follow-ups").
+
 The binding reads current district records for every request and refuses a different district ID.
 An inactive or graduated student has no guard subject. This setup enables policy-governed AI;
 Google OAuth and an enrolled own-student Classroom resource are independent prerequisites.

@@ -9,7 +9,7 @@ import { configuredGuardDirectory } from "../src/context.ts";
 import { fakeHallMonitor } from "../src/fake-hall-monitor.ts";
 
 // Named rather than `export *`: the pool finds entrypoints from the module's named exports.
-export { DistrictAiLedger, EducateOsAiCallGuard } from "../src/worker.ts";
+export { DistrictAiLedger, EducateOsAiCallGuard, EducateOsAiUsage } from "../src/worker.ts";
 export { default } from "../src/worker.ts";
 
 /** The fake Hall Monitor Worker. */

@@ -114,6 +114,8 @@ export async function bootDistrict(
     | "signIn"
     // From Google Classroom (SCHO-403)
     | "classroomGrades" | "onClassroomGradesUnavailable"
+    // The AI call guard's ledger
+    | "guardLedger"
     // Home learning (ADR-0016)
     | "homeLearning" | "plannerAi" | "aiHelp" | "plannerActivityEvidence"
     // Comprehensive Learner Record (ADR-0009)

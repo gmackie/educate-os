@@ -188,6 +188,8 @@ export interface DistrictSeams {
   plannerRuntime?: (policy: () => DistrictWorkerConfig["plannerAi"], table: DurableObjectRecordTable, subject: { districtId: DistrictWorkerConfig["directory"]["district"]["id"]; lifecycle: ReturnType<typeof durableDistrictStores>["studentLearningLifecycle"] }) => DistrictAppOptions["plannerAi"];
   /** Installer-provided release verification binding; no caller-supplied URL or publisher. */
   workshopReleases?: NonNullable<Parameters<typeof createDistrictApp>[0]["workshopReleases"]>;
+  /** The AI call guard's ledger reports (`AI_GUARD_USAGE`), for the administrator's AI usage and cost. */
+  guardLedger?: DistrictAppOptions["guardLedger"];
   /** The fetch the Content Studio imports URLs with, after its own URL checks. */
   importFetch: ImportFetch;
   /** The keys Access assertions are verified with. Defaults to the team's published certs. */
@@ -500,6 +502,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
       ? { policySources: platformToolPolicySources(new TablePlatformToolStore(new DurableObjectRecordTable(storage)), new TablePlatformAgsStore(new DurableObjectRecordTable(storage))) }
       : {}),
     ...(seams.workshopReleases === undefined ? {} : { workshopReleases: seams.workshopReleases }),
+    ...(seams.guardLedger === undefined ? {} : { guardLedger: seams.guardLedger }),
     importFetch: showcase === undefined ? seams.importFetch : withShowcaseReadings(seams.importFetch),
     ...(seams.onUnreadableConfigRevision === undefined ? {} : { onUnreadableConfigRevision: seams.onUnreadableConfigRevision }),
     ...(seams.onDistrictExported === undefined ? {} : { onDistrictExported: seams.onDistrictExported }),

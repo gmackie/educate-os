@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PrincipalId } from "@educateos/contracts";
 import { cloudflareAccountFacts, NO_ACCOUNT_FACTS_REASON, usdNanoFromCents, usdNanoValue, type FundingPool, type ModelRef } from "@educateos/ai-governance";
+import type { GuardLedgerReader } from "../src/guard-directory.ts";
 import { bootDistrict, expectError, NF, NORTHFIELD, recordAiRequest, type TestDistrict } from "./support.ts";
 
 const SYNTHETIC: ModelRef = { provider: "cloudflare", modelId: "synthetic-model" };
@@ -120,6 +121,57 @@ describe("AI budget routes", () => {
     expect(grossModelCostUsdNano).toBe("1740114000");
     const allocated = net.allocations.reduce((sum, a) => sum + usdNanoValue(a.netAllocatedUsdNano), 0n);
     expect(allocated.toString()).toBe(net.netEstimatedUsdNano);
+  });
+
+  it("include the AI call guard's ledger, where the Workshop's spend is recorded, in usage and cost", async () => {
+    // The guard's ledger: one teacher's personal-workspace use, as the guard records it.
+    const guardDistrict = await boot();
+    await guardDistrict.app.aiGovernor.beforeRequest({
+      requestId: "call-1",
+      principal: { principalId: NF.rivera as PrincipalId, districtId: guardDistrict.app.districtId },
+      workspace: { kind: "personal" },
+      model: SYNTHETIC,
+      estimatedMaxUsdNano: usdNanoFromCents(50),
+    });
+    await guardDistrict.app.aiGovernor.afterResponse({
+      status: "completed", requestId: "call-1", usage: { inputTokens: 900, outputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 0 }, actualUsdNano: usdNanoFromCents(30),
+    });
+    let guardFor = NORTHFIELD.district.id as string;
+    const reads: string[] = [];
+    const guardLedger: GuardLedgerReader = {
+      usageReport: async () => (reads.push("usage"), { districtId: guardFor, report: await guardDistrict.app.ledger.report() }),
+      costSummary: async () => (reads.push("cost"), { districtId: guardFor, summary: await guardDistrict.app.ledger.costSummary() }),
+    };
+    const district = await boot({ guardLedger });
+    const admin = district.tokenFor(NF.admin);
+
+    // Before the district's own ledger records anything, the guard's spend is all there is.
+    const usage = await district.ok(admin, "admin.aiUsage");
+    expect(usage.district).toMatchObject({ requests: 1, inputTokens: 900, totalUsdNano: usdNanoFromCents(30) });
+    expect(usage.byPrincipal[NF.rivera]).toMatchObject({ requests: 1, totalUsdNano: usdNanoFromCents(30) });
+    expect(usage.personal).toMatchObject({ requests: 1 });
+    expect(await district.ok(admin, "admin.aiCostSummary")).toMatchObject({
+      requests: 1, grossModelCostUsdNano: usdNanoFromCents(30), net: { status: "unavailable", reason: NO_ACCOUNT_FACTS_REASON },
+    });
+
+    // With both ledgers used, each row adds them up.
+    await spend(district);
+    const both = await district.ok(admin, "admin.aiUsage");
+    expect(both.district.requests).toBe(7);
+    expect(both.byPrincipal[NF.rivera]).toMatchObject({ requests: 1 });
+    expect(both.byPrincipal[NF.elena]).toMatchObject({ requests: 1, totalUsdNano: usdNanoFromCents(170) });
+    expect(await district.ok(admin, "admin.aiCostSummary")).toMatchObject({ requests: 7, grossModelCostUsdNano: "2040114000", safetySpendUsdNano: "114000" });
+
+    // A guard whose ledger is another district's is not this district's spend.
+    guardFor = "dst_elsewhere";
+    expect((await district.ok(admin, "admin.aiUsage")).byPrincipal[NF.rivera]).toBeUndefined();
+    expect(await district.ok(admin, "admin.aiCostSummary")).toMatchObject({ requests: 6 });
+
+    // Only administrators reach it: a teacher is refused before the guard is asked.
+    reads.length = 0;
+    expectError(await district.call(district.tokenFor(NF.rivera), "admin.aiUsage"), 403, "forbidden");
+    expectError(await district.call(district.tokenFor(NF.rivera), "admin.aiCostSummary"), 403, "forbidden");
+    expect(reads).toStrictEqual([]);
   });
 
   it("project month-end spend by run rate and flag pools projected above 80%", async () => {

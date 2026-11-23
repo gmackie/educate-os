@@ -36,7 +36,7 @@ import type { ReleaseTrust } from "@educateos/releases";
 import { approveStandards, educationLevelsOf, learningGoalsFor, listStandards, withdrawStandards } from "./standards.ts";
 import { assertPlannerReview, plannerConflict, plannerOpportunities, plannerRecipeOpportunities, plannerTeacherView, type PlannerPlan } from "./planner.ts";
 import { recipeClassOf, resolveClassRecipes } from "./learning-recipe-approval.ts";
-import { AiLedger, ledgerGovernor, type AiRequestGovernor, type CloudflareAccountFacts, type FundingPool, type GovernedModel, type UsdNano } from "@educateos/ai-governance";
+import { AiLedger, ledgerGovernor, mergeCostSummaries, mergeUsageReports, type AiRequestGovernor, type CloudflareAccountFacts, type FundingPool, type GovernedModel, type UsdNano } from "@educateos/ai-governance";
 import { createDraftRevision, DesiredState, planConfigurationChange, SHIPPED_REGISTRY, type CapabilityRegistry } from "@educateos/config";
 import { integrationHealth, oneroster } from "@educateos/integrations";
 import { ArtifactsGitBackend, InMemoryCredentialLedger, ProjectArtifacts, type ArtifactsPlan } from "@educateos/artifacts-git";
@@ -48,7 +48,7 @@ import { configPolicySource, DEFAULT_POLICY_FLOOR, DISTRICT_APP_RULES } from "./
 import { CLR_MEDIA_TYPE, ROUTES, STUDENT_ARCHIVE_MEDIA_TYPE, type AssignmentViewBody, type DistrictExportManifest, type FileDownload, type McpDelegationScopeOption, type McpRegisteredClientView, type McpStatusBody, type McpToolCatalogEntry, type OperationRouteName, type ParsedRouteInput, type RouteName, type RouteResponse, type RouteSpec, type Surface, type WithCookie } from "./routes.ts";
 import { McpBearerTokenId, McpBearerTokenRecord, mintMcpBearerSecret, toMcpBearerTokenView } from "./mcp-tokens.ts";
 import type { DistrictAppStores } from "./stores.ts";
-import { guardDirectoryOver, type GuardDirectory } from "./guard-directory.ts";
+import { guardDirectoryOver, type GuardDirectory, type GuardLedgerReader } from "./guard-directory.ts";
 import { authorityFor, ONEROSTER_AUTHORITY, type AuthoritySetting } from "./authority.ts";
 import { encodeBase64, exportCourseCartridge, importCourseCartridge, previewCourseCartridge } from "./course-authoring.ts";
 // Guardians (ADR-0012, SCHO-188)
@@ -157,6 +157,12 @@ export interface DistrictAppOptions {
    * `admin.aiCostSummary`. Without it only the gross model cost is reported.
    */
   cloudflareAccount?: CloudflareAccountFacts;
+  /**
+   * The AI call guard's ledger, when the guard runs for this district. `admin.aiUsage` and
+   * `admin.aiCostSummary` then add its spend to the district ledger's, since the Workshop's model
+   * calls are recorded there rather than here.
+   */
+  guardLedger?: GuardLedgerReader;
   /** The district gateway's model catalog. */
   modelCatalog?: readonly GovernedModel[];
   /** The AI-help levels above each offering. Defaults to `full` help allowed district-wide. */
@@ -2021,7 +2027,8 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     },
     "admin.aiUsage": async (ctx) => {
       await ctx.requireDistrict("read", "ai-budget");
-      return ledger.report();
+      const [own, guard] = await Promise.all([ledger.report(), options.guardLedger?.usageReport()]);
+      return guard === undefined || guard.districtId !== districtId ? own : mergeUsageReports(own, guard.report);
     },
     "admin.aiFunding": async (ctx) => {
       await ctx.requireDistrict("read", "ai-budget");
@@ -2029,7 +2036,10 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     },
     "admin.aiCostSummary": async (ctx) => {
       await ctx.requireDistrict("read", "ai-budget");
-      return ledger.costSummary(options.cloudflareAccount);
+      const [own, guard] = await Promise.all([ledger.costSummary(options.cloudflareAccount), options.guardLedger?.costSummary()]);
+      // At the turn of a month the two can disagree on which month it is; the district's wins.
+      if (guard === undefined || guard.districtId !== districtId || guard.summary.period !== own.period) return own;
+      return mergeCostSummaries(own, guard.summary);
     },
     "admin.aiProjection": async (ctx) => {
       await ctx.requireDistrict("read", "ai-budget");

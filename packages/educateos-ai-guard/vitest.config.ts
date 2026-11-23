@@ -26,6 +26,7 @@ export default defineConfig({
         },
         serviceBindings: {
           AI_CALL_GUARD: { name: kCurrentWorker, entrypoint: "EducateOsAiCallGuard" },
+          AI_GUARD_USAGE: { name: kCurrentWorker, entrypoint: "EducateOsAiUsage" },
           HALL_MONITOR: { name: kCurrentWorker, entrypoint: "FakeHallMonitor" },
           EDUCATEOS_DISTRICT: { name: kCurrentWorker, entrypoint: "FakeDistrictDirectory" },
         },
