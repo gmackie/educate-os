@@ -9,7 +9,7 @@ import { HomePage } from "./HomePage";
 import { reviewTeacherFile } from "../../features/teacher-onboarding/reviewTeacherFile";
 
 const state = vi.hoisted(() => ({
-  api: { listModels: async () => [], newWorkspace: vi.fn<() => Pick<Overseer, "newChat" | "getMetadata"> & Partial<Pick<Overseer, "uploadBlob">> & Disposable>() },
+  api: { listModels: async () => [{ type: "agent" as const, id: "model-a", name: "Model A" }], newWorkspace: vi.fn<() => Pick<Overseer, "newChat" | "getMetadata"> & Partial<Pick<Overseer, "uploadBlob">> & Disposable>() },
   navigate: vi.fn<(options: unknown) => void>(),
   addToast: vi.fn<(toast: unknown) => void>(),
   currentUser: { id: "teacher", name: "Ava" } as { id: string; name: string } | null,
@@ -187,7 +187,7 @@ describe("individual teacher onboarding", () => {
     expect(state.api.newWorkspace).not.toHaveBeenCalled();
     await act(async () => composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     expect(state.api.newWorkspace).toHaveBeenCalledTimes(1);
-    expect(newChat).toHaveBeenCalledWith("Compare options for this lesson first.", null, undefined, undefined, undefined);
+    expect(newChat).toHaveBeenCalledWith("Compare options for this lesson first.", "model-a", undefined, undefined, undefined);
     expect(state.navigate).toHaveBeenCalledWith({ to: "/workspace/$id", params: { id: "lesson" }, search: { chat: 7 } });
     expect(dispose).toHaveBeenCalledTimes(1);
   });

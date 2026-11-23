@@ -103,6 +103,7 @@ export const ChatComposer = ({
   draftStorageKey,
   draftUpdateBanner,
   blockedReason,
+  sendBlockedReason,
   chatKey,
   onStop,
   queuedSteers,
@@ -160,6 +161,9 @@ export const ChatComposer = ({
   /** When set, the composer is disabled and shows this message — the user must resolve something
    * (e.g. accept/deny a pending connection request) before they can type or send. */
   blockedReason?: string;
+  /** When set, the user can type but not send, and the composer shows this message — e.g. until
+   * the model a send would start the agent on is known. */
+  sendBlockedReason?: string;
   /** Identity of the chat the composer is bound to; a change clears chat-scoped hints. */
   chatKey?: number | null;
   /** Stops the agent; rejects, once the failure is reported, if it could not. */
@@ -495,7 +499,7 @@ export const ChatComposer = ({
   };
 
   const handleSend = async () => {
-    if (sendInFlightRef.current || isSending || isBlocked) return;
+    if (sendInFlightRef.current || isSending || isBlocked || sendBlockedReason) return;
     setSendHiccup(null);
     const attachmentsSnapshot = pendingAttachments;
     const readyAttachments = attachmentsSnapshot
@@ -706,7 +710,7 @@ export const ChatComposer = ({
   const hasUnreadyAttachment = pendingAttachments.some(
     (attachment) => attachment.uploadState !== "ready",
   );
-  const canSend = !isSending && !isAgentActive && !isBlocked &&
+  const canSend = !isSending && !isAgentActive && !isBlocked && !sendBlockedReason &&
     (inputValue.trim().length > 0 || selectedSlashCommand !== null || hasReadyAttachment) &&
     !hasUnreadyAttachment && !isCreatingResource;
   // While the agent works, a plain message steers it (see ChatInterface's handleSend).
@@ -939,7 +943,7 @@ export const ChatComposer = ({
                 // Enter sends message (unless Shift is held)
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
-                  if (isAgentActive ? canSteer : !isBlocked) submitMessage();
+                  if (isAgentActive ? canSteer : !isBlocked && !sendBlockedReason) submitMessage();
                   return;
                 }
                 if (activeUrl) {
@@ -1022,6 +1026,11 @@ export const ChatComposer = ({
 
           {/* Right actions */}
           <div className="ml-auto flex min-w-0 flex-shrink items-center gap-1.5">
+              {sendBlockedReason && (
+                <span role="status" className="min-w-0 truncate text-xs text-kumo-subtle">
+                  {sendBlockedReason}
+                </span>
+              )}
               <ComposerModelSelector
                 models={models}
                 selectedModel={selectedModel}

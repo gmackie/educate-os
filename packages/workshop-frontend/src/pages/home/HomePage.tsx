@@ -35,10 +35,19 @@ export const HomePage = ({ prompt, teacherOnboarding = false }: { prompt?: strin
   const navigate = useNavigate();
   const toasts = useKumoToastManager();
 
-  const [models, setModels] = useState<AiChatAuthorInfo[]>([]);
+  // Until listModels() answers, the default model is unknown: the selection would read as "No
+  // agent", and a first message sent then would start no agent turn.
+  const [modelList, setModelList] = useState<AiChatAuthorInfo[] | "loading" | "failed">("loading");
+  const models = Array.isArray(modelList) ? modelList : [];
   // Wrapped, so that a pick of "No agent" (null) is told from no pick at all.
   const [pickedModel, setPickedModel] = useState<{ modelId: string | null } | null>(null);
   const selectedModel = pickedModel ? pickedModel.modelId : getStoredSelectedModel(models, preferredModel);
+  // A deliberate "No agent" pick may still send; only an unknown or missing default is held back.
+  const sendBlockedReason = pickedModel?.modelId === null ? undefined
+    : modelList === "loading" ? "Loading AI models…"
+    : modelList === "failed" ? "Couldn't load AI models. Reload to try again."
+    : models.length === 0 ? "No AI model is available. Ask your administrator to set one up."
+    : undefined;
   // Bumped each time a task suggestion is picked; the composer re-seeds its text off the nonce.
   const [seed, setSeed] = useState<{ text: string; nonce: number } | null>(null);
   const draftStorageKey = currentUser
@@ -70,13 +79,15 @@ export const HomePage = ({ prompt, teacherOnboarding = false }: { prompt?: strin
     authenticatedApi.listModels()
       .then((list) => {
         if (cancelled) return;
-        setModels(list);
+        setModelList(list);
       })
       .catch((err) => {
         logRpcFailure("Failed to fetch models:", err);
+        if (cancelled) return;
         // Toast unless it's a connection error (reconnect refetches); a do-reset here already
         // survived the Worker's same-colo retry, so the user should hear about it.
         if (classifyRpcError(err) !== "connection") {
+          setModelList((current) => (Array.isArray(current) ? current : "failed"));
           toasts.add({ title: "Couldn't load AI models", variant: "error" });
         }
       });
@@ -181,6 +192,7 @@ export const HomePage = ({ prompt, teacherOnboarding = false }: { prompt?: strin
         models={models}
         selectedModel={selectedModel === null ? null : { id: selectedModel }}
         onModelChange={handleModelChange}
+        sendBlockedReason={sendBlockedReason}
         newChat
         offerFormats
         showAttachmentActions={teacherOnboarding}
