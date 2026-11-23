@@ -57,6 +57,7 @@ import {
 import { COMMUNITY_DEPLOYMENTS } from "./communities.ts";
 import { DEMO_DISTRICT_DEPLOYMENTS } from "./demo-districts.ts";
 import { SCHOOLOS_GMAC_IO } from "./schoolos-gmac-io.ts";
+import { STAGING_DISTRICT_DEPLOYMENTS } from "./staging-districts.ts";
 
 /** The generated per-package config file name (committed). */
 export const PRODUCTION_CONFIG_NAME = "wrangler.production.jsonc";
@@ -376,6 +377,12 @@ export interface DemoDistrictDeployment {
    * so pinning a district that already has data starts it empty.
    */
   dataJurisdiction?: "us";
+  /**
+   * A `NATHAN` service binding to a Nathan identity Worker's `NathanVerifier` entrypoint in the same
+   * account (ADR-0017), pinned to the district's Nathan application, so Nathan-mode `/mcp` checks
+   * live grants over the binding rather than `POST /mcp-oauth/grant`. Absent, no binding.
+   */
+  nathanBinding?: { service: string; applicationId: string };
 }
 
 /** A demo district's Worker name: its own, so its own Durable Object namespace. */
@@ -441,6 +448,12 @@ export function buildDemoDistrictConfigs({
       }, { extraRoutes: AI_DISABLED_ROUTES });
     } else {
       asDistrict(config, [district.hostname], marketplace);
+    }
+    if (district.nathanBinding) {
+      config.services = [...config.services ?? [], {
+        binding: "NATHAN", service: district.nathanBinding.service, entrypoint: "NathanVerifier",
+        props: { applicationId: district.nathanBinding.applicationId },
+      }];
     }
     configs.set(district.slug, config);
   }
@@ -678,7 +691,7 @@ export function renderProductionConfig(config: ProductionConfig): string {
 export function generateProductionConfigs({
   check,
   instance = SCHOOLOS_GMAC_IO,
-  districts = [...DEMO_DISTRICT_DEPLOYMENTS, ...COMMUNITY_DEPLOYMENTS],
+  districts = [...DEMO_DISTRICT_DEPLOYMENTS, ...COMMUNITY_DEPLOYMENTS, ...STAGING_DISTRICT_DEPLOYMENTS],
 }: {
   check: boolean;
   instance?: ProductionInstance;
