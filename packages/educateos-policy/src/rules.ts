@@ -138,6 +138,7 @@ export const COURSE_RESOURCE_KINDS = [
   "discussion-post",
   "quiz",
   "quiz-attempt",
+  "competency-attainment",
 ] as const satisfies ResourceKind[];
 
 const OFFICIAL_GRADE_WRITES = ["create", "update", "grade"] as const satisfies Action[];
@@ -490,6 +491,28 @@ export const DEFAULT_POLICY_RULES: readonly PolicyRule[] = PolicyRuleTable.parse
     effect: { effect: "require-approval", reason: "requires-teacher-review" },
   },
 
+  // Competency attainment (ADR-0009 A2). Ordered with official grades, before the general course
+  // rules, for the same reason: only a teacher acting directly makes one count.
+  {
+    id: "competency.attainment.teacher-direct",
+    description: "A teacher of the offering records, approves or withdraws a student's attainment of a district-approved competency directly, through the EducateOS UI or API.",
+    when: {
+      kinds: ["competency-attainment"],
+      ownership: ["others"],
+      actions: ["create", "update", "approve"],
+      roles: ["teacher"],
+      channels: ["http"],
+      classifications: ["course"],
+    },
+    effect: { effect: "allow" },
+  },
+  {
+    id: "competency.attainment.needs-teacher-review",
+    description: "Any other competency attainment a co-teacher or administrator records, including every one through an agent or tool, is a suggestion that counts for nothing until a teacher approves it.",
+    when: { kinds: ["competency-attainment"], ownership: ["others"], actions: ["create"], roles: [...INSTRUCTORS, ...ADMINS], classifications: ["course"] },
+    effect: { effect: "require-approval", reason: "requires-teacher-review" },
+  },
+
   // Shared conversations.
   {
     id: "shared-conversation.owner",
@@ -518,7 +541,7 @@ export const DEFAULT_POLICY_RULES: readonly PolicyRule[] = PolicyRuleTable.parse
     id: "course.owner.read-own",
     description: "A principal reads and exports their own course work, feedback, grades and enrollments, even after leaving the offering.",
     when: {
-      kinds: ["enrollment", "course-workspace", "artifact", "submission", "feedback", "official-grade", "gradebook"],
+      kinds: ["enrollment", "course-workspace", "artifact", "submission", "feedback", "official-grade", "gradebook", "competency-attainment"],
       ownership: ["own"],
       classifications: ["course"],
       actions: ["read", "list", "export"],
@@ -586,6 +609,7 @@ export const DEFAULT_POLICY_RULES: readonly PolicyRule[] = PolicyRuleTable.parse
         "assessment-run",
         "feedback",
         "official-grade",
+        "competency-attainment",
         "learning-resource",
         "announcement",
         "course-content",
@@ -770,6 +794,25 @@ export const DEFAULT_POLICY_RULES: readonly PolicyRule[] = PolicyRuleTable.parse
     id: "admin.delegations.manage",
     description: "A district admin, as a person over http, reads and revokes any delegation in the district.",
     when: { kinds: ["delegation"], roles: ["district-admin"], classifications: ["restricted"], channels: ["http"], actions: ["read", "update"] },
+    effect: { effect: "allow" },
+  },
+  {
+    id: "agent-mandate.subject.revoke",
+    description: "A staff member, as a person over http, revokes an Attest agent mandate whose subject they are, shown by the mandate itself: a mandate only ever narrows what they delegated, so ending it is theirs to decide.",
+    when: {
+      kinds: ["agent-mandate"],
+      principalKinds: ["staff"],
+      ownership: ["own"],
+      classifications: ["restricted"],
+      channels: ["http"],
+      actions: ["update"],
+    },
+    effect: { effect: "allow" },
+  },
+  {
+    id: "admin.agent-mandates.manage",
+    description: "A district admin, as a person over http, revokes any Attest agent mandate in the district, by its digest alone, and lists the revocations.",
+    when: { kinds: ["agent-mandate"], roles: ["district-admin"], classifications: ["restricted"], channels: ["http"], actions: ["list", "update"] },
     effect: { effect: "allow" },
   },
   {

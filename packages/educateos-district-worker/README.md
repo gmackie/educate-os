@@ -360,8 +360,9 @@ The deploy inputs are in `deploy-inputs.json`. They are all vars:
 
 ## Comprehensive Learner Records (ADR-0009)
 
-A district that sets `DISTRICT_CONFIG.clr` (`origin`, its own public https origin, and an optional
-`issuerName`, defaulting to the district's name) and the `CLR_SIGNING_KEY` secret issues CLR 2.0
+A district that sets `DISTRICT_CONFIG.clr` (`origin`, its own public https origin; an optional
+`issuerName`, defaulting to the district's name; and an optional `selfService`, below) and the
+`CLR_SIGNING_KEY` secret issues CLR 2.0
 credentials (`src/clr.ts`, `DistrictClrIssuer` in `@educateos/portability`). Missing either, a CLR
 request answers 503 `unavailable` and the public paths below answer 404.
 
@@ -379,7 +380,44 @@ A student takes their CLR with `student.exportClr` (`POST /api/student/archive/c
 is exported exactly as `student.exportArchive` exports it, as themselves, and the issuer signs over
 the learner it is about. The learner is identified by the roster's `sourcedId`, salted and hashed
 per credential; a student no roster imported gets none. Each class of a completed term with a
-teacher-approved official grade is asserted as a course completion, never the grade. A district
+teacher-approved official grade is asserted as a course completion, never the grade, and each
+competency a teacher of the class marked attained (`teacher.recordCompetencyAttainment`, below) as
+a competency aligned to its CASE item.
+
+The request body's `mediaType` picks the proof: `application/vc+jwt` (the default, a compact
+EdDSA VC-JWT) or `application/vc+ld+json` (the JSON-LD credential, it and each nested achievement
+carrying an embedded `eddsa-rdfc-2022` Data Integrity proof, canonicalized with the CLR 2.0, Open
+Badges 3.0 and VC 2.0 contexts bundled in `@educateos/portability`, never fetched). Its
+verification method is `<origin>/credentials/issuer#<kid>`, which the issuer profile lists as a
+`Multikey`.
+
+Who requests it (ADR-0009: below the district's self-consent age, a guardian requests and holds
+it). EducateOS holds no birth dates, so a learner is a minor when an active guardian relationship,
+within its dates, records that the guardian needs no consent from them (`consent: not-required`,
+the default for a relationship an administrator records):
+
+- such a learner's `student.exportClr` is refused (403, audited as `clr.learner.guardian-held`);
+- their guardian requests it with `guardian.childClr` (`POST /api/guardian/children/:studentId/clr`,
+  same body), through that relationship in force (not suspended). The archive it is issued over
+  holds none of the child's work, and it carries only the achievements of classes whose official
+  grades the relationship lets the guardian read, each decided by the policy engine
+  (`guardian.child.read`, audited with the relationship); the issuance is audited as
+  `clr.guardian.issued` with the child's ID only;
+- `selfService: "none"` refuses every learner's own request, for a district all of whose learners
+  are below its self-consent age, so a minor whose guardian is not yet recorded is never served as
+  an eligible learner. The default, `"eligible-learners"`, serves every learner not recorded as a
+  minor.
+
+Competency attainments (ADR-0009 A2) are recorded per class, by a teacher of it acting directly
+over HTTP (`competency.attainment.teacher-direct`), for an actively enrolled student and one of the
+learning goals the district approved for the class, with the student's own submissions to the
+class as evidence, by ID only: `teacher.recordCompetencyAttainment`, `teacher.approveCompetencyAttainment`
+and `teacher.withdrawCompetencyAttainment` under
+`/api/teacher/offerings/:offeringId/competency-attainments`. A co-teacher, an administrator, or
+any agent or MCP tool only suggests one (`competency.attainment.needs-teacher-review`): it is kept,
+and asserted once a teacher approves it. A student never records one. Withdrawing keeps the record
+and stops asserting it; a CLR already issued with it stays valid until an administrator revokes it.
+Writes stop when the term is completed, as for official grades. A district
 administrator revokes a credential by its `id` with `admin.revokeClr`
 (`POST /api/admin/credentials/revoke`), audited as `admin.clr.revoked` with the credential's ID
 only. The status list is kept in the district's object (`educateos_clr_status`: index, credential

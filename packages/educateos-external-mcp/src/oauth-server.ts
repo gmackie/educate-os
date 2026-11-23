@@ -25,7 +25,8 @@ import {
   type McpRegisteredClientView,
 } from "@educateos/district-app";
 import type { DistrictSqlStorage } from "@educateos/district-app/durable-stores";
-import type { McpAuthenticator } from "./index.ts";
+import type { McpAuthenticator, McpTokenPresentation } from "./index.ts";
+import { DPOP_AUTH_SCHEME, DPOP_HEADER, DPOP_SIGNING_ALGORITHMS, DpopProofError, InMemoryDpopReplayCache, verifyDpopProof, type DpopReplayCache } from "./dpop.ts";
 
 /** Paths of the built-in Cloudflare OAuth 2.1 server that bypass Cloudflare Access. */
 export const BUILTIN_OAUTH_BYPASS_PATHS: readonly string[] = [
@@ -98,13 +99,19 @@ export interface StoredRefreshToken {
   resource: string;
   scope: string;
   expiresAt: number;
+  /**
+   * The RFC 7638 thumbprint of the DPoP key the chain was bound to at the code exchange (RFC 9449
+   * §5): every refresh must prove the same key. Absent for a bearer chain.
+   */
+  jkt?: string;
 }
 
 /**
  * Minimal storage contract for the built-in OAuth 2.1 authorization server.
  * Implementations must make `consume*` operations atomic so codes and refresh tokens are single-use.
+ * Its `claim` is the DPoP proof `jti` replay cache, and must be atomic too.
  */
-export interface McpOAuthStorage {
+export interface McpOAuthStorage extends DpopReplayCache {
   getSigningKey(): Promise<StoredOAuthSigningKey | undefined>;
   setSigningKey(key: StoredOAuthSigningKey): Promise<void>;
   getClient(clientId: string): Promise<RegisteredOAuthClient | undefined>;
@@ -130,6 +137,9 @@ export class InMemoryMcpOAuthStorage implements McpOAuthStorage {
   readonly #consents = new Map<string, StoredConsentNonce>();
   readonly #refreshes = new Map<string, StoredRefreshToken>();
   readonly #consumedRefreshes = new Map<string, StoredRefreshToken>();
+  readonly #dpop = new InMemoryDpopReplayCache();
+
+  async claim(key: string, expiresAt: number, now: number) { return this.#dpop.claim(key, expiresAt, now); }
 
   async getSigningKey() { return this.#key === undefined ? undefined : structuredClone(this.#key); }
   async setSigningKey(key: StoredOAuthSigningKey) { this.#key = structuredClone(key); }
@@ -176,6 +186,7 @@ export class DurableObjectMcpOAuthStorage implements McpOAuthStorage {
       if (!this.#ready) {
         this.#storage.sql.exec("CREATE TABLE IF NOT EXISTS educateos_mcp_oauth_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
         this.#storage.sql.exec("CREATE TABLE IF NOT EXISTS educateos_mcp_oauth_clients (seq INTEGER PRIMARY KEY AUTOINCREMENT, client_id TEXT NOT NULL UNIQUE, client_json TEXT NOT NULL)");
+        this.#storage.sql.exec("CREATE TABLE IF NOT EXISTS educateos_mcp_dpop_proofs (k TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)");
         this.#ready = true;
       }
       return fn(this.#storage.sql);
@@ -201,6 +212,16 @@ export class DurableObjectMcpOAuthStorage implements McpOAuthStorage {
       if (row === undefined) return undefined;
       sql.exec("DELETE FROM educateos_mcp_oauth_kv WHERE k = ?", key);
       return JSON.parse(String(row.v)) as T;
+    });
+  }
+
+  async claim(key: string, expiresAt: number, now: number) {
+    return this.#tx((sql) => {
+      sql.exec("DELETE FROM educateos_mcp_dpop_proofs WHERE expires_at <= ?", now);
+      const [row] = sql.exec("SELECT 1 AS seen FROM educateos_mcp_dpop_proofs WHERE k = ?", key).toArray();
+      if (row !== undefined) return false;
+      sql.exec("INSERT INTO educateos_mcp_dpop_proofs (k, expires_at) VALUES (?, ?)", key, expiresAt);
+      return true;
     });
   }
 
@@ -271,14 +292,24 @@ export interface BuiltInMcpOAuthOptions {
   externalAuthenticator?: McpAuthenticator;
   /** Fetches Client ID Metadata Documents (defaults to global `fetch`). */
   fetchClientMetadata?: typeof fetch;
+  /**
+   * When true, the token endpoint issues only DPoP-bound access tokens (RFC 9449) and `/mcp`
+   * refuses a built-in access token that is not. Personal `edum_*` tokens are unaffected. Absent,
+   * DPoP is each client's choice: a token request with a proof gets a bound token, one without a
+   * bearer token.
+   */
+  requireDpop?: boolean;
   /** Clock in milliseconds. */
   now?: () => number;
 }
 
 /** Built-in OAuth 2.1 HTTP handler + combined MCP bearer authenticator. */
 export interface BuiltInMcpOAuth extends McpAuthenticator {
-  /** As `authenticate`, with the OAuth client the access token was issued to (none for `edum_*`). */
-  authenticateWithGrant(token: string): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant }>;
+  /**
+   * As `authenticate`, with the OAuth client the access token was issued to (none for `edum_*`)
+   * and, for a DPoP-bound token, the key the request's proof proved.
+   */
+  authenticateWithGrant(token: string, presentation?: McpTokenPresentation): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant }>;
   /** Handles metadata, JWKS, DCR, `/oauth/authorize`, `/oauth/token` and `/oauth/revoke`. */
   fetch(request: Request): Promise<Response>;
   /** Lists registered OAuth clients for the Admin Management UI. */
@@ -557,7 +588,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
     return new Response(response.body, { status: response.status, headers });
   }
 
-  async function issueAccessToken(principalId: PrincipalId, clientId: string, delegationId: string, scope: string): Promise<{ accessToken: string; expiresIn: number }> {
+  async function issueAccessToken(principalId: PrincipalId, clientId: string, delegationId: string, scope: string, jkt: string | undefined): Promise<{ accessToken: string; expiresIn: number }> {
     const key = await signingKey();
     const iat = Math.floor(now() / 1000);
     const exp = iat + BUILTIN_ACCESS_TOKEN_SECONDS;
@@ -570,6 +601,8 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       delegation_id: delegationId,
       iat,
       exp,
+      // RFC 9449 §6: a DPoP-bound token names its key; only a proof signed by it may present it.
+      ...(jkt === undefined ? {} : { cnf: { jkt } }),
     })
       .setProtectedHeader({ alg: "ES256", typ: "at+jwt", kid: key.kid })
       .sign(key.privateKey);
@@ -848,8 +881,24 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
     return undefined;
   }
 
+  /** RFC 9449 §5 error answer from the token endpoint. */
+  const invalidDpopProof = () => jsonResponse({ error: "invalid_dpop_proof" }, 400);
+
   async function handleToken(request: Request): Promise<Response> {
     if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+    // The proof is checked before the body or any grant, so a bad proof burns no code or refresh token.
+    const proof = request.headers.get(DPOP_HEADER);
+    let proofJkt: string | undefined;
+    if (proof !== null) {
+      try {
+        proofJkt = await verifyDpopProof({ proof, method: request.method, url: `${origin}${new URL(request.url).pathname}`, replay: options.storage, now: now() });
+      } catch {
+        return invalidDpopProof();
+      }
+    } else if (options.requireDpop === true) {
+      return invalidDpopProof();
+    }
+    const tokenType = proofJkt === undefined ? "Bearer" : DPOP_AUTH_SCHEME;
     const params = await readTokenParams(request);
     if (params === undefined) return jsonResponse({ error: "invalid_request" }, 400);
 
@@ -885,8 +934,9 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       if (!active || delegation === undefined || !delegationInForce(delegation, new Date(now()))) {
         return jsonResponse({ error: "invalid_grant" }, 400);
       }
-      const { accessToken, expiresIn } = await issueAccessToken(stored.principalId, stored.clientId, delegation.id, stored.scope);
+      const { accessToken, expiresIn } = await issueAccessToken(stored.principalId, stored.clientId, delegation.id, stored.scope, proofJkt);
       const refreshToken = `edur_${randomHex(32)}`;
+      // RFC 9449 §5: a public client's refresh token is bound to the key the code exchange proved.
       await options.storage.putRefreshToken(await sha256Hex(refreshToken), {
         clientId: stored.clientId,
         principalId: stored.principalId,
@@ -894,10 +944,11 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
         resource: stored.resource,
         scope: stored.scope,
         expiresAt: Date.parse(delegation.expiresAt),
+        ...(proofJkt === undefined ? {} : { jkt: proofJkt }),
       });
       return jsonResponse({
         access_token: accessToken,
-        token_type: "Bearer",
+        token_type: tokenType,
         expires_in: expiresIn,
         refresh_token: refreshToken,
         scope: stored.scope,
@@ -916,6 +967,12 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
         if (replayed !== undefined) await revokeDelegation(replayed.principalId, replayed.delegationId);
         return jsonResponse({ error: "invalid_grant" }, 400);
       }
+      if (stored.jkt !== undefined && proofJkt !== stored.jkt) {
+        // Presented without the bound key: put it back, so a thief without the key cannot burn
+        // the holder's refresh token, and refuse.
+        await options.storage.putRefreshToken(refreshHash, stored);
+        return invalidDpopProof();
+      }
       if (stored.expiresAt <= now() || stored.clientId !== clientId) {
         return jsonResponse({ error: "invalid_grant" }, 400);
       }
@@ -925,7 +982,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       if (!active || delegation === undefined || !delegationInForce(delegation, new Date(now()))) {
         return jsonResponse({ error: "invalid_grant" }, 400);
       }
-      const { accessToken, expiresIn } = await issueAccessToken(stored.principalId, stored.clientId, delegation.id, stored.scope);
+      const { accessToken, expiresIn } = await issueAccessToken(stored.principalId, stored.clientId, delegation.id, stored.scope, proofJkt);
       const nextRefresh = `edur_${randomHex(32)}`;
       await options.storage.putRefreshToken(await sha256Hex(nextRefresh), {
         ...stored,
@@ -933,7 +990,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       });
       return jsonResponse({
         access_token: accessToken,
-        token_type: "Bearer",
+        token_type: tokenType,
         expires_in: expiresIn,
         refresh_token: nextRefresh,
         scope: stored.scope,
@@ -970,10 +1027,12 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
    * As `authenticate`, with the access token's client, scopes and expiry for binding an Attest
    * mandate chain. A personal `edum_*` token has no OAuth client, so it carries no grant.
    */
-  async function authenticateWithGrant(token: string): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant }> {
+  async function authenticateWithGrant(token: string, presentation?: McpTokenPresentation): Promise<{ principal: VerifiedPrincipal; grant?: VerifiedClientGrant }> {
     const at = new Date(now());
-    // 1. Scoped personal bearer token (`edum_*`) minted in the Management UI.
+    const asDpop = presentation?.scheme === DPOP_AUTH_SCHEME;
+    // 1. Scoped personal bearer token (`edum_*`) minted in the Management UI: a bearer token only.
     if (token.startsWith(MCP_BEARER_TOKEN_PREFIX)) {
+      if (asDpop) throw unauthenticated();
       const record = await options.mcpTokens.findByDigest(await sha256Hex(token));
       if (
         record === undefined ||
@@ -1018,14 +1077,34 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
     } catch {
       if (options.externalAuthenticator !== undefined) {
         const external = options.externalAuthenticator;
-        return external.authenticateWithGrant !== undefined
-          ? external.authenticateWithGrant(token)
-          : { principal: await external.authenticate(token) };
+        if (external.authenticateWithGrant !== undefined) return external.authenticateWithGrant(token, presentation);
+        // An authenticator that cannot check a proof is never handed a DPoP presentation.
+        if (asDpop) throw unauthenticated();
+        return { principal: await external.authenticate(token) };
       }
       throw unauthenticated();
     }
 
-    const { sub, iat, exp, aud, scope, client_id: clientId, delegation_id: delegationId } = jwtPayload;
+    const { sub, iat, exp, aud, scope, client_id: clientId, delegation_id: delegationId, cnf } = jwtPayload;
+    // RFC 9449 §7.1: a DPoP-bound token is accepted only as `DPoP` with a proof by its key, over
+    // this request and this token; an unbound one only as `Bearer`.
+    let keyThumbprint: string | undefined;
+    if (cnf !== undefined) {
+      const jkt = (cnf as { jkt?: unknown } | null)?.jkt;
+      if (typeof jkt !== "string" || !asDpop) throw unauthenticated();
+      if (presentation?.proof === undefined) throw new DpopProofError();
+      keyThumbprint = await verifyDpopProof({
+        proof: presentation.proof,
+        method: presentation.method,
+        url: presentation.url,
+        accessToken: token,
+        jkt,
+        replay: options.storage,
+        now: now(),
+      });
+    } else if (asDpop || options.requireDpop === true) {
+      throw unauthenticated();
+    }
     const nowSeconds = now() / 1000;
     if (
       typeof sub !== "string" || sub === "" ||
@@ -1056,7 +1135,14 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
     if (matching.length !== 1 || matching[0]!.id !== delegationId) throw unauthenticated();
     return {
       principal: { districtId: options.districtId, principalId: person.id, delegationId: matching[0]!.id },
-      grant: { issuer: origin, clientId, audience: resource, scopes: scope.split(" ").filter(Boolean), expiresAt: exp * 1000 },
+      grant: {
+        issuer: origin,
+        clientId,
+        audience: resource,
+        scopes: scope.split(" ").filter(Boolean),
+        expiresAt: exp * 1000,
+        ...(keyThumbprint === undefined ? {} : { keyThumbprint }),
+      },
     };
   }
 
@@ -1102,7 +1188,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
           headers: {
             "access-control-allow-origin": reqOrigin,
             "access-control-allow-methods": "GET, POST",
-            "access-control-allow-headers": "content-type, authorization",
+            "access-control-allow-headers": "content-type, authorization, dpop",
             "vary": "Origin",
           },
         });
@@ -1124,6 +1210,8 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
           client_id_metadata_document_supported: true,
           // RFC 9207: every authorization response, errors included, carries `iss`.
           authorization_response_iss_parameter_supported: true,
+          // RFC 9449 §5.1: a token request with a DPoP proof gets a token bound to its key.
+          dpop_signing_alg_values_supported: [...DPOP_SIGNING_ALGORITHMS],
         }));
       }
       if (url.pathname === "/.well-known/jwks.json") {

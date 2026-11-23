@@ -89,9 +89,18 @@ with — and never weaken — EducateOS's existing guarantees.
   `challenge`/`approval_required` queues the call (even a read) with `autoApprovable: false`; nothing
   widens. Action `workshop.mcp.<tool>` (the reviewed canonical key for Gatekeeper's `mcp-tool`
   catalog binding `tool:<name>`), resource `mcp:<host><path>`, purpose `mcp.tool.read|write`; tool
-  arguments are never sent. The subject is the Worker's PEP credential, because the Workshop gives a
-  gatekeeper no verified user identity; per-user subjects would need a kernel API change. The
-  protocol client is reimplemented narrowly in `mcp-shared` rather than importing
+  arguments are never sent. The Worker's PEP credential authenticates every request. For per-user
+  decisions the kernel issues **user assertions**: `ApprovalQueue.getUserAssertion()` (and a third
+  `applyAction` argument at apply time) returns a 60-second ES256 JWS, `typ` `workshop-user+jwt`,
+  with `sub` the workspace owner's opaque Workshop user ID (no name or email), `aud` the
+  connector's vendor id, and a `jti`, signed with the deployment's `USER_ASSERTION_SIGNING_KEY` and
+  published as a JWKS at `/api/user-assertion/jwks`. It is issued only to vendors the deployment
+  lists in `USER_ASSERTION_AUDIENCES` (env vars, so neither a gatekeeper nor an admin session can
+  turn it on), names a user without granting anything, and is accepted nowhere in the Workshop.
+  The connectors send it in a `workshop-user-assertion` header (and as the AuthZEN subject), never
+  log it, and refuse a call if the Workshop fails to give one. Gatekeeper must verify it in its
+  trusted-PEP `authenticate` port to decide per user; that wiring is Gatekeeper's, not this repo's.
+  The protocol client is reimplemented narrowly in `mcp-shared` rather than importing
   `@educateos/policy`, keeping the generic Workshop library free of EducateOS contracts.
 
 ### 3. Attest `@attest/mandates` for exact approvals + `DistrictClrIssuer` (ADR-0009)
@@ -109,14 +118,43 @@ with — and never weaken — EducateOS's existing guarantees.
   salted hashed SIS/OneRoster IDs (L3), W3C Bitstring Status Lists (131,072+ entries), `partial: true`,
   and an `exportAttestEducationAssertions` method for privacy-preserving presentations. Unaudited
   ZK circuits and mainnet blockchain writes remain strictly out of the classroom critical path.
+- `AttestMandateGate` verifies `_meta["attest.mandates"]` chains on district `/mcp` tool calls and
+  intersects them with the verified OAuth grant (`assertOAuthMandateIntersection`).
+  - **Holder key via DPoP.** The district's built-in authorization server supports RFC 9449: a
+    token request with a DPoP proof gets an access token bound to the proof's key (`cnf.jkt`,
+    `token_type: DPoP`), its refresh token is bound to the same key, and `/mcp` accepts such a token
+    only as `Authorization: DPoP` with a fresh proof over this request and token (`htm`, `htu`,
+    `ath`, `iat` within 60 s back and 30 s ahead, `jti` single use per key in the district Durable
+    Object). The proven `jkt` travels in `VerifiedClientGrant.keyThumbprint`, and the gate requires
+    the leaf mandate's `delegate.keyThumbprint` to equal it, which is the holder binding
+    `@attest/mandates/oauth` expects ("sender key from fully verified RFC 9449 DPoP proof"). DPoP
+    is optional per client unless `mcp.requireDpop` is set; a bearer token keeps the documented
+    `client_id`-only binding. Nathan rejects `cnf`, and external issuers' tokens are checked as
+    bearer tokens, so those modes stay `client_id`-bound; both refuse a `DPoP` presentation and a
+    token carrying `cnf`. Server nonces (§8) and `dpop_jkt` (§10) are not implemented.
+  - **Live revocation.** Mandate status is digest-bound, as in `@attest/mandates` `LocalStatusRegistry`,
+    but the district is its own authority: an `agent-mandate` resource kind and a district-stored
+    revocation list (`educateos_agent_mandate_revocations`, one row per digest: who, when, and
+    `subject` or `admin`; never the mandate), read by the gate on every mandated call (one
+    primary-key lookup; a failed read refuses as `status_unavailable`). `revokedDigests` in
+    configuration remains a seed. Authorization is two policy rules: `agent-mandate.subject.revoke`
+    lets a staff member, over `http`, revoke a mandate they own, and ownership is only known when
+    the mandate's payload is shown (`POST /api/teacher/mcp/mandates/revoke` with the JWS), so a
+    digest alone can never prove whose a mandate is; the signature need not verify, since the
+    digest commits to the payload and a forged payload revokes only itself.
+    `admin.agent-mandates.manage` lets a district admin revoke any digest and list revocations
+    (`/api/admin/mcp/mandates/*`). Each decision is the content-free audit record, with the digest
+    as resource ID. Revocation is final. `agent-mandate` is not a delegable kind.
 - The district Worker wires it in as an opt-in (`DISTRICT_CONFIG.clr` plus the `CLR_SIGNING_KEY`
   and `CLR_RETIRED_KEYS` secrets, `packages/educateos-district-worker/src/clr.ts`): a student takes
   their CLR with `student.exportClr`, authorized exactly as their archive export is; a district
   administrator revokes one with `admin.revokeClr`, audited; and the district publishes
   `/.well-known/did.json`, `/credentials/issuer`, `/credentials/jwks.json` and the signed status
-  list `/credentials/status/1` on its own origin. Credentials are EdDSA VC-JWTs rather than
-  ADR-0009's recommended `eddsa-rdfc-2022` proofs, and only A1 course completions are asserted so
-  far; ADR-0009's "Implementation" section lists what departs from its recommendation.
+  list `/credentials/status/1` on its own origin. Credentials are EdDSA VC-JWTs by default, or
+  carry ADR-0009's recommended `eddsa-rdfc-2022` embedded proofs on request; they assert A1 course
+  completions and teacher-approved A2 competency attainments; and a minor's guardian requests and
+  holds theirs (`guardian.childClr`). ADR-0009's "Implementation" section lists what still departs
+  from its recommendation.
 
 ## Consequences
 
@@ -160,4 +198,5 @@ with — and never weaken — EducateOS's existing guarantees.
     `DecisionRootAnchor` port to fill.
   - The separate external MCP Worker (`@educateos/external-mcp`) keeps its own storage and does not
     keep a ledger.
-- No changes are required in `packages/workshop-backend` or `packages/workshop-shared`.
+- The only kernel change is the opt-in user assertion above (`workshop-shared` `gatekeeper.ts`,
+  `workshop-backend` `user-assertion.ts`); with its two env vars unset the kernel behaves as before.

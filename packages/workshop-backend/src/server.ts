@@ -19,7 +19,7 @@ import { deploymentOutputForBlueprint, listFormatOffers, readAdminConfig } from 
 
 // Re-export the optional-feature Durable Objects + entrypoints so they can be bound in wrangler.
 export { PendingLogin, LoginConnectCallbackImpl };
-import { GatekeeperUiFrame, GatekeeperUserSelection } from "@gadgets/workshop-shared/gatekeeper";
+import { GatekeeperUiFrame, GatekeeperUserSelection, USER_ASSERTION_JWKS_PATH } from "@gadgets/workshop-shared/gatekeeper";
 import { DecisionModelGatekeeper, LanguageModelGatekeeper } from "./ai-models";
 import { getGatewayModels } from "./ai-gateway.js";
 import { AdminSettings, AdminApiImpl } from "./admin-settings.js";
@@ -36,6 +36,7 @@ import { handleClientErrorRequest } from "./client-errors.js";
 import { verifyCfAccessJwt } from "./access.js";
 import { resolveUiFeatureFlags } from "./feature-flags";
 import { serveSiteLogo, SITE_LOGO_PATH } from "./site-logo.js";
+import { serveUserAssertionJwks } from "./user-assertion.js";
 import { publicBasePath, workshopRequestPath } from "./public-path.js";
 import { resolveSchoolContext } from "./school-context.js";
 import type { SchoolContextResolution } from "@gadgets/workshop-shared/school-context";
@@ -1084,6 +1085,10 @@ export default {
     if (pathname === VERSION_PATH && req.method === "GET") {
       return Response.json({ version: backendVersion(env) ?? null },
           { headers: { "Cache-Control": "no-store" } });
+    }
+
+    if (pathname === USER_ASSERTION_JWKS_PATH && req.method === "GET") {
+      return serveUserAssertionJwks(env);
     }
 
     if (pathname === SITE_LOGO_PATH) {

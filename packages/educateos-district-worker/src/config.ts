@@ -31,6 +31,12 @@ export const BuiltInDistrictMcpSettings = z.strictObject({
   allowDrafts: z.boolean().default(true),
   /** Exact browser origins allowed to call `/mcp`. Absent, only clients that send no Origin. */
   allowedOrigins: z.array(HttpsOrigin).max(30).optional(),
+  /**
+   * When true, the token endpoint issues only DPoP-bound access tokens (RFC 9449) and `/mcp`
+   * refuses a built-in OAuth access token that is not. Absent or false, DPoP is each client's
+   * choice. Personal `edum_*` tokens are bearer tokens either way.
+   */
+  requireDpop: z.boolean().optional(),
 });
 
 /**
@@ -138,8 +144,9 @@ const Base64UrlCoordinate = z.string().regex(/^[A-Za-z0-9_-]{43}$/, "expected a 
  * Optional Attest agent mandate enforcement on `/mcp` tool calls (ADR-0017). A client may send a
  * root-first chain of `attest.agent-mandate/v1` JWS in `_meta["attest.mandates"]`; it is verified
  * against these keys and can only narrow what the caller's token and delegation already allow.
- * There is no live status service: a mandate is active until its `validUntil` unless its payload
- * digest is in `revokedDigests`.
+ * A mandate is active until its `validUntil` unless its payload digest is revoked: in
+ * `revokedDigests`, or in the district's live revocation list (`/api/teacher/mcp/mandates/revoke`,
+ * `/api/admin/mcp/mandates/revoke`), which every mandated call reads.
  */
 export const DistrictAttestMandateSettings = z.strictObject({
   /** Public ES256 (P-256) keys trusted to sign mandates. */
@@ -164,7 +171,10 @@ export const DistrictAttestMandateSettings = z.strictObject({
     .refine((keys) => new Set(keys.map((k) => `${k.issuer} ${k.kid}`)).size === keys.length, "issuer and kid pairs repeat"),
   /** When true, every `/mcp` tool call must carry a valid chain. Either way, a chain sent is enforced. */
   require: z.boolean().default(false),
-  /** Payload digests (lowercase SHA-256 hex) of revoked mandates. */
+  /**
+   * Payload digests (lowercase SHA-256 hex) of revoked mandates: a deployment seed, honoured
+   * beside the live revocation list. Removing a digest here does not un-revoke a live revocation.
+   */
   revokedDigests: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(1000).optional(),
 });
 
@@ -211,6 +221,17 @@ export const DistrictClrSettings = z.strictObject({
   origin: HttpsOrigin,
   /** The issuer's display name. Defaults to the district's name in its directory. */
   issuerName: z.string().trim().min(1).max(200).optional(),
+  /**
+   * Who requests a learner's CLR (ADR-0009: below the district's self-consent age, the guardian).
+   * EducateOS holds no ages, so the district's guardian relationships say who is a minor: one that
+   * is active and records that the guardian needs no consent from the student (`not-required`).
+   *
+   * - `eligible-learners` (the default, when absent): every learner not so recorded requests their own; a
+   *   minor's guardian requests theirs (`guardian.childClr`).
+   * - `none`: only a minor's guardian requests one; no learner does. For a district all of whose
+   *   learners are below its self-consent age.
+   */
+  selfService: z.enum(["eligible-learners", "none"]).optional(),
 });
 
 /**
