@@ -11,6 +11,8 @@ export type FundingReport = RouteResponse<"admin.aiFunding">["report"];
 export type PoolStatus = FundingReport["pools"][number];
 /** How close a pool is to its allocation. */
 export type BudgetThreshold = PoolStatus["threshold"];
+/** The AI call guard's own pools this month, when it runs for the district. */
+export type GuardFunding = NonNullable<RouteResponse<"admin.aiFunding">["guard"]>;
 
 /**
  * An amount in nanodollars as exact dollars: at least two decimal places, and as many more as it

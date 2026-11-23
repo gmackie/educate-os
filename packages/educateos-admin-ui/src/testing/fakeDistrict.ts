@@ -291,6 +291,21 @@ function syncPreview(issues: { severity: "error" | "warning"; file?: string; row
   return { ...rosterPreview(), canApply: !issues.some((issue) => issue.severity === "error"), issues };
 }
 
+/** The AI call guard's own pools: a $40 Workshop pool, 75% used, and its $6 moderation reserve. */
+const GUARD_FUNDING = {
+  period: "2026-10",
+  pools: [
+    {
+      poolId: "fpl_fk-workshop", name: "Workshop teachers", purpose: "personal", scope: { level: "district", districtId: "dst_fake" },
+      monthlyAllocationUsdNano: "40000000000", chargedUsdNano: "30000000000", heldUsdNano: "0", remainingUsdNano: "10000000000", utilizationPercent: 75, threshold: "info",
+    },
+    {
+      poolId: "fpl_fk-guard-safety", name: "Workshop moderation", purpose: "safety", scope: { level: "district", districtId: "dst_fake" },
+      monthlyAllocationUsdNano: "6000000000", chargedUsdNano: "0", heldUsdNano: "0", remainingUsdNano: "6000000000", utilizationPercent: 0, threshold: "none",
+    },
+  ],
+};
+
 const totals = (requests: number, cents: number) => ({
   requests, inputTokens: requests * 200, outputTokens: requests * 100, cacheReadTokens: 0, cacheWriteTokens: 0, attempts: requests, unknownCostRequests: 0,
   usageUsdNano: String(cents * 10_000_000), adjustmentUsdNano: "0", totalUsdNano: String(cents * 10_000_000),
@@ -349,6 +364,11 @@ function poolStatus(pool: FakePool) {
 export interface FakeDistrictOptions {
   /** Whether the district has Cloudflare account facts, and so a net estimate. Defaults to false. */
   netEstimate?: boolean;
+  /**
+   * Whether the AI call guard runs for the district, so funding and projection carry its Workshop
+   * pools and usage its refusals. Defaults to false.
+   */
+  aiGuard?: boolean;
   /** Who owns the directory: the roster (the default) or EducateOS, as for a co-op with no roster. */
   authority?: "oneroster" | "local";
   /**
@@ -691,9 +711,20 @@ export function fakeDistrict(options: FakeDistrictOptions = {}): FakeDistrict {
         byPool: { "fpl_fk-courses": totals(35, 760) },
         byModel: { "cloudflare/synthetic-model": totals(41, 860) },
         unattributed: totals(0, 0),
+        ...(options.aiGuard === true ? {
+          refusals: {
+            period: "2026-10",
+            district: { total: 9, byReason: { ledger_principal_cap_reached: 4, output_moderation_block: 2, unknown_principal: 3 } },
+            byPrincipal: {
+              "prn_fk-student-301": { total: 5, byReason: { ledger_principal_cap_reached: 4, output_moderation_block: 1 } },
+              "prn_fk-student-302": { total: 1, byReason: { output_moderation_block: 1 } },
+            },
+            unattributed: { total: 3, byReason: { unknown_principal: 3 } },
+          },
+        } : {}),
       } as never;
     },
-    "admin.aiFunding": () => funding() as never,
+    "admin.aiFunding": () => ({ ...funding(), ...(options.aiGuard === true ? { guard: GUARD_FUNDING } : {}) }) as never,
     "admin.aiCostSummary": () => ({
       period: "2026-10",
       requests: 44,
@@ -726,6 +757,15 @@ export function fakeDistrict(options: FakeDistrictOptions = {}): FakeDistrict {
         { poolId: "fpl_fk-personal", name: "Personal AI", purpose: "personal", monthlyAllocationUsdNano: "5000000000", monthToDateUsdNano: "500000000", projectedUsdNano: "3351351352", projectedUtilizationPercent: 67.02, flagged: false },
         { poolId: "fpl_fk-safety", name: "Safety reserve", purpose: "safety", monthlyAllocationUsdNano: "3000000000", monthToDateUsdNano: "114000", projectedUsdNano: "764109", projectedUtilizationPercent: 0.02, flagged: false },
       ],
+      ...(options.aiGuard === true ? {
+        guard: {
+          period: "2026-10", asOf: "2026-10-05T15:00:00.000Z", elapsedDays: 4.625, monthDays: 31, warningPercent: 80,
+          pools: [
+            { poolId: "fpl_fk-workshop", name: "Workshop teachers", purpose: "personal", monthlyAllocationUsdNano: "40000000000", monthToDateUsdNano: "30000000000", projectedUsdNano: "201081081082", projectedUtilizationPercent: 502.7, flagged: true },
+            { poolId: "fpl_fk-guard-safety", name: "Workshop moderation", purpose: "safety", monthlyAllocationUsdNano: "6000000000", monthToDateUsdNano: "0", projectedUsdNano: "0", projectedUtilizationPercent: 0, flagged: false },
+          ],
+        },
+      } : {}),
     }) as never,
     "admin.updateFundingPools": (input) => {
       const body = input.body as { allocations: { poolId: string; monthlyAllocationCents: number }[]; expectedRevisionId?: string };
