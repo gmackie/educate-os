@@ -84,6 +84,13 @@ export const ResourceKind = z.enum([
   "quiz",
   /** One student's attempt at a quiz, owned by that student (SCHO-191): their answers and how they scored. `course`. */
   "quiz-attempt",
+  /**
+   * A teacher's record that one student attained one of the district's approved competencies in an
+   * offering (ADR-0009 A2), naming its evidence by ID only. Owned by the student, `course`. A
+   * suggestion (an agent's, a co-teacher's) is kept but counts for nothing until a teacher of the
+   * offering approves it directly.
+   */
+  "competency-attainment",
   "learning-resource",
   /**
    * A standards framework release a district approves for use (SCHO-220): the learning goals its

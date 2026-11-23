@@ -7,7 +7,16 @@ import { importJWK, SignJWT, type JWK } from "jose";
 import { describe, expect, it } from "vitest";
 import { NORTHFIELD } from "@educateos/fixtures";
 import { attestSha256Hex } from "@educateos/policy";
-import { decodeBitstringStatusList, statusBitSet, verifyClrVcJwt, type ClrPublicKey } from "@educateos/portability";
+import {
+  CLR_JSONLD_CONTEXTS,
+  decodeBitstringStatusList,
+  ed25519PublicKeyFromMultibase,
+  statusBitSet,
+  verifyClrVcJwt,
+  verifyEddsaRdfc2022Proof,
+  type ClrPublicKey,
+  type JsonLdDocument,
+} from "@educateos/portability";
 import { ROUTES, routePath, type RouteName } from "@educateos/district-app/routes";
 import { ACCESS_AUDIENCE, ACCESS_ISSUER, CLR_KID, CLR_ORIGIN } from "./fixtures.ts";
 
@@ -130,6 +139,34 @@ describe("Comprehensive Learner Records (ADR-0009)", () => {
       expect.objectContaining({ ruleId: "admin.district.credentials", effect: "allow" }),
       expect.objectContaining({ ruleId: "admin.clr.revoked", resourceId: vc.id }),
     ]));
+  });
+
+  it("signs an embedded eddsa-rdfc-2022 proof in workerd when asked, verifiable against the published issuer profile", async () => {
+    await district().seedClrRecords(NF.amara, AMARA_SOURCED_ID, NF.bioSpring, NF.morganLee);
+    const issued = await call(NF.amara, "student.exportClr", { mediaType: "application/vc+ld+json" });
+    expect(issued.status).toBe(201);
+    const body = ROUTES["student.exportClr"].response.parse(issued.body);
+    expect(body.mediaType).toBe("application/vc+ld+json");
+    const clr = JSON.parse(body.credential) as JsonLdDocument & { proof: { cryptosuite: string; verificationMethod: string }; credentialSubject: { verifiableCredential: JsonLdDocument[] } };
+    expect(clr.proof).toMatchObject({ cryptosuite: "eddsa-rdfc-2022", verificationMethod: `${CLR_ORIGIN}/credentials/issuer#${CLR_KID}` });
+
+    // A verifier dereferences the verification method through the issuer profile the district serves.
+    const profile = await (await publicGet("/credentials/issuer")).json() as {
+      verificationMethod: { id: string; type: string; controller: string; publicKeyMultibase: string }[];
+      assertionMethod: string[];
+    };
+    expect(profile.verificationMethod.map((m) => [m.id, m.type, m.controller])).toEqual([
+      [`${CLR_ORIGIN}/credentials/issuer#${CLR_KID}`, "Multikey", `${CLR_ORIGIN}/credentials/issuer`],
+      [`${CLR_ORIGIN}/credentials/issuer#test-clr-2025`, "Multikey", `${CLR_ORIGIN}/credentials/issuer`],
+    ]);
+    const resolveKey = async (id: string) => {
+      const method = profile.verificationMethod.find((m) => m.id === id && profile.assertionMethod.includes(id));
+      return method === undefined ? undefined : ed25519PublicKeyFromMultibase(method.publicKeyMultibase);
+    };
+    expect(await verifyEddsaRdfc2022Proof(clr, resolveKey, CLR_JSONLD_CONTEXTS)).toMatchObject({ valid: true });
+    expect(clr.credentialSubject.verifiableCredential).toHaveLength(1);
+    expect(await verifyEddsaRdfc2022Proof(clr.credentialSubject.verifiableCredential[0]!, resolveKey, CLR_JSONLD_CONTEXTS)).toMatchObject({ valid: true });
+    expect(body.credential).not.toContain(AMARA_SOURCED_ID);
   });
 
   it("gives another student nothing of anyone else's, and refuses staff", async () => {

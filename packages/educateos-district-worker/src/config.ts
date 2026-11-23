@@ -221,6 +221,17 @@ export const DistrictClrSettings = z.strictObject({
   origin: HttpsOrigin,
   /** The issuer's display name. Defaults to the district's name in its directory. */
   issuerName: z.string().trim().min(1).max(200).optional(),
+  /**
+   * Who requests a learner's CLR (ADR-0009: below the district's self-consent age, the guardian).
+   * EducateOS holds no ages, so the district's guardian relationships say who is a minor: one that
+   * is active and records that the guardian needs no consent from the student (`not-required`).
+   *
+   * - `eligible-learners` (the default, when absent): every learner not so recorded requests their own; a
+   *   minor's guardian requests theirs (`guardian.childClr`).
+   * - `none`: only a minor's guardian requests one; no learner does. For a district all of whose
+   *   learners are below its self-consent age.
+   */
+  selfService: z.enum(["eligible-learners", "none"]).optional(),
 });
 
 /**

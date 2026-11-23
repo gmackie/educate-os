@@ -209,6 +209,7 @@ import type { StudentArchiveManifest } from "@educateos/portability";
 import { ProductAnalyticsAdminBody, ProductAnalyticsClientBody } from "./product-analytics.ts";
 // From Google Classroom (SCHO-403)
 import { StudentClassroomGrades, TeacherClassroomGrades } from "./classroom-grades.ts";
+import { CompetencyAttainment, NewCompetencyAttainment } from "./competency-attainment.ts";
 
 /**
  * Which part of EducateOS a route belongs to. Student routes answer only student principals,
@@ -820,17 +821,26 @@ export type StudentArchiveBody = z.infer<typeof StudentArchiveBody>;
 
 // Comprehensive Learner Record (ADR-0009)
 
-/** The media type of a CLR 2.0 credential the district issues: a compact VC-JWT. */
+/** The media type of a CLR 2.0 credential secured as a compact VC-JWT, the default format. */
 export const CLR_MEDIA_TYPE = "application/vc+jwt";
 
+/** The media type of a CLR 2.0 credential secured with an embedded `eddsa-rdfc-2022` Data Integrity proof. */
+export const CLR_LD_MEDIA_TYPE = "application/vc+ld+json";
+
+/** What a CLR request asks for: the proof format, a compact VC-JWT unless it asks for an embedded proof. */
+export const ClrRequestBody = z.strictObject({
+  mediaType: z.enum([CLR_MEDIA_TYPE, CLR_LD_MEDIA_TYPE]).default(CLR_MEDIA_TYPE),
+});
+
 /**
- * A student's CLR 2.0 credential as the route answers it: the compact VC-JWT, signed by the
- * district, over the teacher-approved achievements of the archive it was issued from.
+ * A CLR 2.0 credential as the route answers it, signed by the district over the teacher-approved
+ * achievements of the learner it is about: the compact VC-JWT, or the JSON-LD credential with its
+ * embedded proof, as the request asked.
  */
 export const StudentClrBody = z.strictObject({
   fileName: z.string(),
-  mediaType: z.literal(CLR_MEDIA_TYPE),
-  /** The compact VC-JWT. */
+  mediaType: z.enum([CLR_MEDIA_TYPE, CLR_LD_MEDIA_TYPE]),
+  /** The compact VC-JWT, or the JSON text of the credential with its proof. */
   credential: z.string(),
 });
 /** A student's CLR. */
@@ -1646,7 +1656,7 @@ export const ROUTES = {
    * a CLR 2.0 credential over the teacher-approved achievements of the learner it is about. Only
    * ever the caller's. `unavailable` when the district has configured no issuer.
    */
-  "student.exportClr": route({ method: "POST", path: "/api/student/archive/clr", surface: "student", body: z.strictObject({}), response: StudentClrBody, status: 201 }),
+  "student.exportClr": route({ method: "POST", path: "/api/student/archive/clr", surface: "student", body: ClrRequestBody, response: StudentClrBody, status: 201 }),
 
   // Teacher: classes
   "teacher.listOfferings": route({ method: "GET", path: "/api/teacher/offerings", surface: "teacher", response: z.array(TeachingOfferingBody) }),
@@ -1692,6 +1702,25 @@ export const ROUTES = {
   "teacher.learningGoals": route({
     method: "GET", path: "/api/teacher/offerings/:offeringId/learning-goals", surface: "teacher",
     params: params({ offeringId: OfferingId }), response: LearningGoalsBody,
+  }),
+  // Competency attainment (ADR-0009 A2): the CLR's only `Competency` source. Recorded by a teacher of
+  // the class acting directly; anyone or anything else only suggests, and a suggestion counts once
+  // a teacher approves it. See competency-attainment.ts.
+  "teacher.competencyAttainments": route({
+    method: "GET", path: "/api/teacher/offerings/:offeringId/competency-attainments", surface: "teacher",
+    params: params({ offeringId: OfferingId }), response: z.array(CompetencyAttainment),
+  }),
+  "teacher.recordCompetencyAttainment": route({
+    method: "POST", path: "/api/teacher/offerings/:offeringId/competency-attainments", surface: "teacher", status: 201,
+    params: params({ offeringId: OfferingId }), body: NewCompetencyAttainment, response: CompetencyAttainment,
+  }),
+  "teacher.approveCompetencyAttainment": route({
+    method: "POST", path: "/api/teacher/offerings/:offeringId/competency-attainments/:attainmentId/approve", surface: "teacher",
+    params: params({ offeringId: OfferingId, attainmentId: z.uuid() }), body: NoBody, response: CompetencyAttainment,
+  }),
+  "teacher.withdrawCompetencyAttainment": route({
+    method: "POST", path: "/api/teacher/offerings/:offeringId/competency-attainments/:attainmentId/withdraw", surface: "teacher",
+    params: params({ offeringId: OfferingId, attainmentId: z.uuid() }), body: NoBody, response: CompetencyAttainment,
   }),
   "teacher.marketplacePacks": route({
     method: "GET", path: "/api/teacher/offerings/:offeringId/marketplace-packs", surface: "teacher",
@@ -2141,6 +2170,17 @@ export const ROUTES = {
   "guardian.childCourse": route({
     method: "GET", path: "/api/guardian/children/:studentId/offerings/:offeringId", surface: "guardian",
     params: params({ studentId: PrincipalId, offeringId: OfferingId }), response: GuardianCourseBody,
+  }),
+  /**
+   * A minor child's Comprehensive Learner Record, which their guardian requests and holds (ADR-0009):
+   * only through a guardian relationship in force that records the child as a minor (`consent:
+   * not-required`), and only with the achievements of classes whose official grades that
+   * relationship lets the guardian read, each decided and audited by the policy engine. It holds
+   * none of the child's work. `unavailable` when the district has configured no issuer.
+   */
+  "guardian.childClr": route({
+    method: "POST", path: "/api/guardian/children/:studentId/clr", surface: "guardian", status: 201,
+    params: params({ studentId: PrincipalId }), body: ClrRequestBody, response: StudentClrBody,
   }),
   "onboarding.previewGuardianInvitation": route({
     method: "POST", path: "/api/onboarding/guardian-invitations/preview", surface: "onboarding",

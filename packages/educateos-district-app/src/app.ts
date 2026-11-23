@@ -7,6 +7,7 @@ import { GadgetAssessmentSubmission, GadgetCheckpointSubmission, checkpointConte
 import {
   AuthorizationRequest,
   EducateOsError,
+  guardianRelationshipInForce,
   UnlinkedSignInError,
   type Action,
   type Authorizer,
@@ -80,9 +81,10 @@ import { installCourse, previewCourseInstall, readingsFetch, type CourseInstallS
 // District export (SCHO-364)
 import { buildDistrictExport } from "./district-export.ts";
 // Student archive (SCHO-371)
-import { DistrictStudentRecordSource, StudentArchiveExporter, validateArchive } from "@educateos/portability";
+import { DistrictStudentRecordSource, exportCredentialOnlyArchive, StudentArchiveExporter, validateArchive, type StudentArchiveExport } from "@educateos/portability";
 // Comprehensive Learner Record (ADR-0009)
-import { districtClrSubject, type DistrictClr } from "./clr.ts";
+import { districtClrSubject, holdsMinorsRights, type DistrictClr } from "./clr.ts";
+import { CompetencyAttainments } from "./competency-attainment.ts";
 // Operations (SCHO-263)
 // IT review (SCHO-376)
 import { decisionEntry, MAX_LEDGER_DECISION_IDS, MAX_SCREENING_ENTRIES, OUTCOME_EFFECTS, screeningEntries, signInCoverage, type DecisionPageBody, type SealedEpochBody, type SignInDeployment } from "./admin-review.ts";
@@ -813,6 +815,65 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     return exporter.exportStudentArchive(ctx.caller);
   }
 
+  /** The deployment's CLR issuance, or `unavailable` (ADR-0009). */
+  function requireClr(): DistrictClr {
+    if (options.clr === undefined) {
+      throw new EducateOsError("unavailable", "Comprehensive Learner Record export is not available: the district has not configured a credential issuer.");
+    }
+    return options.clr;
+  }
+
+  /**
+   * Issues `learner`'s CLR over `exported`, which must be the archive just exported about them, in
+   * the format asked for. With `offerings`, only achievements in those classes are offered.
+   */
+  async function issueClr(
+    ctx: RequestContext,
+    clr: DistrictClr,
+    exported: StudentArchiveExport,
+    learner: PrincipalId,
+    mediaType: "application/vc+jwt" | "application/vc+ld+json",
+    offerings?: ReadonlySet<OfferingId>,
+  ) {
+    const { bytes, manifest } = exported;
+    const archive = await validateArchive(bytes);
+    const issuer = clr.issuer(async (issued, subject) => {
+      if (issued.manifest.exportId !== manifest.exportId || subject !== manifest.subject) {
+        throw new EducateOsError("forbidden", "A credential is issued only over the archive just exported for its learner.");
+      }
+      return districtClrSubject(
+        ctx.snapshot,
+        await stores.rosterSources.load(),
+        (await stores.assessment.load()).state,
+        learner,
+        await stores.competencyAttainments.listForStudent(learner),
+        offerings,
+      );
+    });
+    const signed = await issuer.issue(archive, manifest.subject, { mediaType });
+    return {
+      fileName: `educateos-clr-${manifest.exportedAt.slice(0, 10)}.${signed.mediaType === CLR_MEDIA_TYPE ? "jwt" : "jsonld"}`,
+      mediaType: signed.mediaType,
+      credential: new TextDecoder().decode(signed.bytes),
+    };
+  }
+
+  /** The competency attainments of the district, decided as `ctx`'s caller (ADR-0009 A2). */
+  function competencyAttainmentsFor(ctx: RequestContext): CompetencyAttainments {
+    return new CompetencyAttainments({
+      store: stores.competencyAttainments,
+      policy: ctx.decider,
+      snapshot: ctx.snapshot,
+      assessment: async () => (await stores.assessment.load()).state,
+      approvedGoals: async (offeringId) => {
+        const offering = ctx.snapshot.offerings.find((o) => o.id === offeringId);
+        const course = ctx.snapshot.courses.find((c) => c.id === offering?.courseId);
+        return course === undefined ? [] : (await learningGoalsFor(catalog, course)).goals;
+      },
+      now,
+    });
+  }
+
   async function requireStudentLearning(ctx: RequestContext, studentId: PrincipalId, action: "read" | "configure" | "delete"): Promise<void> {
     await ctx.require(action, { kind: "learning-guidance", id: studentId, ownerPrincipalId: studentId, scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can manage student learning-record disposition.");
     if (!ctx.snapshot.principals.some((p) => p.id === studentId && p.kind === "student" && p.districtId === districtId)) throw new EducateOsError("not-found", "We couldn't find that student in this district.");
@@ -1475,26 +1536,22 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     // Comprehensive Learner Record (ADR-0009): the archive is exported exactly as above, so the
     // same surface and the same per-item decisions authorize it, and the issuer signs only over the
     // learner that archive is about, who is always the caller.
-    "student.exportClr": async (ctx) => {
-      const clr = options.clr;
-      if (clr === undefined) {
-        throw new EducateOsError("unavailable", "Comprehensive Learner Record export is not available: the district has not configured a credential issuer.");
-      }
-      const { bytes, manifest } = await exportStudentArchive(ctx);
-      const archive = await validateArchive(bytes);
+    // A learner the district records as a minor is refused: their guardian requests it
+    // (`guardian.childClr`), as ADR-0009 recommends.
+    "student.exportClr": async (ctx, { body }) => {
+      const clr = requireClr();
       const principalId = ctx.principal.principalId;
-      const issuer = clr.issuer(async (issued, subject) => {
-        if (issued.manifest.exportId !== manifest.exportId || subject !== manifest.subject) {
-          throw new EducateOsError("forbidden", "A credential is issued only over the archive just exported for its learner.");
-        }
-        return districtClrSubject(ctx.snapshot, await stores.rosterSources.load(), (await stores.assessment.load()).state, principalId);
-      });
-      const signed = await issuer.issue(archive, manifest.subject);
-      return {
-        fileName: `educateos-clr-${manifest.exportedAt.slice(0, 10)}.jwt`,
-        mediaType: CLR_MEDIA_TYPE,
-        credential: new TextDecoder().decode(signed.bytes),
-      };
+      const at = now();
+      const minor = clr.selfService === "none" || (await stores.guardianRelationships.listForStudent(principalId))
+        .some((r) => r.districtId === districtId && holdsMinorsRights(r, at));
+      if (minor) {
+        await stores.audit.record({
+          correlationId: ctx.correlationId, decidedAt: at.toISOString(), principalId, districtId, action: "export",
+          resourceKind: "principal", resourceId: principalId, channel: ctx.caller.channel, effect: "deny", reason: "no-matching-grant", ruleId: "clr.learner.guardian-held",
+        });
+        throw new EducateOsError("forbidden", "Your guardian requests your learner record for you.");
+      }
+      return issueClr(ctx, clr, await exportStudentArchive(ctx), principalId, body.mediaType);
     },
 
     // Teacher
@@ -1530,6 +1587,58 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
       const course = ctx.snapshot.courses.find((c) => c.id === offering.courseId);
       if (course === undefined) throw new EducateOsError("not-found", `offering ${params.offeringId} has no course.`);
       return learningGoalsFor(catalog, course);
+    },
+    // Competency attainment (ADR-0009 A2): see competency-attainment.ts.
+    "teacher.competencyAttainments": (ctx, { params }) => competencyAttainmentsFor(ctx).list(ctx.caller, params.offeringId),
+    "teacher.recordCompetencyAttainment": (ctx, { params, body }) => competencyAttainmentsFor(ctx).record(ctx.caller, params.offeringId, body),
+    "teacher.approveCompetencyAttainment": (ctx, { params }) =>
+      competencyAttainmentsFor(ctx).approve(ctx.caller, params.offeringId, params.attainmentId),
+    "teacher.withdrawCompetencyAttainment": (ctx, { params }) =>
+      competencyAttainmentsFor(ctx).withdraw(ctx.caller, params.offeringId, params.attainmentId),
+    // A minor's Comprehensive Learner Record, requested and held by their guardian (ADR-0009). The
+    // guardian's authority is a relationship in force that records the child as a minor; which
+    // classes' achievements it carries is decided per class by the policy engine, as a list of the
+    // child's official grades there (`guardian.child.read`), so the relationship's kinds and classes
+    // bound it exactly as they bound the guardian's reads. The archive holds none of the child's work.
+    "guardian.childClr": async (ctx, { params, body }) => {
+      const clr = requireClr();
+      const at = now();
+      const child = ctx.snapshot.principals.find((p) => p.id === params.studentId && p.kind === "student" && p.status === "active");
+      const holds = (await stores.guardianRelationships.listForGuardian(ctx.principal.principalId)).some((r) =>
+        r.districtId === districtId && r.studentPrincipalId === params.studentId && guardianRelationshipInForce(r, at) && holdsMinorsRights(r, at));
+      if (child === undefined || !holds) throw new EducateOsError("not-found", "We couldn't find that.");
+      const candidates = new Set([
+        ...ctx.snapshot.enrollments.filter((e) => e.principalId === child.id && e.role === "student").map((e) => e.offeringId),
+        ...(await stores.competencyAttainments.listForStudent(child.id)).map((a) => a.offeringId),
+      ]);
+      const readable = new Set<OfferingId>();
+      for (const offeringId of candidates) {
+        const offering = ctx.snapshot.offerings.find((o) => o.id === offeringId);
+        if (offering === undefined) continue;
+        const term = ctx.snapshot.terms.find((t) => t.id === offering.termId);
+        const { decision } = await ctx.decider.decide({
+          subject: ctx.subject,
+          action: "list",
+          resource: {
+            kind: "official-grade",
+            scope: { level: "offering", districtId: offering.districtId, schoolId: offering.schoolId, offeringId },
+            classification: "course",
+            ownerPrincipalId: child.id,
+          },
+          context: { channel: ctx.caller.channel, ...(term === undefined ? {} : { termState: term.state }) },
+        });
+        if (decision.effect === "allow") readable.add(offeringId);
+      }
+      const exported = await exportCredentialOnlyArchive({
+        mappings: stores.exportMappings, districtId, districtName: ctx.snapshot.district.name, learner: child.id, now: at,
+      });
+      const issued = await issueClr(ctx, clr, exported, child.id, body.mediaType, readable);
+      // Who requested whose credential, by IDs alone: nothing it asserts.
+      await stores.audit.record({
+        correlationId: ctx.correlationId, decidedAt: at.toISOString(), principalId: ctx.principal.principalId, districtId, action: "export",
+        resourceKind: "principal", resourceId: child.id, channel: ctx.caller.channel, effect: "allow", ruleId: "clr.guardian.issued",
+      });
+      return issued;
     },
     "teacher.marketplacePacks": async (ctx, { params }) => {
       // Offered to whoever may author the class's activities, which is what the templates are for.

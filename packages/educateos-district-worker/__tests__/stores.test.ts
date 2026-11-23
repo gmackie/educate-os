@@ -8,6 +8,7 @@ import { NORTHFIELD, RIVERBEND } from "@educateos/fixtures";
 import { DurableObjectAcademicStore } from "@educateos/academics/durable-object-store";
 import {
   DurableObjectArtifactRecordStore,
+  DurableObjectCompetencyAttainmentStore,
   DurableObjectBlobBucket,
   DurableObjectCourseContentStorage,
   DurableObjectDelegationStore,
@@ -647,6 +648,37 @@ describe("DurableObjectQuizStorage", () => {
       await store.commit(BIO, write(1, { quizzes: [quiz("qz_a")], attempts: [attempt("qza_1", "qz_a")] }), 0);
       state.storage.sql.exec("UPDATE educateos_quiz_attempts SET attempt_json = ?", JSON.stringify({ ...attempt("qza_1", "qz_a"), status: "graded" }));
       await expect(store.load(BIO)).rejects.toThrow(/do not match|does not match/);
+    });
+  });
+});
+
+describe("DurableObjectCompetencyAttainmentStore (ADR-0009 A2)", () => {
+  const record = (id: string, revision: number, status: "suggested" | "approved" | "withdrawn") => ({
+    id, revision, offeringId: "off_nf-eng9-fall-p3", studentPrincipalId: "prn_nf-student-amara",
+    competency: { frameworkKey: "ccss-ela", competencyUri: "urn:educateos:catalog:ccss-ela:W.9-10.1", code: "W.9-10.1", statement: "Write arguments." },
+    evidenceSubmissionIds: [], status,
+    proposed: { by: "prn_nf-teacher-chen", at: "2026-10-22T12:00:00.000Z", channel: "http" },
+    ...(status === "suggested" ? {} : { approved: { by: "prn_nf-teacher-rivera", at: "2026-10-22T13:00:00.000Z" } }),
+    ...(status === "withdrawn" ? { withdrawn: { by: "prn_nf-teacher-rivera", at: "2026-10-22T14:00:00.000Z" } } : {}),
+  }) as never;
+  const ID = "6f0e3a4a-0c1e-4c3b-9a55-1d0c2f3b4a5d";
+
+  it("keeps each record under its revision, refuses a stale commit, and lists by class and student", async () => {
+    const object = fresh();
+    await runInDurableObject(object, async (_instance, state) => {
+      const store = new DurableObjectCompetencyAttainmentStore(state.storage);
+      await store.commit(record(ID, 1, "suggested"), 0);
+      await expect(store.commit(record(ID, 1, "suggested"), 0)).rejects.toMatchObject({ code: "conflict" });
+      await store.commit(record(ID, 2, "approved"), 1);
+      await expect(store.commit(record(ID, 3, "withdrawn"), 1)).rejects.toMatchObject({ code: "conflict" });
+    });
+    await evictDurableObject(object);
+    await runInDurableObject(object, async (_instance, state) => {
+      const store = new DurableObjectCompetencyAttainmentStore(state.storage);
+      expect(await store.get(ID)).toMatchObject({ revision: 2, status: "approved" });
+      expect((await store.listForOffering("off_nf-eng9-fall-p3" as never)).map((r) => r.id)).toEqual([ID]);
+      expect((await store.listForStudent("prn_nf-student-amara" as never)).map((r) => r.status)).toEqual(["approved"]);
+      expect(await store.listForStudent("prn_nf-student-elena" as never)).toEqual([]);
     });
   });
 });

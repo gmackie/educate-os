@@ -158,6 +158,7 @@ import { DurableObjectPackageLibrary } from "@educateos/ocs/durable-object-libra
 import { LibraryCourse, OfferingCourseInstalls, type CourseLibrary, type CourseLibraryStore, type LibraryPolicies } from "./course-library.ts";
 // Student archive (SCHO-371)
 import type { ExportMapping, ExportMappingStore } from "@educateos/portability";
+import { COMPETENCY_ATTAINMENT_CONFLICT, CompetencyAttainment, type CompetencyAttainmentStore } from "./competency-attainment.ts";
 import type { ConfigRevisionStore, DistrictAppStores, FundingAllocationStore, RosterSourceStore, RosterSyncStore, WorkshopUserLinkStore } from "./stores.ts";
 // Communication (SCHO-189)
 import {
@@ -266,6 +267,8 @@ export const DISTRICT_TABLES = {
   familyLearners: "educateos_family_learners",
   practiceSessions: "educateos_practice_sessions",
   childSessions: "educateos_child_sessions",
+  // Competency attainment (ADR-0009 A2)
+  competencyAttainments: "educateos_competency_attainments",
 } as const;
 
 /** Thrown when a stored row cannot be read. Nothing is decided on state that cannot be read. */
@@ -1279,6 +1282,8 @@ export function durableDistrictStores(storage: DistrictSqlStorage, seed: Distric
     exportMappings: new DurableObjectExportMappingStore(storage),
     // Home learning (ADR-0016)
     homeLearning: new DurableObjectHomeLearningStore(storage),
+    // Competency attainment (ADR-0009 A2)
+    competencyAttainments: new DurableObjectCompetencyAttainmentStore(storage),
   };
 }
 
@@ -2859,6 +2864,65 @@ export class DurableObjectExportMappingStore implements ExportMappingStore {
         mapping.exportId, mapping.principalId, mapping.exportedAt, JSON.stringify(mapping),
       );
     });
+  }
+}
+
+// Competency attainment (ADR-0009 A2)
+
+/**
+ * A {@link CompetencyAttainmentStore} in a Durable Object's SQLite: one row per attainment under its
+ * revision, indexed by offering and student. Rows are never deleted; withdrawing one updates it.
+ */
+export class DurableObjectCompetencyAttainmentStore implements CompetencyAttainmentStore {
+  readonly #tables: Tables;
+
+  constructor(storage: DistrictSqlStorage) {
+    const table = DISTRICT_TABLES.competencyAttainments;
+    this.#tables = new Tables(storage, [
+      `CREATE TABLE IF NOT EXISTS ${table} (
+        id TEXT PRIMARY KEY, seq INTEGER NOT NULL, offering_id TEXT NOT NULL, student_id TEXT NOT NULL,
+        revision INTEGER NOT NULL, record_json TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS ${table}_offering ON ${table} (offering_id, seq)`,
+      `CREATE INDEX IF NOT EXISTS ${table}_student ON ${table} (student_id, seq)`,
+    ], []);
+  }
+
+  async get(id: string): Promise<CompetencyAttainment | undefined> {
+    return this.#tables.transaction((sql) => this.#rows(sql.exec(`SELECT record_json FROM ${DISTRICT_TABLES.competencyAttainments} WHERE id = ?`, id).toArray())[0]);
+  }
+
+  async listForOffering(offeringId: string): Promise<CompetencyAttainment[]> {
+    return this.#tables.transaction((sql) => this.#rows(sql.exec(`SELECT record_json FROM ${DISTRICT_TABLES.competencyAttainments} WHERE offering_id = ? ORDER BY seq`, offeringId).toArray()));
+  }
+
+  async listForStudent(studentPrincipalId: string): Promise<CompetencyAttainment[]> {
+    return this.#tables.transaction((sql) => this.#rows(sql.exec(`SELECT record_json FROM ${DISTRICT_TABLES.competencyAttainments} WHERE student_id = ? ORDER BY seq`, studentPrincipalId).toArray()));
+  }
+
+  async commit(next: CompetencyAttainment, expectedRevision: number): Promise<void> {
+    const parsed = CompetencyAttainment.parse(next);
+    const table = DISTRICT_TABLES.competencyAttainments;
+    this.#tables.transaction((sql) => {
+      const [row] = sql.exec(`SELECT revision, offering_id, student_id FROM ${table} WHERE id = ?`, parsed.id).toArray();
+      const stored = row === undefined ? 0 : Number(row.revision);
+      if (stored !== expectedRevision || parsed.revision !== expectedRevision + 1) throw new EducateOsError("conflict", COMPETENCY_ATTAINMENT_CONFLICT);
+      if (row === undefined) {
+        const [last] = sql.exec(`SELECT COALESCE(MAX(seq), 0) AS n FROM ${table}`).toArray();
+        sql.exec(
+          `INSERT INTO ${table} (id, seq, offering_id, student_id, revision, record_json) VALUES (?, ?, ?, ?, ?, ?)`,
+          parsed.id, Number(last?.n ?? 0) + 1, parsed.offeringId, parsed.studentPrincipalId, parsed.revision, JSON.stringify(parsed),
+        );
+      } else {
+        // A record's class and student never change, so neither does its row's index.
+        if (row.offering_id !== parsed.offeringId || row.student_id !== parsed.studentPrincipalId) throw new EducateOsError("conflict", COMPETENCY_ATTAINMENT_CONFLICT);
+        sql.exec(`UPDATE ${table} SET revision = ?, record_json = ? WHERE id = ?`, parsed.revision, JSON.stringify(parsed), parsed.id);
+      }
+    });
+  }
+
+  #rows(rows: readonly Record<string, unknown>[]): CompetencyAttainment[] {
+    return rows.map((row) => parseStored(CompetencyAttainment, row.record_json, `a row of ${DISTRICT_TABLES.competencyAttainments}`));
   }
 }
 

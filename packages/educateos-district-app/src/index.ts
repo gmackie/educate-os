@@ -37,3 +37,4 @@ export * from "./classroom-course.ts";
 export * from "./mcp-tokens.ts";
 export * from "./mandate-revocations.ts";
 export * from "./clr.ts";
+export * from "./competency-attainment.ts";

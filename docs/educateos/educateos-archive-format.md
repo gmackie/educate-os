@@ -292,9 +292,12 @@ EducateOS never builds a credential out of an archive's contents on its own.
 `DistrictClrIssuer` implements the seam for a district that configures it (`DISTRICT_CONFIG.clr`
 and the `CLR_SIGNING_KEY` secret, see the district Worker's README): `student.exportClr`
 (`POST /api/student/archive/clr`) exports the student's archive exactly as `student.exportArchive`
-does and returns an EdDSA-signed CLR 2.0 VC-JWT over the teacher-approved course completions of
-the learner it is about, identified by a salted hash of their roster `sourcedId`. The archive
-itself is unchanged and carries no credential.
+does and returns a CLR 2.0 credential over the teacher-approved course completions and competency
+attainments of the learner it is about, identified by a salted hash of their roster `sourcedId`:
+an EdDSA VC-JWT by default, or with `mediaType: "application/vc+ld+json"` a JSON-LD credential
+with embedded `eddsa-rdfc-2022` proofs. A learner the district records as a minor is refused; their
+guardian requests it with `guardian.childClr`, issued over an archive that holds only provenance.
+The archive itself is unchanged and carries no credential.
 
 ## Transfer to another district
 

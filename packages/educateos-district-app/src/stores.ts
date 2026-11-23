@@ -59,6 +59,7 @@ import { InMemoryMarketplacePackStore, type MarketplacePackStore } from "./marke
 import { InMemoryCourseLibraryStore, type CourseLibraryStore } from "./course-library.ts";
 // Student archive (SCHO-371)
 import { InMemoryExportMappingStore, type ExportMappingStore } from "@educateos/portability";
+import { InMemoryCompetencyAttainmentStore, type CompetencyAttainmentStore } from "./competency-attainment.ts";
 
 /**
  * A district's configuration revisions, oldest first. Only applied revisions are kept: a draft or
@@ -358,6 +359,9 @@ export interface DistrictAppStores {
   // Home learning (ADR-0016)
   /** Families, their children's practice and the child sessions of a community installation. */
   homeLearning: HomeLearningStore;
+  // Competency attainment (ADR-0009 A2)
+  /** Teachers' records of students' attained competencies, the CLR's only `Competency` source. */
+  competencyAttainments: CompetencyAttainmentStore;
 }
 
 /** In-memory stores for one district, seeded with its directory. */
@@ -430,5 +434,7 @@ export function inMemoryDistrictStores(directory: DistrictDirectorySnapshot): Di
     exportMappings: new InMemoryExportMappingStore(),
     // Home learning (ADR-0016)
     homeLearning: new InMemoryHomeLearningStore(),
+    // Competency attainment (ADR-0009 A2)
+    competencyAttainments: new InMemoryCompetencyAttainmentStore(),
   };
 }
