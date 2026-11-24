@@ -244,6 +244,10 @@ const playtrek: PackDefinition = {
   },
   config: z.strictObject({
     gradeBands: z.array(z.enum(["K-2", "3-5", "6-8", "9-12"])).min(1).default(["6-8"]),
+    // The district's PlayTrek registration, by ID rather than by name, so a tool that merely calls
+    // itself PlayTrek cannot satisfy `experience-catalog-loaded` (see probes.ts).
+    toolId: z.string().min(1).max(255).optional()
+      .meta({ title: "PlayTrek tool ID", description: "The client ID of the district's registered PlayTrek LTI tool." }),
   }),
   supportsAdvisory: false,
 };
