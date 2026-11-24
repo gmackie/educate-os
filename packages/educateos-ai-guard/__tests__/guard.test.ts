@@ -214,6 +214,7 @@ describe("beforeModelCall", () => {
       const descriptor = grades(USERS.educatorProceeds, ["Essay one", INJECTED, "Essay three"]);
       expect(await guard.beforeModelCall(descriptor)).toEqual({
         action: "proceed",
+        instructionsWhenToolResultsWithheld: expect.stringMatching(/never ask anyone to share the held material/i),
         withheldToolResults: [{ id: "submission-1", notice: TOOL_RESULT_INJECTION_NOTICE }],
       });
       expect(TOOL_RESULT_INJECTION_NOTICE).toMatch(/prompt injection/);
@@ -230,6 +231,15 @@ describe("beforeModelCall", () => {
       }
       await guard.afterModelCall({ callId: descriptor.callId, status: "completed", usage: { input: 1000, output: 500, cacheRead: 2000, cacheWrite: 0 } });
       expect((await ledger.request(descriptor.callId))?.settlement).toMatchObject({ chargedUsdNano: "11100000", hasUnknownCost: false });
+    });
+
+    it("supplies the conditional handoff when an educator's next step has no new tool results", async () => {
+      const { guard } = setup();
+      const step = grades(USERS.educatorProceeds, [], "Summarize the review");
+      expect(await guard.beforeModelCall(step)).toEqual({
+        action: "proceed",
+        instructionsWhenToolResultsWithheld: expect.stringMatching(/never ask anyone to share the held material/i),
+      });
     });
 
     it("withholds every held tool result, and names an injection only where Hall Monitor found one", async () => {
@@ -310,6 +320,7 @@ describe("beforeModelCall", () => {
       const { guard } = setup();
       expect(await guard.beforeModelCall(grades(USERS.educatorProceeds, [INJECTED, "hello [[down]]"]))).toEqual({
         action: "proceed",
+        instructionsWhenToolResultsWithheld: expect.stringMatching(/never ask anyone to share the held material/i),
         withheldToolResults: [{ id: "submission-0", notice: TOOL_RESULT_INJECTION_NOTICE }],
       });
     });

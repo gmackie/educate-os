@@ -327,6 +327,11 @@ alongside the gatekeepers and the backend's `AI_CALL_GUARD` is pointed at it.
   item. The notice never carries the held text. The Workshop replaces that message's whole content
   with the notice in this request and in every later request of the chat that replays it. The chat's
   history keeps the original, and the teacher can open it there.
+  - The guard supplies `instructionsWhenToolResultsWithheld` on educator calls that support
+    withholding. The Workshop adds this guidance to the model's final system message whenever
+    the request includes a held result, including on a later step. It directs the teacher to the
+    original and keeps the held material out of requests for follow-up. Workshops that support
+    only per-result withholding use the notices described above.
   - Screening goes on past a withheld tool result, so the call is still denied, as above, when any
     message the person typed (or a caller's system prompt) is held, or when any check, a tool
     result's included, returns `support`: a possible wellbeing concern stops the turn and says so.

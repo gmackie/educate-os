@@ -84,6 +84,11 @@ const deny = (reason: string, message: string): AiCallDecision => ({ action: "de
 const withhold = (reason: string, message: string): AiCallOutputDecision => ({ action: "withhold", reason, message });
 const RELEASE: AiCallOutputDecision = { action: "release" };
 
+// Trusted guidance for a request containing a screened tool result, including a replay.
+const EDUCATOR_HANDOFF = "District screening withheld material in this task. Leave that material for human review at its source. " +
+  "Never ask anyone to share the held material with you, in whole or in part, by any route. This includes offers in your final sentence or for a later conversation. " +
+  "Report only the hold and verified record details. Continue with the accessible work.";
+
 /** The text Hall Monitor evaluates for one message or response, in chunks it accepts. Attachments are skipped. */
 function textChunks(parts: AiCallMessagePart[]): string[] {
   const text = parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
@@ -281,6 +286,8 @@ export class AiCallGuardService {
       action: "proceed",
       ...(screenOutput ? { screenOutput } : {}),
       ...(coach ? { instructions: this.#config.coachingInstructions } : {}),
+      ...(languageModel && context.audience === "educator" && call.withholdsToolResults
+        ? { instructionsWhenToolResultsWithheld: EDUCATOR_HANDOFF } : {}),
       ...(withheld.length > 0 ? { withheldToolResults: withheld } : {}),
     };
   }
