@@ -51,6 +51,30 @@ turned on later without reseeding.
 The ClassLink and district OIDC sign-ins have no live identity provider. riverbend and lakeshore use
 the one-time PIN until one exists (SCHO-204, SCHO-211).
 
+### riverbend's LTI Platform (ADR-0018 phase 3, issue #491)
+
+riverbend is the one demo district that runs the LTI Platform, so outside tools (PlayTrek first) can
+be hosted in its LMS-lite classes. Its `DemoDistrictDeployment` sets `ltiPlatform: true`
+(`DEMO_LTI_PLATFORM_DISTRICTS` in `scripts/production/demo-districts.ts`), which puts
+`LTI_PLATFORM: "on"` into `wrangler.demo-riverbend.jsonc` beside its `LTI_TOOL_ORIGIN`
+(`https://riverbend.educateos.io`), the platform's issuer. Every other demo district leaves it off.
+The [LTI design](../lti.md#educateos-as-an-lti-platform-scho-179-if-10) has the routes.
+
+To connect a tool by dynamic registration, a riverbend district admin:
+
+1. creates a registration invitation, `POST /api/lti/platform-registration-invitations`, and opens
+   the tool's registration initiation URL with the returned `initiationHint`
+   (`openid_configuration=https://riverbend.educateos.io/lti/platform/.well-known/openid-configuration&registration_token=…`).
+   The token works once, for an hour;
+2. finds the tool, pending, in `GET /api/lti/platform-tools`, and approves it
+   (`POST /api/lti/platform-tools/<ltt_…>/approve`), or rejects it;
+3. deploys it to the chosen classes with `POST /api/lti/platform-deployments`, turning on NRPS and
+   the AGS services it needs. Only then do those classes list it
+   (`GET /api/lti/offerings/<offering>/platform-tools`) and can their people launch it.
+
+Nothing becomes launchable without steps 2 and 3. The Access bypass for `/lti/platform/*`
+(see [Access](#access)) must be in place first.
+
 ## Access
 
 The Access applications are listed in the table below. Each district's own application lists these
@@ -63,6 +87,12 @@ requires the Clever login method; `EducateOS demo Google accounts`).
 | `EducateOS demo district: <Name> (<slug>.educateos.io)` | the hostname; its audience is the district's `CF_ACCESS_AUD` |
 | `EducateOS demo districts health (bypass)` | `<slug>.educateos.io/healthz` for all five, and `/api/demo/operator/*` while seeding without a sign-in |
 | `EducateOS demo districts LTI 1.3 Tool (bypass)` | `/lti/login`, `/lti/launch`, `/lti/jwks`, `/lti/deep-link` and `/lti/register` on all five |
+
+riverbend also runs the LTI Platform (below), whose public endpoints are under `/lti/platform/`.
+The LTI 1.3 Tool bypass above lists only the Tool's paths, so before a tool can register with or
+launch from riverbend, its bypass (or a separate `EducateOS riverbend LTI Platform (bypass)`
+application) must also cover `riverbend.educateos.io/lti/platform/*`. Until then Access answers
+those paths, and a tool's server-to-server calls fail.
 
 The Access applications must exist before a district's first deploy. That deploy attaches its custom
 domain, and a hostname that no application lists would serve without Access.
