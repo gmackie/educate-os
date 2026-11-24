@@ -257,6 +257,9 @@ describe("beforeModelCall", () => {
       const notice = withheld[0]?.notice;
       expect(notice).toMatch(/skip further reads of the same material/i);
       expect(notice).toMatch(/which item triggered screening is unknown/i);
+      expect(notice).toMatch(/review this item or group at its source/i);
+      expect(notice).toMatch(/never ask anyone to paste or resubmit/i);
+      expect(notice).toMatch(/hold alone establishes nothing about student conduct/i);
     });
 
     it("still refuses when the person's own message is held, whatever the tool results say", async () => {
