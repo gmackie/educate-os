@@ -1,0 +1,9 @@
+// Dev-only: a stand-in for educateos-district-worker's Workshop entrypoints, for the subrequest
+// depth repro (../README.md). Not deployable, and never bound outside that repro.
+{
+  "name": "repro-district",
+  "main": "index.js",
+  "compatibility_date": "2026-09-04",
+  "durable_objects": { "bindings": [{ "name": "DISTRICT_OBJECT", "class_name": "FakeDistrictObject" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FakeDistrictObject"] }]
+}

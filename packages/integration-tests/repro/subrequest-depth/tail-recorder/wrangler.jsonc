@@ -1,0 +1,7 @@
+// Dev-only streaming tail consumer for the subrequest depth repro (../README.md). It forwards every
+// tail event to http://tail-sink.repro/, which the repro's Node process intercepts.
+{
+  "name": "repro-tail",
+  "main": "index.js",
+  "compatibility_date": "2026-09-04"
+}

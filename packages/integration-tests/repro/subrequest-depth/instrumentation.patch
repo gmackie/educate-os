@@ -1,0 +1,15 @@
+diff --git a/packages/workshop-backend/src/overseer.ts b/packages/workshop-backend/src/overseer.ts
+index 20b9d1e3..9b67872d 100644
+--- a/packages/workshop-backend/src/overseer.ts
++++ b/packages/workshop-backend/src/overseer.ts
+@@ -9902,6 +9902,10 @@ class OverseerImpl implements AgentHooks {
+         tails: [this.ctx.exports.CodeModeTailLoopback({props: tailProps})],
+         globalOutbound: null,
+       };
++      // DEV-ONLY (packages/integration-tests/repro/subrequest-depth): stream the run's own trace
++      // to the repro's tail recorder, so its calls back into the Workshop have a recorded caller.
++      let reproTail = (this.env as {REPRO_TAIL?: Fetcher}).REPRO_TAIL;
++      if (reproTail) Object.assign(workerDef, {streamingTails: [reproTail], allowExperimental: true});
+ 
+       let entrypoint = this.env.LOADER.load(workerDef).getEntrypoint<CodeModeEntrypoint>();
+ 
