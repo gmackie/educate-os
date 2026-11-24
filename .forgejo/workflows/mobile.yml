@@ -1,0 +1,100 @@
+# EducateOS mobile lane (SCHO-449). Forgejo 15 concurrency is per run, so this is its
+# own workflow: it does not share the gate's `ci-${ref}` group and it does not wait
+# for that gate. A new push queues only behind the previous mobile run.
+#
+# The job only enqueues. iOS and Android simulator builds run on the Preflight farm
+# (separate machines from the shared `apps` runners) and this job returns when
+# Preflight accepts them. Typecheck, the app's node unit tests, and `expo export`
+# used to run here and held an apps runner for the Hermes bundle (SCHO-262).
+name: Mobile
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+  schedule:
+    - cron: "17 7 * * *"
+
+concurrency:
+  group: mobile-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PREFLIGHT_API: https://preflight.forgegraf.com
+  WORKSPACE_ID: 00000000-0000-4000-8000-000000000001
+  # First accepted prove-app upserts this id. Dev variant, so the farm installs
+  # beside the store app (apps/mobile/app.config.ts).
+  APP_ID: pfapp_educateos_mobile
+  APP_PACKAGE_NAME: "@educateos/mobile"
+  APP_PACKAGE_PATH: apps/mobile
+  APP_EXPO_SLUG: educateos-mobile
+  APP_IOS_BUNDLE_ID: com.gmacko.educateos.dev
+  APP_ANDROID_PACKAGE: com.gmacko.educateos.dev
+  APP_EAS_PROJECT_ID: 4bb5e5bd-0dbb-453e-843b-1c96c4307851
+
+jobs:
+  mobile:
+    # A curl. ubuntu-latest so it does not take an `apps` slot from the gate.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Push to main: when main already has a newer commit, skip the enqueue and
+      # stay green. Pull requests and the nightly run always enqueue.
+      - name: Superseded?
+        id: superseded
+        uses: https://git.forgegraf.com/gmackie/ci-actions/fleet/superseded@ddd693744c0254b1cb078eec0e4d5a1bc38f57eb
+
+      - name: Enqueue iOS and Android on the Preflight farm
+        if: steps.superseded.outputs.skip != 'true'
+        env:
+          PREFLIGHT_TOKEN: ${{ secrets.PREFLIGHT_TOKEN }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          REPO="${GITHUB_REPOSITORY##*/}"
+          REMOTE="https://git.forgegraf.com/${GITHUB_REPOSITORY}.git"
+          WORKSPACE_ROOT="/Volumes/dev/.preflight-ci/${REPO}"
+
+          enqueue() {
+            platform="$1"
+            BODY=$(cat <<JSON
+          {
+            "workspaceId": "${WORKSPACE_ID}",
+            "sourceBinding": {
+              "appId": "${APP_ID}",
+              "packageName": "${APP_PACKAGE_NAME}",
+              "packageManager": "pnpm",
+              "workspaceRoot": "${WORKSPACE_ROOT}",
+              "packagePath": "${APP_PACKAGE_PATH}",
+              "workflowIntent": "prove-app",
+              "platform": "${platform}",
+              "lane": "simulator",
+              "expoSlug": "${APP_EXPO_SLUG}",
+              "iosBundleId": "${APP_IOS_BUNDLE_ID}",
+              "androidPackage": "${APP_ANDROID_PACKAGE}",
+              "easProjectId": "${APP_EAS_PROJECT_ID}",
+              "expoConfigDigest": "sha256:ci-deferred",
+              "easProfileName": "development",
+              "gitRemoteUrl": "${REMOTE}",
+              "gitBranch": "${BRANCH}",
+              "gitCommitSha": "${SHA}"
+            }
+          }
+          JSON
+            )
+            echo "Enqueuing ${platform}/simulator of ${REPO}@${SHA:0:8} (branch ${BRANCH})"
+            RESP=$(curl -sS -m 60 -X POST "${PREFLIGHT_API}/api/preflight/v1/workflows/prove-app" \
+              -H "Authorization: Bearer ${PREFLIGHT_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "${BODY}")
+            echo "${RESP}" | head -c 1200; echo
+            echo "${RESP}" | grep -q '"workflow"' || { echo "::error::Preflight did not queue the ${platform} build"; exit 1; }
+            WF=$(echo "${RESP}" | sed -n 's/.*"workflow":{"id":"\([^"]*\)".*/\1/p')
+            echo "Queued Preflight workflow (${platform}): ${WF}"
+          }
+
+          enqueue ios
+          enqueue android
