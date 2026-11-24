@@ -33,11 +33,18 @@ user object:
 
 Admitted principals stay in an in-memory list for the life of the instance. Every
 `STANDING_RECHECK_MS` (60 s) the alarm rechecks all of them (the alarm handler runs the same
-rechecks itself while it holds the object open for agent work). Any refusal, or a check that cannot
-be made, calls `scheduleAccessRestart`, which aborts the whole workspace object: every session,
+rechecks itself while it holds the object open for agent work). Any refusal, or a policy check that
+cannot be made, calls `scheduleAccessRestart`, which aborts the whole workspace object: every session,
 gadget facet and dynamic worker, `mintCallback` descendant, raw stub, gatekeeper session, data
 subscription and running turn it hosts is disposed. A fresh admission refused for something the
 principal already holds there restarts the instance immediately rather than at the next recheck.
+A standing check the district's directory cannot answer (`PRINCIPAL_RESOLVER` unreachable or
+erroring) is refused, but it is not a refusal of the principal: a fresh admission it fails refuses
+that call and restarts nothing, and a recheck it fails starts a grace of one `STANDING_RECHECK_MS`.
+If the directory still cannot answer at a recheck that much later, the instance restarts as for a
+refusal; an answer ends the grace, and an answer that the principal left restarts at once. (Found
+in production on 24 Nov 2026: one unanswerable check mid-turn restarted a teacher's workspace and
+ended their agent's turn.)
 An instance with principals admitted that falls idle (no live session, no agent work) also
 restarts at its recheck, rather than rechecking forever.
 
@@ -52,8 +59,8 @@ nothing executes in an incarnation the recheck does not cover.
 restart if it admitted them (`OverseerDurableObject.revokePrincipal`), drops the user's watched API
 sessions, and restarts the user object. Workshop API sessions signed in through the principal
 resolver are watched (`watchSessionStanding`): the user object holds each session's `notifyClosed`
-callback and rechecks standing every 60 s; on lost standing or no answer it drops the callbacks
-uncalled, and the server closes the WebSocket (the existing `notifyClosed` hack). A reconnect signs
+callback and rechecks standing every 60 s; on lost standing, or no answer at two rechecks a period
+apart, it drops the callbacks uncalled, and the server closes the WebSocket (the existing `notifyClosed` hack). A reconnect signs
 in through `PRINCIPAL_RESOLVER` again, which refuses an inactive principal, and `open()` admits
 afresh.
 
@@ -67,9 +74,11 @@ non-user are all refused. A user the principal migration aliased is checked as t
 
 - A capability minted while allowed stops working at most `STANDING_RECHECK_MS` (plus the restart's
   ~100 ms delay) after the principal is deactivated, graduated, removed, or no longer allowed,
-  for owners and collaborators alike. Any next agent step, client call or reconnect is refused at
-  once, since each readmits.
-- A policy or district error restarts and refuses; it never allows.
+  for owners and collaborators alike, while the district can answer. If its directory cannot answer
+  either, the bound is two recheck periods. Any next agent step, client call or reconnect is refused
+  at once, since each readmits.
+- A policy or district error refuses; it never allows. A policy error restarts at once; a directory
+  that cannot answer restarts once it has failed rechecks a full period apart.
 - Tests (`live-capability-revocation.test.ts`, `gadget-restore.test.ts`, `agent-retry.test.ts`,
   `spawned-agent-tools.test.ts`) run real gadget facets, user and workspace objects and real
   `ctx.abort()` restarts in workerd with synthetic data: a root stub, its `mintCallback`

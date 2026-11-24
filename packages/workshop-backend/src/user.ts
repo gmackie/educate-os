@@ -413,6 +413,8 @@ export class UserDurableObject extends DurableObject<Cloudflare.Env> {
   // dropped uncalled and closes its WebSocket (AuthenticatedApiImpl.#watchStanding).
   #standingSessions = new Set<NativeRpcStub<() => void>>();
   #standingRecheckAt: number | undefined;
+  // When the session recheck first found the resolver unable to answer; undefined while it answers.
+  #standingUnavailableSince: number | undefined;
   #revoking = false;
 
   // The district principal this user answers for, or undefined (no resolver, or none recorded).
@@ -515,12 +517,23 @@ export class UserDurableObject extends DurableObject<Cloudflare.Env> {
         standing = "unavailable";
       }
     }
+    let now = Date.now();
     if (standing === "active") {
-      this.#standingRecheckAt = Date.now() + STANDING_RECHECK_MS;
+      this.#standingUnavailableSince = undefined;
+      this.#standingRecheckAt = now + STANDING_RECHECK_MS;
     } else if (standing === "unavailable") {
-      // Fail closed: no answer ends the sessions. Workspaces recheck their own admissions.
-      this.#dropStandingSessions();
+      // Fail closed, after one recheck period of grace: a resolver that still cannot answer then
+      // ends the sessions, so a brief outage does not drop every open tab. Workspaces recheck
+      // their own admissions on the same terms.
+      this.#standingUnavailableSince ??= now;
+      if (now - this.#standingUnavailableSince >= STANDING_RECHECK_MS) {
+        this.#standingUnavailableSince = undefined;
+        this.#dropStandingSessions();
+      } else {
+        this.#standingRecheckAt = now + STANDING_RECHECK_MS;
+      }
     } else {
+      this.#standingUnavailableSince = undefined;
       await this.#revokePrincipal();
     }
   }

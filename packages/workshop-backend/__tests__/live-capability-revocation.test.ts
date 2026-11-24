@@ -56,11 +56,13 @@ class Callback extends RpcTarget {
 }
 `;
 
-// The synthetic district: who is inactive, what the policy refuses, and whether it can answer.
+// The synthetic district: who is inactive, what the policy refuses, and whether its directory
+// (the principal resolver) and its policy can answer.
 const district = {
   inactive: new Set<string>(),
   denied: new Set<string>(),
-  failing: false,
+  resolverFailing: false,
+  policyFailing: false,
 };
 
 const resolver = {
@@ -68,14 +70,14 @@ const resolver = {
     return { outcome: "unauthenticated" };
   },
   async principalStanding(principalId: string) {
-    if (district.failing) throw new Error("synthetic district outage");
+    if (district.resolverFailing) throw new Error("synthetic district outage");
     return { outcome: district.inactive.has(principalId) ? "inactive" : "active" };
   },
 };
 
 const policy = {
   async authorizeCapability(request: WorkshopCapabilityDescriptor) {
-    if (district.failing) throw new Error("synthetic district outage");
+    if (district.policyFailing) throw new Error("synthetic district outage");
     return district.denied.has(`${request.userId} ${request.action}`)
       ? { outcome: "deny", message: "Synthetic revocation." }
       : { outcome: "allow" };
@@ -157,7 +159,8 @@ async function expectRevoked(call: () => Promise<unknown>): Promise<void> {
 beforeEach(async () => {
   district.inactive.clear();
   district.denied.clear();
-  district.failing = false;
+  district.resolverFailing = false;
+  district.policyFailing = false;
   await setDistrict(true);
 });
 
@@ -223,12 +226,71 @@ describe("revoking what an owner minted while allowed", () => {
     using callback = await gadget.mintCallback("allowed");
     expect(await callback.ping()).toBe("pong:allowed");
 
-    district.failing = true;
+    district.policyFailing = true;
     await runInDurableObject(ws, (instance: OverseerDurableObject) =>
         (instance as unknown as { impl: any }).impl.recheckStanding());
 
     await expectRevoked(() => callback.ping());
-    expect(await outcome(admit(reconnect(ws), owner, "gadget.execute"))).toMatch(/can't be reached/);
+    expect(await outcome(admit(reconnect(ws), owner, "gadget.execute"))).toMatch(/policy unavailable/);
+  });
+
+  // Found in production (24 Nov 2026): a standing check the district could not answer, once, in the
+  // middle of a teacher's agent turn restarted the workspace and ended the turn.
+  it("refuses a fresh check the district cannot answer, without restarting what is held", async () => {
+    let owner = await principal("owner");
+    let ws = await workspace(owner);
+    await admit(ws, owner, "gadget.execute");
+    using gadget = await ws.testGadgetFacet(GADGET_ID);
+    using callback = await gadget.mintCallback("allowed");
+
+    district.resolverFailing = true;
+    expect(await outcome(admit(ws, owner, "gadget.execute"))).toMatch(/can't be reached/);
+    expect(await outcome(admit(ws, owner))).toMatch(/can't be reached/);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    expect(await callback.ping()).toBe("pong:allowed");
+  });
+
+  it("keeps a workspace through one recheck the district cannot answer, and restarts if it still cannot",
+      async () => {
+    let owner = await principal("owner");
+    let ws = await workspace(owner);
+    await admit(ws, owner, "gadget.execute");
+    using gadget = await ws.testGadgetFacet(GADGET_ID);
+    using callback = await gadget.mintCallback("allowed");
+    let recheck = () => runInDurableObject(ws, (instance: OverseerDurableObject) =>
+        (instance as unknown as { impl: any }).impl.recheckStanding());
+
+    // A restart lands ~100 ms after it is scheduled (scheduleAccessRestart), so wait past that.
+    let settle = () => new Promise(resolve => setTimeout(resolve, 500));
+    district.resolverFailing = true;
+    await recheck();
+    await settle();
+    expect(await callback.ping()).toBe("pong:allowed");
+
+    // Still unanswered a full recheck period later: no answer is no standing.
+    let later = Date.now() + STANDING_RECHECK_MS;
+    vi.spyOn(Date, "now").mockReturnValue(later);
+    await recheck();
+    vi.restoreAllMocks();
+    await expectRevoked(() => callback.ping());
+  });
+
+  it("still restarts at once when the district answers that the principal left, during an outage's grace",
+      async () => {
+    let owner = await principal("owner");
+    let ws = await workspace(owner);
+    await admit(ws, owner, "gadget.execute");
+    using gadget = await ws.testGadgetFacet(GADGET_ID);
+    using callback = await gadget.mintCallback("allowed");
+    let recheck = () => runInDurableObject(ws, (instance: OverseerDurableObject) =>
+        (instance as unknown as { impl: any }).impl.recheckStanding());
+
+    district.resolverFailing = true;
+    await recheck();
+    district.resolverFailing = false;
+    district.inactive.add(owner.id);
+    await outcome(recheck());
+    await expectRevoked(() => callback.ping());
   });
 
   it("refuses execution on a fresh check once the policy no longer allows it", async () => {
@@ -365,14 +427,22 @@ describe("watched API sessions", () => {
     await vi.waitFor(() => expect(dropped).toBe(true), { timeout: 5_000, interval: 50 });
   });
 
-  it("drops the session when the district cannot answer", async () => {
+  it("keeps the session through one recheck the district cannot answer, then drops it", async () => {
     let student = await principal("student");
     let dropped = false;
     let notifyClosed = () => {};
     (notifyClosed as any)[Symbol.dispose] = () => { dropped = true; };
     using _lease = await student.user.watchSessionStanding(notifyClosed);
-    district.failing = true;
+    district.resolverFailing = true;
     let alarm = await runInDurableObject(student.user, (_instance, state) => state.storage.getAlarm());
+    vi.spyOn(Date, "now").mockReturnValue(alarm! + 1);
+    await runDurableObjectAlarm(student.user);
+    vi.restoreAllMocks();
+    expect(dropped).toBe(false);
+
+    // The next recheck, a full period later, still has no answer.
+    alarm = await runInDurableObject(student.user, (_instance, state) => state.storage.getAlarm());
+    expect(alarm).not.toBeNull();
     vi.spyOn(Date, "now").mockReturnValue(alarm! + 1);
     await runDurableObjectAlarm(student.user);
     vi.restoreAllMocks();
