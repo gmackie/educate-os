@@ -19,6 +19,7 @@ export * from "./classroom-admin.ts";
 export * from "./authorize.ts";
 export * from "./advantage.ts";
 export * from "./platform-tools.ts";
+export * from "./platform-registration.ts";
 export * from "./platform-service-tokens.ts";
 export * from "./platform-launch.ts";
 export * from "./platform-deep-linking.ts";

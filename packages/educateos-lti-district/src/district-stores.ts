@@ -1,4 +1,4 @@
-import { DeepLinkSession, LoginState, PlatformDeepLinkFlow, PlatformLaunchTicket, RegistrationInvitation, type Clock } from "@educateos/lti";
+import { DeepLinkSession, LoginState, PlatformDeepLinkFlow, PlatformLaunchTicket, PlatformRegistrationInvitation, RegistrationInvitation, type Clock } from "@educateos/lti";
 import {
   LTI_COLLECTIONS,
   TableContextServicesStore,
@@ -14,6 +14,7 @@ import { TableGradeColumnStore } from "./columns.ts";
 import { TablePlatformAgsStore, TablePlatformScoreApprovalStore } from "./platform-ags.ts";
 import { PLATFORM_DEEP_LINKING_COLLECTIONS, TablePlatformResourceLinkStore } from "./platform-deep-linking.ts";
 import { PLATFORM_LAUNCH_COLLECTIONS, TablePlatformSubjectStore } from "./platform-launch.ts";
+import { PLATFORM_REGISTRATION_COLLECTION } from "./platform-registration.ts";
 import { TablePlatformServiceTokenStore } from "./platform-service-tokens.ts";
 import { TablePlatformToolStore } from "./platform-tools.ts";
 import { PLATFORM_KEYS_COLLECTION, TableToolKeyStore } from "./tool-keys.ts";
@@ -40,6 +41,11 @@ export interface LtiDistrictStores {
   readonly platformKeys: TableToolKeyStore;
   /** The LTI Platform's registered tools and their deployments (SCHO-179). */
   readonly platformTools: TablePlatformToolStore;
+  /**
+   * The LTI Platform's dynamic registration invitations (ADR-0018 phase 3), single-use and keyed by
+   * the SHA-256 of each registration token.
+   */
+  readonly platformRegistrationInvitations: TableSingleUseStore<PlatformRegistrationInvitation>;
   /** The LTI Platform's single-use launch tickets (SCHO-179), each a launch's `lti_message_hint`. */
   readonly platformLaunchTickets: TableSingleUseStore<PlatformLaunchTicket>;
   /** Each person's opaque subject for each of the LTI Platform's tools (SCHO-179). */
@@ -77,6 +83,7 @@ export function createLtiDistrictStores(table: RecordTable, options: { targets: 
     toolKeys: new TableToolKeyStore(table, now),
     platformKeys: new TableToolKeyStore(table, now, PLATFORM_KEYS_COLLECTION),
     platformTools: new TablePlatformToolStore(table),
+    platformRegistrationInvitations: new TableSingleUseStore(table, PLATFORM_REGISTRATION_COLLECTION, PlatformRegistrationInvitation, now),
     platformLaunchTickets: new TableSingleUseStore(table, PLATFORM_LAUNCH_COLLECTIONS.tickets, PlatformLaunchTicket, now),
     platformSubjects: new TablePlatformSubjectStore(table),
     platformServiceTokens: new TablePlatformServiceTokenStore(table, now),

@@ -331,7 +331,8 @@ offering whose route is a Clever route. `CleverLmsConnectGradeSink` publishes th
 # Platform tools and deployments (SCHO-179, IF-10)
 
 When EducateOS is the LTI **Platform**, hosting third-party tools (RFC 0002 §5 and §7), a district
-administrator registers each tool and deploys it to specific offerings. The schemas are in
+administrator registers each tool, or lets it register itself (below), and deploys it to specific
+offerings. The schemas are in
 `@educateos/lti` (`platform-tools.ts`); the store and the administrator's service are in
 `@educateos/lti-district` (`platform-tools.ts`). Harness-tested only; no real tool has used them.
 The district Worker serves them to administrators under `/api/lti/` when the platform is on (see
@@ -340,23 +341,60 @@ The district Worker serves them to administrators under `/api/lti/` when the pla
 - **A tool** (`PlatformTool`) is registered with its name, OIDC login initiation URL, redirect URIs,
   default target link URI and JWKS URL. Every URL is https on the login initiation URL's origin,
   the tool's trusted host, and redirect URIs are matched exactly (`redirectUriAllowed`). EducateOS
-  assigns the tool's ID (`ltt_…`), which is its `client_id`; a tool never chooses it.
+  assigns the tool's ID (`ltt_…`), which is its `client_id`; a tool never chooses it. Its
+  `approval` is `approved` or `pending`, and its `source` is `admin` or `dynamic-registration`; a
+  record stored before these fields existed reads as `approved` and `admin`, so no data migration
+  is needed.
 - **A deployment** (`PlatformDeployment`, `ltd_…`, the launch's `deployment_id`) names the only
   offerings the tool may launch in, and turns on each LTI Advantage service on its own: NRPS,
   AGS line items, AGS scores and Deep Linking. All are off unless asked, and so are the person's
   name and email (`privacy`): by default a tool learns an opaque subject and a role, nothing more.
 - `deploymentAllows(tool, deployment, offering, service?)` is the check every later launch and
-  service call starts with: both active, same district, an offering the deployment names, and the
-  service, if one is named, turned on.
+  service call starts with: the tool active and approved (`toolUsable`), the deployment active,
+  same district, an offering the deployment names, and the service, if one is named, turned on. The
+  token endpoint checks `toolUsable` too, so a pending tool gets no service token.
+
+## Tools that register themselves (ADR-0018 phase 3)
+
+Until issue #491, a tool was registered by a district administrator, never by the tool itself.
+That decision was changed deliberately, so that a tool such as PlayTrek can register by IMS LTI
+Dynamic Registration 1.0, but only under two limits that keep the administrator in charge:
+
+- **An invitation.** A tool may register only with a registration token a district administrator
+  created (`update` on the district). The token is random, stored only as its SHA-256 in a
+  `TableSingleUseStore` (`lti.platform-registration-invitation`), valid for one hour, and used up
+  by the first well-formed registration. A malformed registration does not use it.
+- **Pending until approved.** What it creates is a *pending* tool. A pending tool cannot be
+  deployed, so it launches nowhere; the authorization endpoint, the token endpoint and every
+  service refuse it (`toolUsable`). Only once an administrator approves it can it be deployed, and
+  only the offerings its deployment names see it. Rejecting it revokes it for good.
+
+`@educateos/lti` (`platform-registration.ts`) holds the configuration document, the registration
+request's schema (`PlatformClientRegistrationRequest`) and the answer; `@educateos/lti-district`
+(`platform-registration.ts`) holds `LtiPlatformRegistrationService`. A registration is checked by
+the same rules as an administrator's (`PlatformToolInput`: every URL https on the login initiation
+URL's origin, no repeated redirect URI), its tool configuration's `domain` must be that origin's
+host, `application_type` must be `web`, `token_endpoint_auth_method` `private_key_jwt`, and the
+`target_link_uri` of its tool configuration becomes the tool's default. Of the scopes it asks for,
+those the platform offers are kept as `requestedScopes`, which grant nothing: the administrator
+chooses the deployment's services.
+
+The answer (`201`) is the registration as stored, with the `client_id` EducateOS assigned and the
+tool configuration claim. It names **no `deployment_id`**: the tool is pending, so it has none.
+Dynamic Registration lets a platform return what it can at registration; the tool learns its
+deployment from the first launch (`lti_deployment_id` at login, the `deployment_id` claim in the
+id_token). The administrator's next steps are: find the tool in `GET /api/lti/platform-tools`
+(`approval: "pending"`), approve it (`POST /api/lti/platform-tools/:id/approve`), then deploy it to
+the chosen offerings with its services and privacy (`POST /api/lti/platform-deployments`).
 
 `TablePlatformToolStore` keeps them in the district's record table (`lti.platform-tool`,
-`lti.platform-deployment`). A deployment is stored only while its tool is active and cannot move
+`lti.platform-deployment`). A deployment is stored only while its tool is active and approved, and cannot move
 to another tool; a revoked deployment stays revoked; revoking a tool revokes every deployment of it
 in the same atomic step. Nothing is deleted, so a revoked record remains the record of what the tool
 was allowed.
 
-`LtiPlatformToolService` decides every call with the policy engine: registering, deploying,
-changing and revoking need `update` on the district, and listing needs `read`, which by the default
+`LtiPlatformToolService` decides every call with the policy engine: registering, approving,
+rejecting, deploying, changing and revoking need `update` on the district, and listing needs `read`, which by the default
 rules only a district admin has. A refusal is `forbidden` and is in the policy audit trail; each
 record also keeps who changed it last, and when. A deployment naming an offering that is not the
 district's is refused as `validation-failed`.
@@ -524,8 +562,11 @@ against no real tool, and claims no 1EdTech conformance.
 
 The district Worker serves the platform only when `LTI_PLATFORM` is exactly `on` (it also needs
 `LTI_TOOL_ORIGIN`, whose origin is the platform's issuer). Unset, or any other value, every
-`/lti/platform/` path is 404 and the platform's `/api/lti/` routes do not exist. No configuration
-in `scripts/production/` sets it, so it is off on every production and demo district.
+`/lti/platform/` path is 404 and the platform's `/api/lti/` routes do not exist. In
+`scripts/production/` only the Riverbend demo district sets it (`ltiPlatform` on its
+`DemoDistrictDeployment`, `DEMO_LTI_PLATFORM_DISTRICTS`), with its issuer
+`https://riverbend.educateos.io`, for the PlayTrek connection (issue #491). It is off on every
+other production and demo district.
 
 ## Platform keys
 
@@ -557,6 +598,30 @@ and revoking a tool revoking its deployments.
 | `GET /api/lti/platform-tools` | `read` district | Every tool and deployment, active and revoked: `{ tools, deployments }`. |
 | `POST /api/lti/platform-tools` | `update` district | Registers `{ name, loginInitiationUrl, redirectUris, targetLinkUri, jwksUrl }`; returns the tool with its assigned `ltt_…` ID. |
 | `POST /api/lti/platform-tools/:id/revoke` | `update` district | Revokes the tool and every deployment of it. |
+| `POST /api/lti/platform-tools/:id/approve` | `update` district | Approves a pending tool, so it may be deployed; returns the tool. A revoked (or rejected) tool is 409. |
+| `POST /api/lti/platform-tools/:id/reject` | `update` district | Rejects a pending tool: revoked for good. An approved tool is 409 (revoke it instead). |
+| `POST /api/lti/platform-registration-invitations` | `update` district | Creates a registration invitation: `{ initiationHint, openidConfigurationUrl, registrationToken, expiresAt }` (`no-store`). `initiationHint` is the query to open the tool's registration initiation URL with, `openid_configuration=…&registration_token=…`. |
+| `GET /api/lti/offerings/:offeringId/platform-tools` | `read` offering and an active enrollment in it, as a launch | The tools the caller may launch in the class: `[{ deploymentId, toolId, name }]`, for active deployments of approved tools that name the offering. Anyone else is 403. |
+
+The public endpoints of dynamic registration, beside the platform's others under `/lti/platform/`
+(exempt from Access as all of `/lti/*`):
+
+| Path | Does |
+| --- | --- |
+| `GET /lti/platform/.well-known/openid-configuration` | The platform's OpenID configuration: `issuer` (the district's origin), `authorization_endpoint` (`/lti/platform/auth`), `token_endpoint` (`/lti/platform/token`), `jwks_uri` (`/lti/platform/jwks`), `registration_endpoint` (`/lti/platform/register`), `scopes_supported` (`openid`, NRPS, the AGS line item, line item read-only, result read-only and score scopes), `response_types_supported: ["id_token"]`, `id_token_signing_alg_values_supported: ["RS256"]`, `claims_supported`, and the `https://purl.imsglobal.org/spec/lti-platform-configuration` claim (`product_family_code: "educateos"`, `version`, `messages_supported`: `LtiResourceLinkRequest`, `LtiDeepLinkingRequest`). It is under `/lti/platform/` rather than at the origin's root: the tool is handed its URL, the specification asks only that it be served from the issuer's host, and the root would need another Access bypass. |
+| `POST /lti/platform/register` | The registration endpoint. Needs `Authorization: Bearer <registrationToken>` and an `application/json` client registration of at most 32 KiB. Answers `201` with the registration and `client_id`, or `401 invalid_token` (missing, unknown, used or expired token, with `WWW-Authenticate`) or `400 invalid_client_metadata`; never cached. |
+
+The logs (`educateos.lti.platform`) record `lti.platform.registration.invited`,
+`lti.platform.registration.received` (with the tool ID), `lti.platform.registration.refused` (with
+the OAuth error) and `lti.platform.tool.approved` / `.rejected`; never a token or body. Workerd tests
+(`lti-platform-registration.test.ts`) drive `FakeLtiTool.dynamicRegistration` through the Worker: the
+configuration, a registration left pending and refused by deployment, the token endpoint, the
+authorization endpoint, the roster and AGS services and the class's tool list, then approved,
+deployed to one offering, listed for its student and teacher and launched by the student; a class's
+list showing only approved, active deployments to it, and refused to anyone not enrolled; a token
+refused when missing, unknown or reused, and left usable by malformed registrations; and only an
+admin creating invitations, approving or rejecting. Unit tests cover an expired token, the stored
+hash, and a record with no `approval` reading as approved.
 | `POST /api/lti/platform-deployments` | `update` district | Deploys `{ toolId, offerings, services?, privacy? }`; every service and personal field is off unless given. |
 | `POST /api/lti/platform-deployments/:id` | `update` district | Changes any of `{ offerings, services, privacy }`; a revoked deployment cannot change (409). |
 | `POST /api/lti/platform-deployments/:id/revoke` | `update` district | Revokes one deployment. |
@@ -904,9 +969,11 @@ it up, valid or not. Then the browser binding must match, the tool and deploymen
 - version `1.3.0`, `LtiDeepLinkingResponse`, the flow's `deployment_id`, and the flow's `data`, exactly;
 - `content_items`, if present, an array of at most 50. Items of any type but `ltiResourceLink` are
   dropped and counted. Each resource link keeps its `title` (at most 200 characters; the tool's name
-  if empty), `text` (at most 1000) and `url` (https, on the tool's registered origin) and nothing
-  else: custom parameters, `lineItem`, icons, thumbnails, windows and iframes are dropped. A link
-  that does not parse, a URL on another origin, or more than 10 links refuses the whole response.
+  if empty), `text` (at most 1000), `url` (https, on the tool's registered origin) and `custom`
+  parameters (`PlatformCustomParameters`: string names of at most 64 characters to string values of
+  at most 1024, at most 20 of them) and nothing else: `lineItem`, icons, thumbnails, windows and
+  iframes are dropped. A link that does not parse (custom parameters that are not bounded strings
+  included), a URL on another origin, or more than 10 links refuses the whole response.
 
 The `nonce` is recorded per tool (`lti.platform-deep-link-nonce`) until the response could no
 longer be accepted, atomically, so a nonce is accepted once. Last, the teacher must still be an
@@ -932,10 +999,13 @@ modules and cannot yet be published to students.
 be a link of the same deployment and offering, and the policy engine must allow the caller to `read`
 it, so a student cannot launch a draft. The launch's `resource_link.id` is then the link's ID
 (otherwise the deployment's own resource link in the offering, as before), and the AGS claim's
-`lineitem` follows it.
+`lineitem` follows it. The launch targets the link's `url`, when the tool gave one, as both the
+login's `target_link_uri` and the id_token's `target_link_uri` claim (otherwise the tool's default),
+and carries the link's custom parameters, unchanged and with no variable substitution, as the
+`https://purl.imsglobal.org/spec/lti/claim/custom` claim. The drafts list does not show them.
 
 **Not implemented.** Line items in content items (`accept_lineitem` is `false`, and a `lineItem` is
-dropped); other content item types; custom parameters; publishing a draft or placing it in a module;
+dropped); other content item types; custom parameter variable substitution; publishing a draft or placing it in a module;
 `lti_msg`/`lti_log` messages on the result page.
 
 **Logs** (`educateos.lti.platform`) record starts, refusals at the start with their error code,
@@ -949,8 +1019,10 @@ nonce, future `iat`, expiry past the skew (and acceptance within it), foreign an
 too many links or items, a non-JWT, `none`, `HS256`, a missing `kid` and an oversized JWT. Workerd
 tests in the district Worker (`lti-platform-deep-linking.test.ts`) drive `FakeLtiTool` through the
 Worker: a teacher starts, the tool verifies the `LtiDeepLinkingRequest` and returns two links (and
-an HTML item, dropped), two drafts are created without their custom parameters or line item,
-invisible to a student, who cannot launch one; the teacher's launch of a draft carries its ID, and
+an HTML item, dropped), two drafts are created without their line item,
+invisible to a student, who cannot launch one; the teacher's launch of a draft carries its ID, its
+URL as the target and its custom parameters (custom parameters that are not strings, or too many,
+refuse the response), and
 another deployment's or an unknown link is refused; a student, a teacher of another offering and a
 deployment without `deepLinking` cannot start, nor can a form-encoded body; tampered `data`, a wrong
 `aud` or deployment, an unsigned, `HS256`, foreign-key or expired response, a foreign-origin URL,
