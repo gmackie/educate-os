@@ -3,10 +3,12 @@
 #
 #   packages/integration-tests/repro/subrequest-depth/run.sh [--keep-patch] [--no-build]
 #
-# Env: REPRO_STEPS (13), REPRO_STEP_DELAY_MS (4500), REPRO_REOPEN_AT_MS (53000).
+# Env: REPRO_STEPS (13), REPRO_STEP_DELAY_MS (4500), REPRO_REOPEN_AT_MS (53000; 0 for none),
+# REPRO_DEPTH_LIMIT (32; 0 to record depths without enforcing).
 #
 # Applies instrumentation.patch (dev-only, workshop-backend) for the run and reverts it after,
-# unless --keep-patch. The build step runs the integration tests' prebuild, so the Workers the
+# unless --keep-patch. --no-build boots the Workshop the last build copied into
+# workshop-backend/.wrangler/validate, ignoring later source changes. The build step runs the integration tests' prebuild, so the Workers the
 # harness boots include the patch.
 set -euo pipefail
 

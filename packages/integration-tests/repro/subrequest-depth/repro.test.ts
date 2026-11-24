@@ -6,8 +6,10 @@
 // issuer, and answers model calls from a script: 13 `executeCode` steps, each reading the ambient
 // test gatekeeper three times (the stand-in for SCHOOL tool calls), spaced so that the turn passes
 // the 60-second standing rechecks. At REOPEN_AT_MS a second connection opens the workspace, as the
-// browser's reopen does (useWorkspaceOpen.ts). Nothing fails locally, since workerd enforces no
-// loop depth; the recorded events are the result.
+// browser's reopen does (useWorkspaceOpen.ts). Local workerd enforces no loop depth, so the repro
+// enforces it (./depth-oracle.ts): the calls it probes throw the edge's loop-limit error once their
+// emulated edge depth exceeds REPRO_DEPTH_LIMIT. The recorded events and out/summary.json are the
+// result; the turn's outcome is reported, not asserted.
 
 import { generateKeyPairSync, createSign, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -24,13 +26,19 @@ import {
 } from "../../src/mock-model.ts";
 import { NetworkInterceptor, type Handler } from "../../src/network-interceptor.ts";
 import { connect } from "../../src/rpc-client.ts";
+import type { Event } from "./analyze.ts";
+import { depthOracle } from "./depth-oracle.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, "out");
 
 const STEPS = Number(process.env.REPRO_STEPS ?? 13);
 const STEP_DELAY_MS = Number(process.env.REPRO_STEP_DELAY_MS ?? 4_500);
+// 0 turns the reopen off.
 const REOPEN_AT_MS = Number(process.env.REPRO_REOPEN_AT_MS ?? 53_000);
+// Production-equivalent depth (edge depth plus the router) above which probed calls are refused;
+// 0 turns enforcement off, which records depths only.
+const DEPTH_LIMIT = Number(process.env.REPRO_DEPTH_LIMIT ?? 32);
 
 // --- A fake Cloudflare Access issuer, for this run only. Never a real team or key. ---
 const ACCESS_ISS = "https://northfield-repro.cloudflareaccess.example";
@@ -55,18 +63,22 @@ const accessCerts: Handler = url =>
   url.origin === ACCESS_ISS && url.pathname === "/cdn-cgi/access/certs" ? Response.json(jwks) : null;
 
 // --- The tail sink: every event the recorder posts. ---
-const events: unknown[] = [];
+const events: Event[] = [];
 const tailSink: Handler = async (url, method, _headers, request) => {
   if (url.host !== "tail-sink.repro" || method !== "POST") return null;
-  events.push(...await request.json() as unknown[]);
+  events.push(...await request.json() as Event[]);
   return new Response(null, { status: 204 });
 };
 
 // --- The scripted model: a J4-like turn. ---
 const SCHOOL_CALLS = ["list assignments", "list submissions", "get submitted work"];
+// Each read names its step and call (as an unreported subresource), so the oracle's probes show
+// which reads ran, and whether any ran twice.
 const code = (step: number) => `export default async function(self, env) {
   // Step ${step}: ${SCHOOL_CALLS.join(", ")} (each a SCHOOL call in production).
-  for (const call of ${JSON.stringify(SCHOOL_CALLS)}) console.log(call, await env.TEST_AMBIENT.readValue());
+  for (const call of ${JSON.stringify(SCHOOL_CALLS)}) {
+    console.log(call, await env.TEST_AMBIENT.readValue(false, false, [], ["step-${step}:" + call]));
+  }
 }`;
 const delayed = <T extends object>(step: T): T & { after: Promise<void> } => Object.defineProperty(
     step, "after", { get: () => new Promise<void>(resolve => setTimeout(resolve, STEP_DELAY_MS)) }) as T & { after: Promise<void> };
@@ -76,8 +88,22 @@ const script: ChatCompletionStep[] = [
   })),
   { text: "Here is what your class submitted." },
 ];
-const model = scriptedChatCompletions(script);
-const network = new NetworkInterceptor({ handlers: [accessCerts, tailSink, model.handler] });
+// The script is answered by the conversation's state, not by request count: a turn resumed after
+// a restart may ask again for a step it already asked for, and gets the same answer. The step is
+// the number of tool results the request carries.
+const modelRequests: { toolResults: number; ts: number }[] = [];
+const model: Handler = async (url, method, headers, request) => {
+  if (method !== "POST" || !url.pathname.endsWith("/chat/completions")) return null;
+  const body = await request.clone().json() as { messages?: { role: string }[] };
+  const toolResults = body.messages?.filter(m => m.role === "tool").length ?? 0;
+  const step = script[Math.min(toolResults, script.length - 1)];
+  const single = scriptedChatCompletions([step]);
+  const response = await single.handler(url, method, headers, request);
+  if (single.remainingSteps() === 0) modelRequests.push({ toolResults, ts: Date.now() });
+  return response;
+};
+const oracle = depthOracle(events, DEPTH_LIMIT > 0 ? DEPTH_LIMIT : Infinity);
+const network = new NetworkInterceptor({ handlers: [accessCerts, tailSink, oracle.handler, model] });
 
 const TAIL = [{ service: "repro-tail" }];
 const traced = (config: WorkerConfig) => {
@@ -90,7 +116,14 @@ beforeAll(async () => {
   network.install();
   harness = await startHarness({
     enableGadgetExecution: true,
-    gatekeepers: [{ binding: TEST_GATEKEEPER_BINDING, dir: TEST_GATEKEEPER_DIR, patch: traced }],
+    gatekeepers: [{
+      binding: TEST_GATEKEEPER_BINDING, dir: TEST_GATEKEEPER_DIR,
+      patch: config => {
+        traced(config);
+        // Read only by instrumentation.patch's probe.
+        config.vars = { ...config.vars, REPRO_DEPTH_ORACLE: "true" };
+      },
+    }],
     extraWorkers: [
       { dir: join(HERE, "district-fake"), patch: traced },
       { dir: join(HERE, "tail-recorder") },
@@ -105,6 +138,8 @@ beforeAll(async () => {
       config.vars = {
         ...config.vars, CF_ACCESS_ISS: ACCESS_ISS, CF_ACCESS_AUD: ACCESS_AUD,
         REQUIRE_WORKSHOP_CAPABILITY_POLICY: "true", REQUIRE_PRINCIPAL_RESOLVER: "true",
+        // Read only by instrumentation.patch's probes.
+        REPRO_DEPTH_ORACLE: "true",
       };
       config.services = [
         ...config.services ?? [],
@@ -126,6 +161,7 @@ afterAll(async () => {
 });
 
 it("records one J4-like turn", async () => {
+  const started = Date.now();
   const subject = `teacher-${randomUUID()}`;
   const headers = () => ({ "cf-access-jwt-assertion": accessJwt(subject), Origin: harness.url.origin });
   const signIn: AgentSignIn = {
@@ -146,7 +182,7 @@ it("records one J4-like turn", async () => {
 
   // The browser's reopen, over a connection of its own.
   let reopen: Promise<void> | undefined;
-  const reopenTimer = setTimeout(() => {
+  const reopenTimer = REOPEN_AT_MS <= 0 ? undefined : setTimeout(() => {
     reopen = (async () => {
       mark("reopen.start");
       using api = connect(harness.url, headers());
@@ -167,10 +203,38 @@ it("records one J4-like turn", async () => {
   await session.close();
   await new Promise(resolve => setTimeout(resolve, 3_000));
   mkdirSync(OUT, { recursive: true });
-  writeFileSync(join(OUT, "events.json"), JSON.stringify({ marks, events }));
-  writeFileSync(join(OUT, "model-requests.json"), JSON.stringify(model.requests, null, 1));
+  writeFileSync(join(OUT, "events.json"), JSON.stringify({ marks, events, refused: [...oracle.refused] }));
+  writeFileSync(join(OUT, "model-requests.json"), JSON.stringify(modelRequests, null, 1));
   console.log(`wrote ${events.length} tail events to ${join(OUT, "events.json")}`);
 
-  expect(result.outcome).toEqual({ status: "completed" });
-  expect(model.remainingSteps()).toBe(0);
+  // What the turn did: its outcome, restarts and resumes, and whether any read ran twice.
+  const logs = events.filter(e => e.type === "log").map(e => e.message ?? "");
+  const turnStart = marks.find(m => m.name === "turn.start")!.ts;
+  const turnEnd = marks.find(m => m.name === "turn.end")!.ts;
+  const reads = new Map<string, number>();
+  for (const probe of oracle.probes) {
+    const tag = /^TestSession\.readValue (step-.+)$/.exec(probe.label)?.[1];
+    if (tag && !probe.refused) reads.set(tag, (reads.get(tag) ?? 0) + 1);
+  }
+  const summary = {
+    depthLimit: DEPTH_LIMIT, steps: STEPS, stepDelayMs: STEP_DELAY_MS, reopenAtMs: REOPEN_AT_MS,
+    outcome: result.outcome,
+    finalAnswer: result.history.some(entry => JSON.stringify(entry).includes("Here is what your class submitted.")),
+    turnWallMs: turnEnd - turnStart,
+    totalWallMs: Date.now() - started,
+    loopLimitRestarts: logs.filter(m => m.includes("workspace.loop.limit.restart")).length,
+    resumes: logs.filter(m => m.includes("repro.agent.resume")).map(m => m),
+    resumeExhausted: logs.filter(m => m.includes("agent.resume.exhausted")).length,
+    standingFailures: logs.filter(m => m.includes("principal.standing.failed")).length,
+    refusals: oracle.probes.filter(p => p.refused)
+        .map(p => ({ at: ((p.ts - turnStart) / 1000).toFixed(2), label: p.label, depth: p.depth })),
+    unresolvedProbes: oracle.probes.filter(p => p.note).length,
+    maxProbeDepth: Math.max(0, ...oracle.probes.map(p => p.depth ?? 0)),
+    modelRequestsByStep: modelRequests.map(r => r.toolResults),
+    readsRun: reads.size,
+    readsRunTwice: [...reads].filter(([, n]) => n > 1),
+  };
+  writeFileSync(join(OUT, "summary.json"), JSON.stringify(summary, null, 1));
+  console.log("SUMMARY " + JSON.stringify(summary, null, 1));
+  expect(result.outcome.status).toBeDefined();
 }, 15 * 60_000);

@@ -1,8 +1,61 @@
+diff --git a/packages/integration-tests/fixtures/gatekeeper-test/src/test-gatekeeper.ts b/packages/integration-tests/fixtures/gatekeeper-test/src/test-gatekeeper.ts
+index 5b709651..cd57761b 100644
+--- a/packages/integration-tests/fixtures/gatekeeper-test/src/test-gatekeeper.ts
++++ b/packages/integration-tests/fixtures/gatekeeper-test/src/test-gatekeeper.ts
+@@ -20,7 +20,7 @@
+ // user. Tests exercise both narratives by choosing reason text.
+ 
+ import {
+-  DurableObject, RpcTarget, WorkerEntrypoint, restore, type RpcStub,
++  DurableObject, RpcTarget, WorkerEntrypoint, env as workerEnv, restore, type RpcStub,
+ } from "cloudflare:workers";
+ import { skipRpcValidation, validateRpc } from "capnweb-validate";
+ import { connectHandoffPageHtml, htmlResponse } from "@gadgets/gatekeeper-kit/connect-pages";
+@@ -37,6 +37,22 @@ import type {
+ 
+ // Nothing but classes and the default handler may be exported from a Worker entry module: workerd
+ // treats every named export as an entrypoint and rejects anything that isn't one.
++// DEV-ONLY (repro/subrequest-depth): ask the repro's depth oracle whether the edge would refuse
++// this call, and throw its loop-limit error if so.
++async function reproDepthProbe(label: string): Promise<void> {
++  if (!(workerEnv as {REPRO_DEPTH_ORACLE?: string}).REPRO_DEPTH_ORACLE) return;
++  const token = crypto.randomUUID();
++  console.log("repro.depth.probe", token);
++  const response = await fetch("http://depth-oracle.repro/probe", {
++    method: "POST", body: JSON.stringify({ token, label }),
++  });
++  if ((await response.json() as { refuse: boolean }).refuse) {
++    throw new Error("Subrequest depth limit exceeded. This request looped back into the Workers " +
++        "runtime too many times. This can happen e.g. if you have a Worker or Durable Object that " +
++        "calls other Workers or objects recursively.");
++  }
++}
++
+ const VENDOR_HOST = "gadgets-test.example";
+ 
+ const SUPPORTED_RESOURCES: SupportedResource[] = [{
+@@ -729,6 +745,8 @@ class TestSessionTarget extends RpcTarget implements TestSession {
+   async readValue(
+       restricted?: boolean, ownerInvitesOnly?: boolean, excludeObservers?: string[],
+       subresources?: string[]): Promise<number> {
++    // DEV-ONLY (repro/subrequest-depth): refuse a read the edge would refuse for its depth.
++    await reproDepthProbe(`TestSession.readValue ${subresources?.join(",") ?? ""}`);
+     const reporting = await this.state.reportsSubresources(this.resourceUrl);
+     const description = {
+       title: "Read the test value",
 diff --git a/packages/workshop-backend/src/overseer.ts b/packages/workshop-backend/src/overseer.ts
-index 20b9d1e3..9b67872d 100644
+index 8a8ae7f4..0124c791 100644
 --- a/packages/workshop-backend/src/overseer.ts
 +++ b/packages/workshop-backend/src/overseer.ts
-@@ -9902,6 +9902,10 @@ class OverseerImpl implements AgentHooks {
+@@ -1522,6 +1522,7 @@ class OverseerImpl implements AgentHooks {
+   // DO (we don't persist the secret API token), then runs the agent loop, which rebuilds its state
+   // by replaying the persisted chat log.
+   async #resumeAgent(record: ActiveAgentRecord, liveChat: LiveChatContext) {
++    console.log("repro.agent.resume", record.chatId, record.resumeAttempts ?? 0); // DEV-ONLY (repro)
+     let owns = () => this.#liveChats.get(record.chatId) === liveChat &&
+         this.storage.chatMeta.get(record.chatId)?.activeAgent !== undefined;
+     let finish = () => {
+@@ -9947,6 +9948,10 @@ class OverseerImpl implements AgentHooks {
          tails: [this.ctx.exports.CodeModeTailLoopback({props: tailProps})],
          globalOutbound: null,
        };
@@ -13,3 +66,42 @@ index 20b9d1e3..9b67872d 100644
  
        let entrypoint = this.env.LOADER.load(workerDef).getEntrypoint<CodeModeEntrypoint>();
  
+@@ -11782,6 +11787,7 @@ export class OverseerDurableObject extends DurableObject<Cloudflare.Env> {
+ 
+   async startGatekeeperSession(
+       target: BindingLoopbackTarget, caller: GatekeeperCaller): Promise<any> {
++    await reproDepthProbe(this.env, "OverseerDurableObject.startGatekeeperSession");
+     return this.impl.startGatekeeperSession(target, caller);
+   }
+ 
+@@ -11839,6 +11845,7 @@ export class OverseerDurableObject extends DurableObject<Cloudflare.Env> {
+   }
+ 
+   async deliverCodeModeTrace(executionId: string, trace: TraceItem) {
++    await reproDepthProbe(this.env, "OverseerDurableObject.deliverCodeModeTrace");
+     return this.impl.deliverCodeModeTrace(executionId, trace);
+   }
+ 
+@@ -11913,6 +11920,22 @@ type BindingLoopbackTarget = {
+  * TODO(multi-gadget): Rename to BindingLoopback. Stubs to this entrypoint aren't stored anywhere,
+  * so a rename should be safe.
+  */
++// DEV-ONLY (packages/integration-tests/repro/subrequest-depth): ask the repro's depth oracle
++// whether the edge would refuse this call, and throw its loop-limit error if so.
++async function reproDepthProbe(env: object, label: string): Promise<void> {
++  if (!(env as {REPRO_DEPTH_ORACLE?: string}).REPRO_DEPTH_ORACLE) return;
++  let token = crypto.randomUUID();
++  console.log("repro.depth.probe", token);
++  let response = await fetch("http://depth-oracle.repro/probe", {
++    method: "POST", body: JSON.stringify({token, label}),
++  });
++  if ((await response.json() as {refuse: boolean}).refuse) {
++    throw new Error("Subrequest depth limit exceeded. This request looped back into the Workers " +
++        "runtime too many times. This can happen e.g. if you have a Worker or Durable Object that " +
++        "calls other Workers or objects recursively.");
++  }
++}
++
+ export class GatekeeperLoopback extends WorkerEntrypoint<Cloudflare.Env, GatekeeperLoopbackProps> {
+   constructor(ctx: ExecutionContext<GatekeeperLoopbackProps>, env: Cloudflare.Env) {
+     super(ctx, env);

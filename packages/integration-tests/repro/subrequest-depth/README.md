@@ -5,20 +5,49 @@ trace the production failure "Subrequest depth limit exceeded. This request loop
 Workers runtime too many times" in `UserDurableObject.assertWorkshopStanding`
 (`principal.standing.failed`). It is not a test: `pnpm test` never runs it.
 
-Local workerd has no loop counter (that check exists only on Cloudflare's edge), so nothing fails
-here. The harness records every invocation and its caller through a streaming tail consumer, and
-`analyze.ts` replays the edge's rule for which request a Durable Object's calls are charged to.
+Local workerd has no loop counter (that check exists only on Cloudflare's edge). The harness
+records every invocation and its caller through a streaming tail consumer, `analyze.ts` replays the
+edge's rule for which request a Durable Object's calls are charged to, and the repro enforces the
+limit itself from that (see "Enforcing the limit").
 
 ## Run
 
 ```sh
 packages/integration-tests/repro/subrequest-depth/run.sh            # build, record, analyze (~3 min)
 packages/integration-tests/repro/subrequest-depth/run.sh --no-build # reuse the last build
+REPRO_DEPTH_LIMIT=16 packages/integration-tests/repro/subrequest-depth/run.sh  # several restarts
 node packages/integration-tests/repro/subrequest-depth/analyze.ts --all  # every invocation
 ```
 
-`REPRO_STEPS` (13), `REPRO_STEP_DELAY_MS` (4500) and `REPRO_REOPEN_AT_MS` (53000) shape the turn.
-Output goes to `out/` (ignored): `events.json` (tail events and marks) and `model-requests.json`.
+`--no-build` reuses the Workshop the last build produced (`workshop-backend/.wrangler/validate`, a
+copy of its source), so after changing workshop-backend's source, for example to compare it with
+`main`, run with the build.
+
+`REPRO_STEPS` (13), `REPRO_STEP_DELAY_MS` (4500) and `REPRO_REOPEN_AT_MS` (53000; 0 for no reopen)
+shape the turn. `REPRO_DEPTH_LIMIT` (32; 0 records depths without enforcing) sets the limit.
+Output goes to `out/` (ignored): `events.json` (tail events, marks and refused invocations),
+`model-requests.json` and `summary.json` (outcome, wall time, restarts, resumes, refusals, and
+reads that ran twice; also printed as `SUMMARY`).
+
+## Enforcing the limit
+
+`depth-oracle.ts` runs in the test's Node process. Each enforced call starts with a probe: it logs
+`repro.depth.probe <token>`, then POSTs the token to `http://depth-oracle.repro/probe`. The oracle
+finds the invocation that logged it in the tail events recorded so far, computes its edge depth
+with `analyze.ts`, and answers "refuse" when that depth plus one (the router) exceeds
+`REPRO_DEPTH_LIMIT`. The probe then throws the edge's exact error, "Subrequest depth limit
+exceeded. This request looped back into the Workers runtime too many times. ...". A refused
+invocation counts as never delivered, so no object's later calls go out on its channels.
+
+Enforced calls: the fake district's `FakeDistrictObject.principalStanding` and
+`authorizeCapability` and `DistrictPrincipalResolver.resolveAccessSignIn`; and, through
+`instrumentation.patch` (gated on a `REPRO_DEPTH_ORACLE` var), the Overseer's
+`startGatekeeperSession` (the SCHOOL loopback) and `deliverCodeModeTrace` (the tail loopback), and
+the test gatekeeper's `readValue`. Other hops (Dynamic Worker, user object, the agent's model
+requests, which are outbound fetches) are not refused; `analyze.ts` still shows their depth.
+
+The scripted model answers by the conversation's state (the number of tool results in the
+request), so a turn resumed after a restart that asks for a step again gets the same answer.
 
 ## What runs
 
@@ -43,7 +72,8 @@ Output goes to `out/` (ignored): `events.json` (tail events and marks) and `mode
 Dev-only changes, none of them deployed:
 
 - `instrumentation.patch` (workshop-backend `executeCodeMode`) gives each code run's Dynamic Worker
-  the recorder as a streaming tail. It applies only when `REPRO_TAIL` is bound, and the loader
+  the recorder as a streaming tail. It also adds the depth probes above (Overseer and the test
+  gatekeeper fixture) and logs `repro.agent.resume` from `#resumeAgent`. It applies only when `REPRO_TAIL` is bound, and the loader
   requires `allowExperimental`, so the repro boots the backend with the `experimental` compat flag.
   `run.sh` applies the patch and reverts it on exit.
 - Toolkit options, used only here: `startHarness({ extraWorkers })`, `connect(url, headers)`,
