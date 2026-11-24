@@ -20,10 +20,12 @@ export const SCHOOLOS_GMAC_IO: ProductionInstance = {
   // connector (SCHO-218), which needs no client: it is bound to the district below and verifies
   // people by the district's sign-in; and the Clever connector (SCHO-282), pointed at the demo's
   // Clever fake for Cedar Valley, whose OAuth client and district token are its CLIENT_ID,
-  // CLIENT_SECRET and CLEVER_DISTRICT_TOKENS secrets.
+  // CLIENT_SECRET and CLEVER_DISTRICT_TOKENS secrets; and the PlayTrek connector (#491), pinned to
+  // PlayTrek's MCP endpoint below, which needs no client either: it registers itself with PlayTrek
+  // (dynamic client registration) and each person signs in to their own PlayTrek account.
   gatekeepers: [
     "gatekeeper-clever", "gatekeeper-context", "gatekeeper-google", "gatekeeper-scheduler",
-    "gatekeeper-educateos", "gatekeeper-websearch",
+    "gatekeeper-educateos", "gatekeeper-playtrek", "gatekeeper-websearch",
   ],
   kvNamespaces: {
     "workshop-backend": {
@@ -58,6 +60,10 @@ export const SCHOOLOS_GMAC_IO: ProductionInstance = {
       CLEVER_API_BASE: "https://fakes.demo.educateos.io/cedarvalley/clever",
       CLEVER_OAUTH_BASE: "https://fakes.demo.educateos.io/cedarvalley/clever",
       CLEVER_LOGIN_HINT_FORM: "true",
+    },
+    // The connector's one endpoint: it reaches this URL and nothing else (#491).
+    "gatekeeper-playtrek": {
+      PLAYTREK_MCP_URL: "https://playtrek.ai/mcp",
     },
     "educateos-ai-guard": {
       HALL_MONITOR_ISSUER: "educateos",

@@ -35,14 +35,15 @@ Every other Worker is reached only through the router.
 
 | Worker | Config | Binds |
 |---|---|---|
-| `router` | `packages/router/wrangler.production.jsonc` | `WORKSHOP_BACKEND`, `GATEKEEPER_{CLEVER,CONTEXT,GOOGLE,SCHEDULER,EDUCATEOS,WEBSEARCH}`, and the Access-mode frontend as `ASSETS` |
-| `workshop-backend` | `packages/workshop-backend/wrangler.production.jsonc` | The six gatekeepers' `GatekeeperVendor` entrypoints (context gets `props.sharingDomain` = the origin), `AI_CALL_GUARD` → `educateos-ai-guard#EducateOsAiCallGuard`, `WORKERS_AI`, KV `BLUEPRINTS` and `AVATARS`, R2 `BLUEPRINT_CONTENT` (`schoolos-prod-blueprint-content`), `BROWSER`, `LOADER` |
+| `router` | `packages/router/wrangler.production.jsonc` | `WORKSHOP_BACKEND`, `GATEKEEPER_{CLEVER,CONTEXT,GOOGLE,PLAYTREK,SCHEDULER,EDUCATEOS,WEBSEARCH}`, and the Access-mode frontend as `ASSETS` |
+| `workshop-backend` | `packages/workshop-backend/wrangler.production.jsonc` | The seven gatekeepers' `GatekeeperVendor` entrypoints (context gets `props.sharingDomain` = the origin), `AI_CALL_GUARD` → `educateos-ai-guard#EducateOsAiCallGuard`, `WORKERS_AI`, KV `BLUEPRINTS` and `AVATARS`, R2 `BLUEPRINT_CONTENT` (`schoolos-prod-blueprint-content`), `BROWSER`, `LOADER` |
 | `gatekeeper-context` | `packages/gatekeeper-context/wrangler.production.jsonc` | KV `CONTEXT_COLLECTIONS` |
 | `gatekeeper-google` | `packages/gatekeeper-google/wrangler.production.jsonc` | none (its Durable Objects need no binding); the OAuth client is its `CLIENT_ID` and `CLIENT_SECRET` secrets. See [The Google connector](#the-google-connector). |
 | `gatekeeper-scheduler` | `packages/gatekeeper-scheduler/wrangler.production.jsonc` | none |
 | `gatekeeper-clever` | `packages/gatekeeper-clever/wrangler.production.jsonc` | none; vars point it at the demo's Clever fake. See [The Clever connector](#the-clever-connector). |
 | `gatekeeper-educateos` | `packages/gatekeeper-educateos/wrangler.production.jsonc` | `EDUCATEOS_DISTRICT` → `educateos-district-worker#DistrictSchoolTools`. See [The EducateOS connector](#the-educateos-connector). |
 | `gatekeeper-websearch` | `packages/gatekeeper-websearch/wrangler.production.jsonc` | `AI`, with `CF_AI_GATEWAY=default` |
+| `gatekeeper-playtrek` | `packages/gatekeeper-playtrek/wrangler.production.jsonc` | none; `PLAYTREK_MCP_URL=https://playtrek.ai/mcp` pins its one endpoint. See [The PlayTrek connector](#the-playtrek-connector). |
 | `educateos-ai-guard` | `packages/educateos-ai-guard/wrangler.production.jsonc` | `HALL_MONITOR` → `hall-monitor` (already in the account). It runs its production entrypoint `src/worker.ts` with the nightly `17 3 * * *` reconciliation cron. |
 | `schoolos-district-worker` (package `educateos-district-worker`; name pinned, see [The district](#the-district-lms-lite)) | `packages/educateos-district-worker/wrangler.production.jsonc` | `SEND_EMAIL` (Email Service), the district's UIs as static assets, its two Cron Triggers, and `HALL_MONITOR` → `hall-monitor`, which screens students' discussion posts (SCHO-308) with the guard's issuer and audience vars, and `AI_GUARD_USAGE` → the guard's `EducateOsAiUsage`, which puts the Workshop's AI spend (recorded in the guard's ledger) in the administrator's AI usage and cost reports. Deploy the guard before the district, so the entrypoint exists when the district binds it. Its Durable Object needs no binding. |
 
@@ -275,6 +276,7 @@ version (`wrangler deployments list`).
 | `packages/gatekeeper-educateos` | `node ../../scripts/production/stamp-commit.ts wrangler.production.jsonc && if [ -f build-app.ts ]; then pnpm exec vp run --no-cache build:app; fi` (the School app, SCHO-218; the guard kept commits from before it deployable. Wrangler's own build runs capnweb-validate; its `types.txt` is committed) | `pnpm exec wrangler deploy -c wrangler.production.jsonc` |
 | `packages/gatekeeper-google` | `node ../../scripts/production/stamp-commit.ts wrangler.production.jsonc && pnpm exec vp run --no-cache build:configurator` (the configurator frames; Wrangler's own build runs capnweb-validate) | `pnpm exec wrangler deploy -c wrangler.production.jsonc` |
 | `packages/gatekeeper-clever` | `node ../../scripts/production/stamp-commit.ts wrangler.production.jsonc && pnpm exec vp run --no-cache build:configurator` (as Google's) | `pnpm exec wrangler deploy -c wrangler.production.jsonc` |
+| `packages/gatekeeper-playtrek` | `node ../../scripts/production/stamp-commit.ts wrangler.production.jsonc && pnpm exec vp run --no-cache build:configurator` (as Google's) | `pnpm exec wrangler deploy -c wrangler.production.jsonc` |
 | `packages/educateos-ai-guard` | `node ../../scripts/production/stamp-commit.ts wrangler.production.jsonc` (Wrangler's own build runs capnweb-validate) | `pnpm exec wrangler deploy -c wrangler.production.jsonc` |
 | `packages/workshop-backend` | `node ../../scripts/production/stamp-commit.ts wrangler.production.jsonc && pnpm exec vp run --no-cache -F @gadgets/typed-storage build && pnpm exec vp run --no-cache build:bundled-blueprints` | `pnpm exec wrangler deploy -c wrangler.production.jsonc` |
 | `packages/educateos-district-worker` | `node ../../scripts/production/stamp-commit.ts wrangler.production.jsonc && VITE_CF_ACCESS_MODE=true pnpm exec vp run --no-cache -F @educateos/student-ui build && EDUCATEOS_UI_BASE=/admin/ pnpm exec vp run --no-cache -F @educateos/admin-ui build && EDUCATEOS_UI_BASE=/teach/ pnpm exec vp run --no-cache -F @educateos/teacher-ui build && node ../../scripts/production/assemble-district-ui.ts` | `pnpm exec wrangler deploy -c wrangler.production.jsonc` |
@@ -288,8 +290,8 @@ that the backend rejects. The release build sets it the same way (`build-release
 A service binding needs its target to exist, so deploy in tiers:
 
 1. `educateos-district-worker`, which binds only `hall-monitor`, which must already exist.
-2. `gatekeeper-clever`, `gatekeeper-context`, `gatekeeper-google`, `gatekeeper-scheduler`, `gatekeeper-educateos`,
-   `gatekeeper-websearch` and `educateos-ai-guard`. They can go in parallel. `gatekeeper-educateos`
+2. `gatekeeper-clever`, `gatekeeper-context`, `gatekeeper-google`, `gatekeeper-playtrek`, `gatekeeper-scheduler`,
+   `gatekeeper-educateos`, `gatekeeper-websearch` and `educateos-ai-guard`. They can go in parallel. `gatekeeper-educateos`
    binds the district Worker, so it needs step 1.
 3. `workshop-backend`, after setting its secrets.
 4. `router`, which creates the `schoolos.gmac.io` custom domain. The `gmac.io` zone must be on the
@@ -312,7 +314,7 @@ targets are split by how often they deploy (SCHO-316):
   `educateos-demo-fakes`.
 - **hetzner-fg:** `router`, `workshop-backend`, `schoolos-district-worker`,
   `educateos-prairie-district`, `educateos-lakeshore-district`, `schoolos-ai-guard`,
-  `gatekeeper-educateos`, `educateos-admin` and `gatekeeper-clever`.
+  `gatekeeper-educateos`, `educateos-admin`, `gatekeeper-clever` and `gatekeeper-playtrek`.
 
 Both need `node`, `npx` and `pnpm` on the agent's `PATH`; the agent runs the repository's pinned pnpm
 through `npx`. Change `educate-os`'s placement in `.forgegraph.yaml` and apply it with `forge apply`.
@@ -552,6 +554,58 @@ package README).
 - **Bring-up.** As for Google: set the secrets, deploy `gatekeeper-clever` first (`--ref` at the
   change's commit, before it is on `main`), and only then let `workshop-backend` and `router` deploy
   with their new `GATEKEEPER_CLEVER` binding.
+
+## The PlayTrek connector
+
+#491 adds the Workshop's PlayTrek connector, `gatekeeper-playtrek` (package
+`@educateos/gatekeeper-playtrek`, vendor ID `playtrek`), mounted at
+`https://northfield.educateos.io/gatekeeper/playtrek`. A person signs in to their own PlayTrek
+account; agents then call PlayTrek's MCP tools, read-only ones straight away and every other one
+after approval (see the package README).
+
+- **Pinned endpoint.** `PLAYTREK_MCP_URL=https://playtrek.ai/mcp`, a plain var in
+  `schoolos-gmac-io.ts`. It is the connector's only resource type, and a grant for any other URL is
+  refused. Unlike `gatekeeper-mcp` (any `https://*` endpoint), that makes it safe to grant to
+  teachers.
+- **No secrets.** PlayTrek supports dynamic client registration and PKCE, so the connector
+  registers itself on the first connect. The OAuth redirect URI it registers is
+  `https://northfield.educateos.io/gatekeeper/playtrek/oauth`, behind the instance's Access
+  application, where the browser already has a session.
+- **Who may connect it.** The instance's capability policy is the district's
+  `DISTRICT_CONFIG.workshopPolicy` (Northfield's, the one district this Workshop is bound to). To let
+  teachers connect and use it for themselves, an administrator adds this grant and redeploys the
+  district Worker so the secret syncs:
+
+  ```json
+  "teacherConnectors": [
+    { "vendorId": "playtrek", "resourceUrlPatterns": ["https://playtrek.ai/mcp"] }
+  ]
+  ```
+
+  appended to any existing `teacherConnectors` entries (Google's Classroom Course, for example).
+  Only active staff with a teacher or co-teacher role in force qualify; students and school
+  administrators who teach nothing fall through to the district-administration rules. Never grant
+  `gatekeeper-mcp` (`vendorId` `mcp`) this way. Riverbend has no Workshop of its own: its `/ai`
+  page links to Northfield's, and its `DISTRICT_CONFIG` has no `workshopPolicy`, so nothing is set
+  there. A Riverbend teacher reaches the connector only with a principal in Northfield's district,
+  or once Riverbend runs its own Workshop with this same grant in its policy.
+- **How users get it.** As for Google: the backend offers it once it has the `GATEKEEPER_PLAYTREK`
+  binding, and each person connects their own account from the Connectors page unless an admin
+  turns the connector off in the `/admin` Gatekeepers panel. Nobody is provisioned an account.
+- **ForgeGraph.** App `educateos-playtrek`, stage `production`, one `cloudflare-workers` target
+  `gatekeeper-playtrek` on hetzner-fg: `workerName` `gatekeeper-playtrek`, `appDir`
+  `packages/gatekeeper-playtrek`, `configPath`
+  `packages/gatekeeper-playtrek/wrangler.production.jsonc`, the `buildCommand` and `deployCommand`
+  in the table above, `watchPathsFile: deploy/watch-paths.json`, and `healthCheckUrl`
+  `https://northfield.educateos.io/healthz`. It has no secrets, so it does not sync them.
+- **Bring-up.** As for Clever, without the secrets:
+  1. Create the ForgeGraph app and target above.
+  2. Deploy `gatekeeper-playtrek` (`--ref` at the change's commit, before it is on `main`).
+  3. Only then deploy `workshop-backend` and `router` with their new `GATEKEEPER_PLAYTREK` binding;
+     a deploy of either before the Worker exists is rejected.
+  4. Add the `teacherConnectors` grant above to the district's `DISTRICT_CONFIG` and redeploy the
+     district Worker. This can happen at any point; until it does, only district administrators
+     may connect PlayTrek.
 
 ## Google sign-in
 

@@ -210,6 +210,33 @@ describe("district policy domain adapter", () => {
     });
   });
 
+  // #491: the PlayTrek connector reaches only its configured endpoint, on the teacher's own PlayTrek
+  // account, so its one resource type can be a teacher grant.
+  it("lets a teacher connect and use the pinned PlayTrek connector, and nothing beside it", async () => {
+    await runInDurableObject(env.DISTRICT.getByName("policy-playtrek-teachers"), async (instance) => {
+      const app = await instance.districtApp();
+      const endpoint = "https://playtrek.ai/mcp";
+      const settings = { ...TEST_CONFIG.workshopPolicy!, teacherConnectors: [{ vendorId: "playtrek", resourceUrlPatterns: [endpoint] }] };
+      expect(WorkshopPolicySettings.safeParse(settings).success).toBe(true);
+      const check = async (request: WorkshopCapabilityDescriptor) => (await authorizeWorkshopCapability(app, settings, request)).outcome;
+      const connect = { action: "gatekeeper.connect", vendorId: "playtrek", resourceUrlPatterns: [endpoint] } as const;
+      const acquire = { action: "resource.acquire", vendorId: "playtrek", accountId: 4, resource: endpoint } as const;
+      for (const request of [connect, { ...connect, accountId: 4 }, acquire, { ...acquire, resource: `${endpoint}#tool=get_class_mastery_grid` }]) {
+        expect(await check({ ...request, userId: teacher })).toBe("allow");
+      }
+      for (const request of [
+        { ...connect, resourceUrlPatterns: ["https://*"] }, { ...connect, resourceUrlPatterns: undefined },
+        { ...connect, vendorId: "mcp" }, { ...connect, vendorId: "mcp", resourceUrlPatterns: ["https://*"] },
+        { ...acquire, resource: "https://evil.example/mcp" }, { ...acquire, resource: "https://playtrek.ai/mcp-v2" },
+        { ...acquire, vendorId: "mcp" },
+      ] as const) expect(await check({ ...request, userId: teacher })).toBe("deny");
+      for (const userId of [student, "principal:prn_nf-principal-high"]) {
+        expect(await check({ ...connect, userId })).toBe("deny");
+        expect(await check({ ...acquire, userId })).toBe("deny");
+      }
+    });
+  });
+
   it("keeps an exact grant exact when a vendor-wide grant covers another connector", async () => {
     await runInDurableObject(env.DISTRICT.getByName("policy-mixed-connectors"), async (instance) => {
       const app = await instance.districtApp();
