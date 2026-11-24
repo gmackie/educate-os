@@ -29,7 +29,7 @@ const BUNDLE = join(REPO, "packages/educateos-product-conformance/src/contracts.
 const JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema";
 
 /** The contract version every v1 document carries; bump per README's semver rules. */
-const LMS_CONTRACT_VERSION = "1.0.0";
+const LMS_CONTRACT_VERSION = "1.0.1";
 
 /**
  * What the route catalog does not say about each baseLMS tool: the ADR-0005 resource it touches,

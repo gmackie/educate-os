@@ -1,6 +1,6 @@
 {
   "contract": "lms-mcp",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "product": "lms",
   "transportScope": "mcp:tools",
   "probes": {
@@ -231,7 +231,7 @@
     },
     {
       "name": "get_submitted_work",
-      "description": "Read the content a student submitted for one item of a submission (its text or file), as the teacher sees it. Find the submission and artifact IDs with list_submissions.",
+      "description": "Read one submitted text or file at its submitted revision. Find the submission and artifact IDs with list_submissions. Return each item in a separate tool result so other work stays available if one result is withheld.",
       "scope": "lms:read",
       "action": "read",
       "effect": "read",
@@ -350,7 +350,7 @@
     },
     {
       "name": "list_submissions",
-      "description": "List student submissions for an assignment.",
+      "description": "List submitted attempts for an assignment. For a class review, compare with get_roster. A rostered student with no visible attempt has no submission on record here. Draft progress is unknown.",
       "scope": "lms:read",
       "action": "list",
       "effect": "read",
