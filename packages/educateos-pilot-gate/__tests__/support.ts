@@ -137,6 +137,12 @@ export async function bootDistrictFor(entry: HarnessDistrict, overrides: PilotOv
   };
 }
 
+/** Boots a fresh Northfield app for a check that uses only that district. */
+export async function bootNorthfield(overrides: PilotOverrides = {}): Promise<PilotDistrict> {
+  const [entry] = await bootHarness([NORTHFIELD]);
+  return bootDistrictFor(entry!, overrides);
+}
+
 /** Boots both synthetic districts, each its own isolated harness instance and district app. */
 export async function bootPilot(overrides: (directory: DistrictDirectorySnapshot) => PilotOverrides = () => ({})) {
   const [northfield, riverbend] = await bootHarness();
