@@ -14,6 +14,6 @@
       "@gadgets/workshop-shared/*": ["../workshop-shared/src/*"]
     }
   },
-  "include": ["src", "__tests__", "fixtures"],
+  "include": ["src", "__tests__", "fixtures", "repro"],
   "exclude": ["node_modules"]
 }
