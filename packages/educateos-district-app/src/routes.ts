@@ -1853,7 +1853,12 @@ export const ROUTES = {
   }),
   "teacher.getRubric": route({
     method: "GET", path: "/api/teacher/offerings/:offeringId/rubrics/:rubricId/versions/:version", surface: "teacher",
-    params: params({ offeringId: OfferingId, rubricId: RubricId, version: z.string().regex(/^[1-9][0-9]{0,8}$/, "a release version").transform(Number) }), response: RubricRelease,
+    params: params({
+      offeringId: OfferingId,
+      rubricId: RubricId,
+      version: z.string().regex(/^[1-9][0-9]{0,15}$/, "a release version").transform(Number).pipe(RubricReleaseRef.shape.version),
+    }),
+    response: RubricRelease,
   }),
   "teacher.runCi": route({
     method: "POST", path: "/api/teacher/submissions/:submissionId/ci", surface: "teacher",

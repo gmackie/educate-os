@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { NORTHFIELD } from "@educateos/fixtures";
 import { AcademicDirectory } from "@educateos/academics";
 import { authorityFor, createDistrictApp, inMemoryDistrictStores } from "@educateos/district-app";
-import { DelegableKind, Delegations, SchoolToolRunner } from "@educateos/policy";
+import { DelegableKind, Delegations, SchoolToolRunner, type DelegationCeiling } from "@educateos/policy";
 import { describeMcpCatalog, lmsSchoolToolDescriptors, productOf, TOOL_PRODUCTS, type ToolProduct } from "../src/lms-tools.ts";
 
 const MORGAN = NORTHFIELD.principals.find((p) => p.id === "prn_nf-morgan-lee")!;
 const BIO = NORTHFIELD.offerings.find((o) => o.id === "off_nf-bio-fall-p2")!;
 const ORIGIN = "https://school.northfield.example";
 
-async function setupLmsTools() {
+async function setupLmsTools(actions: DelegationCeiling["actions"] = ["read", "list", "create", "update", "review", "invoke-tool"]) {
   const stores = inMemoryDistrictStores(NORTHFIELD);
   const app = await createDistrictApp({
     stores,
@@ -36,7 +36,7 @@ async function setupLmsTools() {
       client: { issuer: ORIGIN, clientId: "mcpc_test" },
       ceiling: {
         scope: { level: "offering", districtId: BIO.districtId, schoolId: BIO.schoolId, offeringId: BIO.id },
-        actions: ["read", "list", "create", "update", "review", "invoke-tool"],
+        actions,
         kinds: [...DelegableKind.options],
         classifications: ["public", "district-internal", "course", "teacher-only"],
       },
@@ -114,6 +114,52 @@ describe("full LMS-lite MCP tool catalog", () => {
     const { runner } = await setupLmsTools();
     const submitted = runner.list().find((tool) => tool.name === "get_submitted_work");
     expect(submitted?.description).toMatch(/each item in a separate tool result/i);
+  });
+
+  it("reads the assignment's pinned rubric under the teacher's class access", async () => {
+    const { app, runner, descriptors, mcpSession } = await setupLmsTools(["read", "invoke-tool"]);
+    const teacher = { principal: { districtId: MORGAN.districtId, principalId: MORGAN.id }, channel: "http" as const, correlationId: "rubric-fixture" };
+    const params = { offeringId: BIO.id };
+    const levels = [{ id: "clear", label: "Explains the evidence", points: 4 }];
+    const criterion = { id: "evidence", title: "Evidence", description: "Explain one observation.", levels };
+    const draft = { rubricId: "rbr_observations", title: "Lab observations", criteria: [{
+      ...criterion, checks: [{ id: "length", evaluatorId: "writing.structure", visibility: "teacher-only", config: { minWords: 10 } }],
+    }] };
+    const pinnedVersion = Number.MAX_SAFE_INTEGER - 1;
+    const release = await app.callForTool("teacher.signRubric", { params, body: { rubric: { ...draft, version: pinnedVersion } } }, teacher);
+    await app.callForTool("teacher.signRubric", { params, body: { rubric: { ...draft, version: pinnedVersion + 1, title: "New rubric" } } }, teacher);
+    async function install(rubric?: { rubricId: string; version: number }) {
+      const activity = await app.callForTool("teacher.createActivity", { params, body: { activity: {
+        template: "writing-task", subject: "science", gradeBand: "9", title: "Observations", overview: "Record lab findings.",
+        prompt: "Explain an observation.", genre: "informative", aiHelp: "none", due: { kind: "after-install", days: 7 }, minimumCitations: 0,
+      } } }, teacher);
+      const definition = { definitionId: activity.id };
+      await app.callForTool("teacher.publishActivity", { params: definition }, teacher);
+      const { assignment } = await app.callForTool("teacher.installActivity", {
+        params: definition, body: { ...params, assignment: { rubric } },
+      }, teacher);
+      return assignment.id;
+    }
+    const assignmentId = await install({ rubricId: release.rubricId, version: pinnedVersion });
+    const call = (session: Parameters<typeof runner.invoke>[0], id = assignmentId) =>
+      runner.invoke(session, "get_assignment_rubric", { assignmentId: id }, { confirmWrites: true });
+
+    const tool = descriptors.find((entry) => entry.tool.name === "get_assignment_rubric")!.tool;
+    const target = await tool.resource({ assignmentId }, { ...mcpSession, correlationId: "rubric-policy-target" });
+    expect.soft(target?.resource).toMatchObject({ id: assignmentId, kind: "rubric", classification: "teacher-only", scope: { offeringId: BIO.id } });
+    expect(await call(mcpSession)).toStrictEqual({
+      status: "ok", correlationId: expect.any(String),
+      value: { rubricId: release.rubricId, version: pinnedVersion, title: draft.title, criteria: [criterion] },
+    });
+    expect(describeMcpCatalog(descriptors, false).find((entry) => entry.name === "get_assignment_rubric"))
+      .toMatchObject({ effect: "read", action: "read", requiresApproval: false });
+    for (const principalId of ["prn_nf-student-amara", "prn_nf-teacher-rivera"] as const) {
+      expect(await call({ channel: "agent", principal: { districtId: BIO.districtId, principalId: NORTHFIELD.principals.find((p) => p.id === principalId)!.id } }))
+        .toMatchObject({ status: "error", error: { code: "not-found" } });
+    }
+    expect(await call(mcpSession, await install())).toMatchObject({ status: "ok", value: null });
+    const unavailable = await install({ rubricId: release.rubricId, version: 2 });
+    expect(await call(mcpSession, unavailable)).toMatchObject({ status: "error", error: { code: "not-found" } });
   });
 
   it("executes reads and low-risk drafts immediately under allowDrafts, queues consequential writes, and applies them only via HTTP approval", async () => {
@@ -217,7 +263,7 @@ describe("ADR-0018 product groups", () => {
     const byProduct: Record<ToolProduct, string[]> = { educateos: [], lms: [], "lms-bridge": [] };
     for (const name of names) byProduct[productOf(name)].push(name);
     expect(Object.fromEntries(Object.entries(byProduct).map(([k, v]) => [k, v.length]))).toEqual({
-      educateos: 57,
+      educateos: 58,
       lms: 28,
       "lms-bridge": 1,
     });

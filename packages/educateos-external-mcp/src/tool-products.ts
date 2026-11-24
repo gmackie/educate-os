@@ -40,6 +40,7 @@ export const TOOL_PRODUCTS = {
   // Assignments & Gradebook: the records are the LMS's; feedback and grade proposals are EducateOS's.
   list_assignments: "lms",
   get_assignment: "lms",
+  get_assignment_rubric: "educateos",
   update_assignment: "lms",
   list_submissions: "lms",
   get_submitted_work: "lms",
