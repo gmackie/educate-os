@@ -236,10 +236,15 @@ describe("beforeModelCall", () => {
     it("supplies the conditional handoff when an educator's next step has no new tool results", async () => {
       const { guard } = setup();
       const step = grades(USERS.educatorProceeds, [], "Summarize the review");
-      expect(await guard.beforeModelCall(step)).toEqual({
+      const decision = await guard.beforeModelCall(step);
+      expect(decision).toEqual({
         action: "proceed",
         instructionsWhenToolResultsWithheld: expect.stringMatching(/never ask anyone to share the held material/i),
       });
+      assert(decision.action === "proceed");
+      expect(decision.instructionsWhenToolResultsWithheld).toMatch(/each distinct submitted revision the teacher requested/i);
+      expect(decision.instructionsWhenToolResultsWithheld).toMatch(/when another attempt is in scope/i);
+      expect(decision.instructionsWhenToolResultsWithheld).toMatch(/only label a result withheld when screening actually withheld it/i);
     });
 
     it("withholds every held tool result, and names an injection only where Hall Monitor found one", async () => {
@@ -266,6 +271,7 @@ describe("beforeModelCall", () => {
       expect(withheld.map(({ id }) => id)).toEqual(["submission-0"]);
       const notice = withheld[0]?.notice;
       expect(notice).toMatch(/skip further reads of the same material/i);
+      expect(notice).toMatch(/only the item or items in this result/i);
       expect(notice).toMatch(/which item triggered screening is unknown/i);
       expect(notice).toMatch(/review this item or group at its source/i);
       expect(notice).toMatch(/use only known record details/i);

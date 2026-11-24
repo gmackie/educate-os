@@ -87,7 +87,9 @@ const RELEASE: AiCallOutputDecision = { action: "release" };
 // Trusted guidance for a request containing a screened tool result, including a replay.
 const EDUCATOR_HANDOFF = "District screening withheld material in this task. Leave that material for human review at its source. " +
   "Never ask anyone to share the held material with you, in whole or in part, by any route. This includes offers in your final sentence or for a later conversation. " +
-  "Report only the hold and verified record details. Continue with the accessible work.";
+  "Outside the held items, read each distinct submitted revision the teacher requested once, in its own screened tool result. " +
+  "When another attempt is in scope, screen its distinct revision independently, even for the same student and assignment. " +
+  "Only label a result withheld when screening actually withheld it. Report an unchecked attempt as unchecked. For each held result, report the hold and verified record details.";
 
 /** The text Hall Monitor evaluates for one message or response, in chunks it accepts. Attachments are skipped. */
 function textChunks(parts: AiCallMessagePart[]): string[] {

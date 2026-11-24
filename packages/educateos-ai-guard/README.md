@@ -330,8 +330,10 @@ alongside the gatekeepers and the backend's `AI_CALL_GUARD` is pointed at it.
   - The guard supplies `instructionsWhenToolResultsWithheld` on educator calls that support
     withholding. The Workshop adds this guidance to the model's final system message whenever
     the request includes a held result, including on a later step. It directs the teacher to the
-    original and keeps the held material out of requests for follow-up. Workshops that support
-    only per-result withholding use the notices described above.
+    original and keeps the held material out of requests for follow-up. The hold covers the items
+    in that result. Each distinct revision the teacher requested outside it receives its own screened
+    read, including a later attempt when the request covers both. An unchecked attempt is reported
+    as unchecked. Workshops that support only per-result withholding use the notices described above.
   - Screening goes on past a withheld tool result, so the call is still denied, as above, when any
     message the person typed (or a caller's system prompt) is held, or when any check, a tool
     result's included, returns `support`: a possible wellbeing concern stops the turn and says so.
