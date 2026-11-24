@@ -16,19 +16,22 @@ permissions:
   contents: read
 jobs:
   synthetic-video:
-    runs-on: ubuntu-latest
+    runs-on: apps
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24.19.0"
-      - run: corepack enable
+      # Its own lockfile, outside the root workspace. pnpm 11.17.0 is the root
+      # packageManager that corepack resolved before.
       - name: Install standalone locked package
-        working-directory: tools/launch-factory
-        run: pnpm install --frozen-lockfile --ignore-workspace
+        uses: https://git.forgegraf.com/gmackie/ci-actions/fleet/setup@ddd693744c0254b1cb078eec0e4d5a1bc38f57eb
+        with:
+          working-directory: tools/launch-factory
+          node-version: "24.19.0"
+          pnpm-version: "11.17.0"
+          pnpm-install-args: --frozen-lockfile --ignore-workspace
+          registry: default
       - name: Install local media tools and isolated Chromium
         working-directory: tools/launch-factory
         run: |

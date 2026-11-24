@@ -18,21 +18,23 @@ permissions:
   contents: read
 jobs:
   local-tool:
-    runs-on: ubuntu-latest
+    runs-on: apps
     timeout-minutes: 8
     strategy:
       matrix:
         node: ['22', '24']
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Node and pnpm only; the tool has no lockfile and lints through dlx.
+      - name: Set up Node and pnpm
+        uses: https://git.forgegraf.com/gmackie/ci-actions/fleet/setup@ddd693744c0254b1cb078eec0e4d5a1bc38f57eb
         with:
+          working-directory: tools/launch-ops
+          stacks: pnpm
+          install: "false"
           node-version: ${{ matrix.node }}
-      - uses: pnpm/action-setup@v4
-        with:
-          version: '11.17.0'
-          package_json_file: tools/launch-ops/package.json
-          run_install: false
+          pnpm-version: "11.17.0"
+          registry: default
       - name: Lint isolated local tool
         run: pnpm --config.store-dir=/tmp/launch-ops-pnpm --config.cache-dir=/tmp/launch-ops-cache dlx oxlint@1.90.0 --deny-warnings tools/launch-ops/src tools/launch-ops/web/app.js tools/launch-ops/test
       - name: Check JavaScript syntax
