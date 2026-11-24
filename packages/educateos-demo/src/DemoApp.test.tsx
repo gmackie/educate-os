@@ -2,22 +2,19 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { findByRole, findByText, getAllByRole, getByRole, queryByRole, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { DemoApp } from "./DemoApp.tsx";
 
 let root: Root;
 let container: HTMLElement;
 
-const mount = async (url: string) => {
+// Each mount seeds a fresh district. Start at the URL the scenario exercises.
+const mount = async (url = "/demo/") => {
   window.history.replaceState(null, "", url);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   await act(async () => root.render(<DemoApp />));
 };
-
-beforeEach(async () => {
-  await mount("/demo/");
-});
 
 afterEach(() => {
   act(() => root.unmount());
@@ -43,6 +40,7 @@ const openEducateOS = async () => {
 
 describe("the demo", () => {
   it("offers Northfield's people by grade band, and opens each persona's own app over one shared district", async () => {
+    await mount();
     expect(banner().textContent).toContain("Fictional district · everything stays in your browser · AI tutors are simulated");
     for (const band of ["Kindergarten to grade 2", "Grades 3 to 5", "Grades 6 to 8", "Grades 9 to 12", "Family", "District"]) {
       expect(getByRole(container, "region", { name: band })).toBeDefined();
@@ -70,6 +68,7 @@ describe("the demo", () => {
   });
 
   it("ticks a journey step when its screen shows the thing, not when another screen reads it in passing", async () => {
+    await mount();
     await choose("Grade 9 student");
     await userEvent.click(await findByRole(container, "link", { name: "English 9 · Period 3" }, BOOT));
     // The essay coming next has no feedback yet; the one before has its teacher's, released.
@@ -90,6 +89,7 @@ describe("the demo", () => {
   });
 
   it("offers a student their band's tutor, simulated and screened, which ticks its step", async () => {
+    await mount();
     await choose("Grade 1 student");
     await userEvent.click(await findByRole(container, "link", { name: "Grade 1 Reading Foundations · Room 7" }, BOOT));
     await userEvent.click(await findByRole(container, "link", { name: "Retell The Little Seed" }, BOOT));
@@ -110,8 +110,6 @@ describe("the demo", () => {
   });
 
   it("opens the technology director's journey from a link, and ticks each step as the console's screens make its requests", async () => {
-    act(() => root.unmount());
-    container.remove();
     await mount("/demo/?persona=it-director");
     expect(await findByRole(container, "heading", { name: "Dashboard" }, BOOT)).toBeDefined();
     expect(banner().textContent).toContain("You're Avery Admin · Technology director review");
@@ -174,6 +172,7 @@ describe("the demo", () => {
   });
 
   it("signs a student out to the persona picker, not off the site", async () => {
+    await mount();
     await choose("Grade 4 student");
     await findByRole(container, "heading", { name: "Hi, Abena Mensah" }, BOOT);
     await userEvent.click(getByRole(container, "button", { name: "Sign out" }));
@@ -183,8 +182,6 @@ describe("the demo", () => {
   });
 
   it("walks the K-12 story tour, and in presenter mode the arrows step through it", async () => {
-    act(() => root.unmount());
-    container.remove();
     await mount("/demo/?presenter");
     const strip = getByRole(container, "region", { name: "K-12 tour" });
     const start = within(strip).getByRole("button", { name: "Start the tour" });
@@ -207,6 +204,7 @@ describe("the demo", () => {
   });
 
   it("starts over on reset: back to the picker, with the hash route and progress cleared", async () => {
+    await mount();
     await choose("Grade 9 student");
     await findByRole(container, "heading", { name: "Hi, Amara Okafor" }, BOOT);
     await userEvent.click(await findByRole(container, "link", { name: "English 9 · Period 3" }, BOOT));
@@ -226,6 +224,7 @@ const CLEVER_NOTICE = "Simulated Clever district — runs on our Clever fakes, b
 
 describe("the demo's districts", () => {
   it("switches to Cedar Valley, which its administrator rosters from Clever before its teacher and student can sign in", async () => {
+    await mount();
     expect(banner().textContent).not.toContain(CLEVER_NOTICE);
     await userEvent.click(getByRole(container, "tab", { name: "Cedar Valley · Clever + Google Classroom" }));
     expect(window.location.search).toBe("?district=cedarvalley");
@@ -272,8 +271,6 @@ describe("the demo's districts", () => {
   });
 
   it("opens Cedar Valley from a link, and reset boots it again unrostered", async () => {
-    act(() => root.unmount());
-    container.remove();
     await mount("/demo/?district=cedarvalley");
     expect(banner().textContent).toContain(CLEVER_NOTICE);
     await choose("District administrator");
@@ -289,8 +286,6 @@ describe("the demo's districts", () => {
   });
 
   it("opens a Cedar Valley persona from a link by signing them in through the portal", async () => {
-    act(() => root.unmount());
-    container.remove();
     await mount("/demo/?district=cedarvalley&persona=admin");
     // The administrator lands on the console's Roster sync screen, where the first sync is run.
     expect(await findByRole(container, "button", { name: "Run complete sync" }, BOOT)).toBeDefined();
@@ -298,8 +293,6 @@ describe("the demo's districts", () => {
   });
 
   it("changes Cedar Valley in Clever from its Clever side, and a delta sync in Roster sync brings the changes in", async () => {
-    act(() => root.unmount());
-    container.remove();
     await mount("/demo/?district=cedarvalley");
     await choose("Earth Science and Algebra teacher");
     await openEducateOS();
@@ -346,11 +339,6 @@ const progress = (n: number) => findByRole(banner(), "button", { name: new RegEx
 const stepItem = (n: number) => within(tour()).getAllByRole("listitem")[n - 1]!;
 
 describe("Cedar Valley's Clever tour", () => {
-
-  beforeEach(async () => {
-    act(() => root.unmount());
-    container.remove();
-  });
 
   it("follows the visitor from the portal through the first sync, a change in Clever and the delta sync", async () => {
     await mount("/demo/?district=cedarvalley");
