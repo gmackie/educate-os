@@ -47,10 +47,14 @@ export function nextUsernames(...prefixes: string[]): string[] {
 }
 
 /** Open an RPC session against the Workshop's /api endpoint. */
-export function connect(baseUrl: URL): RpcStub<PublicApi> {
+export function connect(baseUrl: URL, headers?: Record<string, string>): RpcStub<PublicApi> {
   const wsUrl = new URL("/api", baseUrl);
   wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
-  return newWebSocketRpcSession<PublicApi>(wsUrl.toString());
+  if (headers === undefined) return newWebSocketRpcSession<PublicApi>(wsUrl.toString());
+  // Node's WebSocket (undici) takes request headers in its init, e.g. a Cloudflare Access assertion
+  // and the Origin the Workshop requires alongside one. The DOM typings don't know the field.
+  const init = { headers } as unknown as string[];
+  return newWebSocketRpcSession<PublicApi>(new WebSocket(wsUrl.toString(), init));
 }
 
 /**

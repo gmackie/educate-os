@@ -26,9 +26,26 @@ export type AgentTurnOptions = {
   signal?: AbortSignal;
 };
 
+/**
+ * How a session reaches and signs in to the Workshop. The default signs up and logs in with a
+ * password over a plain `connect()`; a deployment that only takes Cloudflare Access sign-ins (a
+ * principal resolver, say) needs one that sends an Access assertion instead.
+ */
+export type AgentSignIn = {
+  connect(baseUrl: URL): RpcStub<PublicApi>;
+  /** Sign in as a new account named `username`. */
+  signUp(api: RpcStub<PublicApi>, username: string): Promise<RpcStub<AuthenticatedApi>>;
+  /** Sign in again as `username`, after the connection dropped. */
+  logIn(api: RpcStub<PublicApi>, username: string): Promise<RpcStub<AuthenticatedApi>>;
+};
+
+const PASSWORD_SIGN_IN: AgentSignIn = { connect, signUp: (api, username) => signUp(api, username), logIn };
+
 /** Configuration for one fresh local Workshop account and workspace. */
 export type AgentSessionOptions = {
   modelId: string;
+  /** How to connect and sign in; password sign-up by default. */
+  signIn?: AgentSignIn;
   userModel?: UserModel;
   ambientVendorIds?: readonly string[];
   usernamePrefix?: string;
@@ -98,6 +115,8 @@ export type ProvisionalGadget = { client: RpcStub<GadgetClient>; chatId: number 
  */
 export interface WorkshopAgentSession extends AsyncDisposable {
   readonly username: string;
+  /** The ID of the session's workspace, for opening it over another connection. */
+  readonly workspaceId: string;
   /** How many times the connection to the Workshop has dropped since the session opened. */
   readonly connectionDrops: number;
   runTurn(prompt: string, options?: AgentTurnOptions): Promise<AgentTurnResult>;
@@ -442,8 +461,12 @@ class WorkshopAgentSessionImpl implements WorkshopAgentSession {
   readonly username: string;
   readonly #baseUrl: URL;
   readonly #workspaceId: string;
+  get workspaceId(): string {
+    return this.#workspaceId;
+  }
   readonly #openedAt = new Date(Date.now() - 1_000);
   readonly #modelId: string;
+  readonly #signIn: AgentSignIn;
   #publicApi: RpcStub<PublicApi>;
   #authenticatedApi: RpcStub<AuthenticatedApi>;
   #workspace: RpcStub<Overseer>;
@@ -474,6 +497,7 @@ class WorkshopAgentSessionImpl implements WorkshopAgentSession {
     baseUrl: URL;
     workspaceId: string;
     modelId: string;
+    signIn: AgentSignIn;
     publicApi: RpcStub<PublicApi>;
     authenticatedApi: RpcStub<AuthenticatedApi>;
     workspace: RpcStub<Overseer>;
@@ -485,6 +509,7 @@ class WorkshopAgentSessionImpl implements WorkshopAgentSession {
     this.#baseUrl = options.baseUrl;
     this.#workspaceId = options.workspaceId;
     this.#modelId = options.modelId;
+    this.#signIn = options.signIn;
     this.#publicApi = options.publicApi;
     this.#authenticatedApi = options.authenticatedApi;
     this.#workspace = options.workspace;
@@ -532,10 +557,10 @@ class WorkshopAgentSessionImpl implements WorkshopAgentSession {
     for (;;) {
       // Cap'n Web queues calls on a connecting socket, so a peer that accepts the connection but
       // never answers would hold an attempt open forever; each attempt races the deadline instead.
-      const publicApi = connect(this.#baseUrl);
+      const publicApi = this.#signIn.connect(this.#baseUrl);
       try {
         await this.#beforeCancellationDeadline(async () => {
-          const authenticated = await logIn(publicApi, this.username);
+          const authenticated = await this.#signIn.logIn(publicApi, this.username);
           const workspace = await authenticated.openWorkspace(this.#workspaceId);
           this.#authenticatedApi = authenticated;
           this.#workspace = workspace;
@@ -1066,14 +1091,15 @@ class WorkshopAgentSessionImpl implements WorkshopAgentSession {
 /** Open one fresh local account and workspace for deterministic tests or real-model evals. */
 export async function openAgentSession(
     baseUrl: URL, options: AgentSessionOptions): Promise<WorkshopAgentSession> {
-  const publicApi = connect(baseUrl);
+  const signIn = options.signIn ?? PASSWORD_SIGN_IN;
+  const publicApi = signIn.connect(baseUrl);
   let authenticatedApi: RpcStub<AuthenticatedApi> | undefined;
   let workspace: RpcStub<Overseer> | undefined;
   let session: WorkshopAgentSessionImpl | undefined;
   try {
     const username = nextUsernames(options.usernamePrefix ?? "agent").at(0);
     if (username === undefined) throw new Error("Failed to allocate an agent-session username");
-    const authenticated = authenticatedApi = await signUp(publicApi, username);
+    const authenticated = authenticatedApi = await signIn.signUp(publicApi, username);
     if (options.userModel !== undefined) {
       await authenticated.addModel(options.userModel.profile, options.userModel.config);
     }
@@ -1103,6 +1129,7 @@ export async function openAgentSession(
       baseUrl,
       workspaceId,
       modelId: options.modelId,
+      signIn,
       publicApi,
       authenticatedApi,
       workspace,

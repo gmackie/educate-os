@@ -158,10 +158,20 @@ export type Harness = {
   redeployWorkshop(patchWorkshop?: (config: WorkerConfig) => void): Promise<void>;
 };
 
+/** A Worker to boot beside the Workshop that is not a gatekeeper, such as a district fake. */
+export type ExtraWorkerSpec = {
+  /** The Worker's directory, holding the wrangler.jsonc to boot. */
+  dir: string;
+  /** Adjust its config after it's read. */
+  patch?: (config: WorkerConfig) => void;
+};
+
 export async function startHarness(opts: {
   gatekeepers: GatekeeperSpec[];
   patchWorkshop?: (config: WorkerConfig) => void;
   enableGadgetExecution?: boolean;
+  /** Workers booted alongside, with no binding from the Workshop unless `patchWorkshop` adds one. */
+  extraWorkers?: ExtraWorkerSpec[];
 }): Promise<Harness> {
   // Each gatekeeper's config is read (and patched) exactly once; the service binding below points at
   // the name the booted worker will actually carry, patches included.
@@ -169,6 +179,11 @@ export async function startHarness(opts: {
     const config = readWorkerConfig(gk.dir);
     gk.patch?.(config);
     return { binding: gk.binding, name: config.name, config };
+  });
+  const extraWorkers = (opts.extraWorkers ?? []).map(worker => {
+    const config = readWorkerConfig(worker.dir);
+    worker.patch?.(config);
+    return config;
   });
 
   mkdirSync(HARNESS_ROOT, { recursive: true });
@@ -178,6 +193,7 @@ export async function startHarness(opts: {
     workers: [
       { config: workshopConfig(gatekeepers, opts.enableGadgetExecution ?? false, patchWorkshop) },
       ...gatekeepers.map(({ config }) => ({ config })),
+      ...extraWorkers.map(config => ({ config })),
     ],
   });
   const server = createTestHarness(options(opts.patchWorkshop));
