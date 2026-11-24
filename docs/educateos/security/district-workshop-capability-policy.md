@@ -104,7 +104,11 @@ Worker. Role/status revocation needs no deploy.
     This is the only place the adapter interprets a pattern, so list only types whose gatekeeper
     itself confines them to the teacher's own teaching. Google's Classroom Course is one: it
     reaches only a course the connected account teaches, and only work created through that
-    connection.
+    connection. The PlayTrek connector's one type is another (#491): `{"vendorId": "playtrek",
+    "resourceUrlPatterns": ["https://playtrek.ai/mcp"]}`. Its endpoint is deployment
+    configuration, it refuses every other URL, and each account is the teacher's own PlayTrek
+    account. It is the audited server-owned endpoint the warning about generic MCP vendors above
+    asks for; `mcp` itself, whose pattern is `https://*`, must never be granted this way.
   - Everything else, including students and school administrators who teach nothing, falls
     through to the district-administration rules above. Absent or empty, nothing changes.
 

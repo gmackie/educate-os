@@ -115,6 +115,11 @@
       "entrypoint": "GatekeeperVendor"
     },
     {
+      "binding": "GATEKEEPER_PLAYTREK",
+      "service": "gatekeeper-playtrek",
+      "entrypoint": "GatekeeperVendor"
+    },
+    {
       "binding": "GATEKEEPER_SCHEDULER",
       "service": "gatekeeper-scheduler",
       "entrypoint": "GatekeeperVendor"

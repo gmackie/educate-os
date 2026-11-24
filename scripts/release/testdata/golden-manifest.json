@@ -1474,6 +1474,55 @@
         "BASE_URL": "$PUBLIC_BASE_URL/gatekeeper/pagerduty"
       }
     },
+    "gatekeeper-playtrek": {
+      "bindings": [],
+      "compatibilityDate": "2026-09-04",
+      "compatibilityFlags": [
+        "allow_irrevocable_stub_storage",
+        "global_fetch_strictly_public"
+      ],
+      "inputs": [
+        {
+          "help": "PlayTrek's MCP endpoint, https://playtrek.ai/mcp. The connector reaches this URL and nothing else: people never type one. Blank or unusable hides the connector.",
+          "kind": "var",
+          "label": "PlayTrek MCP endpoint",
+          "name": "PLAYTREK_MCP_URL"
+        }
+      ],
+      "installable": true,
+      "kind": "gatekeeper",
+      "mainModule": "playtrek.js",
+      "migrations": [
+        {
+          "new_sqlite_classes": [
+            "McpAccount",
+            "McpGatekeeperImpl"
+          ],
+          "tag": "v0"
+        }
+      ],
+      "modules": [
+        {
+          "name": "playtrek.js",
+          "r2Key": "blobs/modules/2c9f4bee030ce818f6a366f44c97b1ed69b41796459e78720f7bf8f1ff27acf3",
+          "sha256": "2c9f4bee030ce818f6a366f44c97b1ed69b41796459e78720f7bf8f1ff27acf3",
+          "size": 61,
+          "type": "esm"
+        }
+      ],
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 1,
+        "logs": {
+          "invocation_logs": false
+        }
+      },
+      "shortName": "playtrek",
+      "vars": {
+        "BASE_URL": "$PUBLIC_BASE_URL/gatekeeper/playtrek",
+        "MCP_ALLOW_INSECURE": "false"
+      }
+    },
     "gatekeeper-scheduler": {
       "bindings": [],
       "compatibilityDate": "2026-09-04",

@@ -1,0 +1,100 @@
+// The one endpoint this connector talks to, as the deployment configured it.
+//
+// What separates this connector from the generic MCP one is that the endpoint is never user input:
+// there is no connect form, the only resource type is the configured endpoint itself, and a grant
+// naming any other URL is refused here, at the boundary where the facet is minted. An unconfigured
+// deployment hides the connector instead of offering a dead end. See the README.
+
+import { matchesResourceUrlPattern, type SupportedResource } from "@gadgets/workshop-shared/gatekeeper";
+import type { ConnectedServer } from "@gadgets/mcp-shared/account";
+import { fetchOptions } from "@gadgets/mcp-shared/fetch";
+import { endpointOfResourceUrl, sameEndpoint } from "@gadgets/mcp-shared/scope";
+
+/** The connector's display name, in the connector list and every approval prompt. */
+export const PLAYTREK_NAME = "PlayTrek";
+
+/** Stable slug used in binding names, subresource IDs and generated type names. */
+export const PLAYTREK_SERVER_ID = "playtrek";
+
+/** The configured endpoint, once the deployment's vars have been read and validated. */
+export type PlayTrekConfig = {
+  /** PlayTrek's MCP endpoint URL (Streamable HTTP), normalized and without a fragment. */
+  endpoint: string;
+};
+
+/**
+ * Reads `PLAYTREK_MCP_URL`, or null when it is unset or unusable, so the connector advertises no
+ * resources and the Workshop hides it. Unusable means unparseable, not `https:` (unless
+ * `MCP_ALLOW_INSECURE` permits `http:` for local development), or carrying URL credentials, which
+ * fetch could copy into requests and which the account would persist and show.
+ */
+export function readPlayTrekConfig(env: Env): PlayTrekConfig | null {
+  const raw = env.PLAYTREK_MCP_URL?.trim();
+  if (!raw) return null;
+
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && !(fetchOptions(env).allowInsecure && url.protocol === "http:")) {
+    return null;
+  }
+  if (url.username || url.password) return null;
+  url.hash = "";
+  return { endpoint: url.toString() };
+}
+
+/**
+ * The single resource type this connector offers: exactly the configured endpoint. URLPattern
+ * matches the endpoint and its `#tool=` scopes, but not another path on the same host
+ * (`/mcp-v2`), another port, or another host, so a teacher grant written against this pattern
+ * reaches nothing else.
+ */
+export function playTrekResource(config: PlayTrekConfig): SupportedResource {
+  return {
+    urlPattern: config.endpoint,
+    title: PLAYTREK_NAME,
+    description:
+      "Your PlayTrek classes, reports, transcripts and worlds. Reads happen straight away; " +
+      "anything that changes PlayTrek waits for your approval.",
+  };
+}
+
+/**
+ * The connected-server record stored on an account, derived entirely from configuration.
+ * `provenance: "deployment"` keeps the server from renaming itself over "PlayTrek" in approval
+ * prompts, and is what lets a reconfigured endpoint replace the account's on reconnect.
+ */
+export function playTrekServer(config: PlayTrekConfig): ConnectedServer {
+  return {
+    endpoint: config.endpoint,
+    provenance: "deployment",
+    // A guess `beginConnect` corrects to "none" if the endpoint turns out to be public.
+    auth: "oauth",
+    serverId: PLAYTREK_SERVER_ID,
+    serverName: PLAYTREK_NAME,
+  };
+}
+
+/**
+ * Refuses any resource URL that is not the configured endpoint (optionally with a `#tool=`
+ * scope), returning it parsed. Relative URLs are refused rather than resolved against the
+ * endpoint, so nothing but a whole, matching URL is accepted. This is the enforcement: the
+ * configurator only ever emits the endpoint, but an agent can name any URL in a connection request.
+ */
+export function requirePlayTrekResourceUrl(config: PlayTrekConfig, resourceUrl: string): URL {
+  let requested: URL;
+  try {
+    requested = new URL(resourceUrl);
+  } catch {
+    throw new Error(`"${resourceUrl}" is not a PlayTrek resource URL.`);
+  }
+  if (!sameEndpoint(requested.toString(), config.endpoint)
+      || !matchesResourceUrlPattern(playTrekResource(config).urlPattern, requested.toString())) {
+    throw new Error(
+      `This connector reaches only ${config.endpoint}, not ${endpointOfResourceUrl(requested)}.`);
+  }
+  return requested;
+}

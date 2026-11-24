@@ -33,6 +33,10 @@
       "service": "gatekeeper-google"
     },
     {
+      "binding": "GATEKEEPER_PLAYTREK",
+      "service": "gatekeeper-playtrek"
+    },
+    {
       "binding": "GATEKEEPER_SCHEDULER",
       "service": "gatekeeper-scheduler"
     },

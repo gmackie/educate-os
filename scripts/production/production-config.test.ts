@@ -57,10 +57,11 @@ test("the committed production configs are up to date", () => {
   }
 });
 
-test("deploys the router, backend, AI call guard, six gatekeepers and the district", () => {
+test("deploys the router, backend, AI call guard, seven gatekeepers and the district", () => {
   assert.deepEqual([...build().keys()], [
     "educateos-ai-guard", DISTRICT_PACKAGE, "gatekeeper-clever", "gatekeeper-context", "gatekeeper-educateos",
-    "gatekeeper-google", "gatekeeper-scheduler", "gatekeeper-websearch", "router", "workshop-backend",
+    "gatekeeper-google", "gatekeeper-playtrek", "gatekeeper-scheduler", "gatekeeper-websearch", "router",
+    "workshop-backend",
   ]);
   assert.deepEqual(productionPackageNames(SCHOOLOS_GMAC_IO), [...build().keys()]);
 });
@@ -85,6 +86,7 @@ test("the router is the origin, on its custom domain, bound to the backend and t
     { binding: "GATEKEEPER_CONTEXT", service: "gatekeeper-context" },
     { binding: "GATEKEEPER_EDUCATEOS", service: "gatekeeper-educateos" },
     { binding: "GATEKEEPER_GOOGLE", service: "gatekeeper-google" },
+    { binding: "GATEKEEPER_PLAYTREK", service: "gatekeeper-playtrek" },
     { binding: "GATEKEEPER_SCHEDULER", service: "gatekeeper-scheduler" },
     { binding: "GATEKEEPER_WEBSEARCH", service: "gatekeeper-websearch" },
   ]);
@@ -99,6 +101,7 @@ test("the backend binds the gatekeepers' vendor entrypoint, the guard, Workers A
       props: { sharingDomain: BASE_URL } },
     { binding: "GATEKEEPER_EDUCATEOS", service: "gatekeeper-educateos", entrypoint: "GatekeeperVendor" },
     { binding: "GATEKEEPER_GOOGLE", service: "gatekeeper-google", entrypoint: "GatekeeperVendor" },
+    { binding: "GATEKEEPER_PLAYTREK", service: "gatekeeper-playtrek", entrypoint: "GatekeeperVendor" },
     { binding: "GATEKEEPER_SCHEDULER", service: "gatekeeper-scheduler", entrypoint: "GatekeeperVendor" },
     { binding: "GATEKEEPER_WEBSEARCH", service: "gatekeeper-websearch", entrypoint: "GatekeeperVendor" },
     { binding: "AI_CALL_GUARD", service: AI_GUARD_PACKAGE, entrypoint: "EducateOsAiCallGuard" },
@@ -131,6 +134,16 @@ test("each gatekeeper is mounted under the origin", () => {
   assert.deepEqual(configFor(configs, "gatekeeper-context").kv_namespaces,
       [{ binding: "CONTEXT_COLLECTIONS", id: "0fc6dfd326eb4bb7a7b41f729a6fd9de" }]);
   assert.equal(configFor(configs, "gatekeeper-websearch").vars?.CF_AI_GATEWAY, "default");
+});
+
+test("the PlayTrek connector is pinned to PlayTrek's MCP endpoint and holds no secret", () => {
+  const playtrek = configFor(build(TWO_HOSTS), "gatekeeper-playtrek");
+  assert.deepEqual(playtrek.vars, {
+    MCP_ALLOW_INSECURE: "false",
+    BASE_URL: `${BASE_URL}/gatekeeper/playtrek`,
+    PLAYTREK_MCP_URL: "https://playtrek.ai/mcp",
+  });
+  assert.equal(playtrek.services, undefined);
 });
 
 test("the Google connector gets only its origin; its OAuth client stays a secret", () => {
@@ -244,6 +257,8 @@ const DEPLOYED_STATEFUL_WORKERS: Record<string, string> = {
   // First deployed with SCHO-218; its one earlier deploy attempt failed before creating the Worker.
   "gatekeeper-educateos": "gatekeeper-educateos",
   "gatekeeper-google": "gatekeeper-google",
+  // Not yet deployed (#491); it keeps this name from its first deploy.
+  "gatekeeper-playtrek": "gatekeeper-playtrek",
   "gatekeeper-scheduler": "gatekeeper-scheduler",
   "gatekeeper-websearch": "gatekeeper-websearch",
   "workshop-backend": "workshop-backend",

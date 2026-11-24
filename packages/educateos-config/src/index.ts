@@ -11,3 +11,4 @@ export * from "./plan.ts";
 export * from "./forms.ts";
 export * from "./yaml.ts";
 export * from "./ai-help.ts";
+export * from "./probes.ts";
