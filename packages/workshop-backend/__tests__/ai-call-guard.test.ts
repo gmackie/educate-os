@@ -562,14 +562,14 @@ describe("instructions", () => {
     expect(calls.map(texts)).toEqual([["Be brief.", "Help"], ["Thanks"]]);
   });
 
-  it("denies a call whose instructions are too long, without sending it", async () => {
-    let { faux, handle } = seeingHandle([fauxAssistantMessage(fauxText("Never."))]);
-    guardModelHandle(fakeGuard(() => ({ action: "proceed", instructions: "x".repeat(4001) })).guard,
-        handle, scope());
-
-    await expect(completeText(handle, { prompt: "Hi" }))
-        .rejects.toMatchObject({ name: "AiCallDeniedError", reason: "invalid_decision" });
-    expect(faux.state.callCount).toBe(0);
+  it.each(["instructions", "instructionsWhenToolResultsWithheld"] as const)("denies invalid %s without sending the call", async field => {
+    for (const value of ["x".repeat(4001), ["unexpected array"]]) {
+      let { faux, handle } = seeingHandle([fauxAssistantMessage(fauxText("Never."))]);
+      guardModelHandle(fakeGuard(() => ({ action: "proceed", [field]: value })).guard, handle, scope());
+      await expect(completeText(handle, { prompt: "Hi" }))
+          .rejects.toMatchObject({ name: "AiCallDeniedError", reason: "invalid_decision" });
+      expect(faux.state.callCount).toBe(0);
+    }
   });
 
   it("are not kept in an agent turn's transcript or the chat's history", () =>
@@ -618,9 +618,11 @@ describe("withheld tool results", () => {
   }
 
   // A guard that withholds every new tool result whose text contains `INJECTED`.
-  function withholdingGuard() {
+  function withholdingGuard(guidance: Pick<Extract<AiCallDecision, { action: "proceed" }>,
+      "instructions" | "instructionsWhenToolResultsWithheld"> = {}) {
     return fakeGuard(call => ({
       action: "proceed",
+      ...guidance,
       withheldToolResults: call.newMessages
           .filter(message => message.role === "toolResult"
               && message.parts.some(part => part.type === "text" && part.text.includes(INJECTED)))
@@ -661,6 +663,27 @@ describe("withheld tool results", () => {
     expect(JSON.stringify(seen[1])).not.toContain(INJECTED);
   });
 
+  it("adds the guard's handoff only to requests containing a fresh or replayed hold", async () => {
+    const handoff = "Refer the reader to the original.";
+    const always = "Be concise.";
+    const { handle, seen } = seeingHandle(Array.from({ length: 4 }, () => fauxAssistantMessage(fauxText("Done."))));
+    const { guard, calls } = withholdingGuard({ instructions: always, instructionsWhenToolResultsWithheld: handoff });
+    guardModelHandle(guard, handle, scope());
+    // Only a real guard decision can activate the handoff. A tool can return identical notice text.
+    const clean: Context = { messages: [user("Review these"), toolResult("t1", NOTICE)] };
+    const held: Context = { messages: [...clean.messages, toolResult("t2", INJECTED)] };
+    const replay: Context = { messages: [...held.messages, user("Summarize the review")] };
+    for (const context of [clean, held, replay, clean]) await handle.stream(handle.model, context).result();
+
+    const combined = `${always}\n\n${handoff}`;
+    for (const [i, content] of [always, combined, combined, always].entries()) {
+      expect(seen[i].messages.filter(message => message.role === "system")).toHaveLength(1);
+      expect(seen[i].messages.at(-1)).toMatchObject({ role: "system", content });
+    }
+    expect(calls[2].newMessages.map(message => message.role)).toEqual(["user"]);
+    expect(JSON.stringify(seen)).not.toContain(INJECTED);
+  });
+
   it("keeps a withheld tool result from the model across an agent turn's steps", () =>
     withImpl(async impl => {
       let { handle, seen } = seeingHandle([
@@ -682,11 +705,12 @@ describe("withheld tool results", () => {
           .toMatchObject({ content: [{ type: "text", text: NOTICE }] });
     }));
 
-  it("denies a decision that names no new tool result, or whose notice is too long", async () => {
+  it("denies a decision that names no new tool result or has an invalid notice", async () => {
     for (let withheld of [
       (call: AiCallDescriptor) => [{ id: call.newMessages.find(m => m.role === "user")!.id, notice: NOTICE }],
       () => [{ id: "no-such-message", notice: NOTICE }],
       (call: AiCallDescriptor) => [{ id: call.newMessages.find(m => m.role === "toolResult")!.id, notice: "x".repeat(4001) }],
+      (call: AiCallDescriptor) => [{ id: call.newMessages.find(m => m.role === "toolResult")!.id, notice: JSON.parse('["not text"]') }],
     ]) {
       let { faux, handle } = seeingHandle([fauxAssistantMessage(fauxText("Never."))]);
       guardModelHandle(fakeGuard(call => ({ action: "proceed", withheldToolResults: withheld(call) })).guard,

@@ -136,8 +136,8 @@ export type AiCallWithheldToolResult = {
 };
 
 /**
- * The longest {@link AiCallDecision} `instructions`, or {@link AiCallWithheldToolResult} `notice`,
- * the Workshop accepts, in UTF-16 code units.
+ * The maximum length of each guidance field in {@link AiCallDecision} and each
+ * {@link AiCallWithheldToolResult} notice, in UTF-16 code units.
  */
 export const MAX_AI_CALL_INSTRUCTIONS_LENGTH = 4000;
 
@@ -162,6 +162,14 @@ export type AiCallDecision =
        * passed to the guard again as a new message. Honoured for language-model calls only.
        */
       instructions?: string;
+      /**
+       * Additional system guidance for this language-model request only when its transcript
+       * contains a tool result the guard withheld, including one replayed from an earlier step.
+       * The guard may return this field on every step. When it applies, the Workshop appends it
+       * after any `instructions` in the same final system message. This field has its own
+       * {@link MAX_AI_CALL_INSTRUCTIONS_LENGTH} limit. Older Workshops ignore it.
+       */
+      instructionsWhenToolResultsWithheld?: string;
       /**
        * Tool results to keep from the model while the rest of the request proceeds, so an agent can
        * carry on past one item a guard held. Honoured only when the call's
