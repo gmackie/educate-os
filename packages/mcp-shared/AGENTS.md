@@ -1,7 +1,8 @@
 # MCP shared
 
-The shared implementation behind the two MCP gatekeepers — `gatekeeper-mcp` (endpoints a user
-pastes) and `gatekeeper-mcp-portal` (one admin-configured portal). Not a Worker; a library both
+The shared implementation behind the MCP gatekeepers — `gatekeeper-mcp` (endpoints a user
+pastes), `gatekeeper-mcp-portal` (one admin-configured portal) and `gatekeeper-playtrek` (PlayTrek's
+one configured endpoint). Not a Worker; a library they
 import, holding the MCP client, the OAuth chain, the account DO base, the resource-URL scope grammar,
 and the queued-action store. See `README.md` and each connector's README.
 
