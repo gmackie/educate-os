@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "classId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[\\x21-\\x7e]+$",
+      "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+    },
+    "asOf": {
+      "type": "string",
+      "format": "date",
+      "description": "The last school day counted."
+    },
+    "thresholdPercent": {
+      "type": "number"
+    },
+    "students": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "studentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[\\x21-\\x7e]+$",
+            "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+          },
+          "enrolledDays": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "absentDays": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "absenceRate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "studentId",
+          "enrolledDays",
+          "absentDays",
+          "absenceRate"
+        ]
+      }
+    }
+  },
+  "required": [
+    "classId",
+    "asOf",
+    "thresholdPercent",
+    "students"
+  ],
+  "description": "The `value` of an `ok` outcome."
+}

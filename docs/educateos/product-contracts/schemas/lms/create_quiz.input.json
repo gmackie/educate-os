@@ -1,0 +1,402 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "offeringId": {
+      "type": "string",
+      "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "description": {
+      "default": "",
+      "type": "string",
+      "maxLength": 5000
+    },
+    "moduleId": {
+      "type": "string",
+      "pattern": "^cmod_[a-z0-9]{1,64}$"
+    },
+    "assignmentId": {
+      "type": "string",
+      "pattern": "^asg_[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "items": {
+      "default": [],
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^qzi_[a-z0-9]{1,64}$"
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "points": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1000
+              },
+              "feedback": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "type": {
+                "type": "string",
+                "const": "multiple-choice"
+              },
+              "choices": {
+                "minItems": 2,
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "correctChoiceId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+              }
+            },
+            "required": [
+              "prompt",
+              "points",
+              "type",
+              "choices",
+              "correctChoiceId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^qzi_[a-z0-9]{1,64}$"
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "points": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1000
+              },
+              "feedback": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "type": {
+                "type": "string",
+                "const": "multiple-select"
+              },
+              "choices": {
+                "minItems": 2,
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "correctChoiceIds": {
+                "minItems": 1,
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                }
+              },
+              "scoring": {
+                "type": "string",
+                "enum": [
+                  "all-or-nothing",
+                  "partial"
+                ]
+              }
+            },
+            "required": [
+              "prompt",
+              "points",
+              "type",
+              "choices",
+              "correctChoiceIds",
+              "scoring"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^qzi_[a-z0-9]{1,64}$"
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "points": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1000
+              },
+              "feedback": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "type": {
+                "type": "string",
+                "const": "true-false"
+              },
+              "correct": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "prompt",
+              "points",
+              "type",
+              "correct"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^qzi_[a-z0-9]{1,64}$"
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "points": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1000
+              },
+              "feedback": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "type": {
+                "type": "string",
+                "const": "numeric"
+              },
+              "answer": {
+                "type": "number"
+              },
+              "tolerance": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "prompt",
+              "points",
+              "type",
+              "answer",
+              "tolerance"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^qzi_[a-z0-9]{1,64}$"
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "points": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1000
+              },
+              "feedback": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "type": {
+                "type": "string",
+                "const": "short-answer"
+              },
+              "acceptedAnswers": {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "pattern": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "prompt",
+              "points",
+              "type",
+              "acceptedAnswers"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^qzi_[a-z0-9]{1,64}$"
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "points": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1000
+              },
+              "feedback": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "type": {
+                "type": "string",
+                "const": "essay"
+              },
+              "maxLength": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20000
+              }
+            },
+            "required": [
+              "prompt",
+              "points",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "settings": {
+      "default": {
+        "attemptsAllowed": 1,
+        "shuffleQuestions": false,
+        "shuffleChoices": false,
+        "showAnswers": "after-release",
+        "scorePolicy": "best"
+      },
+      "type": "object",
+      "properties": {
+        "attemptsAllowed": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "timeLimitMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600
+        },
+        "availableFrom": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "availableUntil": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "shuffleQuestions": {
+          "type": "boolean"
+        },
+        "shuffleChoices": {
+          "type": "boolean"
+        },
+        "showAnswers": {
+          "type": "string",
+          "enum": [
+            "never",
+            "after-submit",
+            "after-release"
+          ]
+        },
+        "scorePolicy": {
+          "type": "string",
+          "enum": [
+            "best",
+            "latest"
+          ]
+        }
+      },
+      "required": [
+        "attemptsAllowed",
+        "shuffleQuestions",
+        "shuffleChoices",
+        "showAnswers",
+        "scorePolicy"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "offeringId",
+    "title",
+    "description",
+    "items",
+    "settings"
+  ],
+  "additionalProperties": false
+}

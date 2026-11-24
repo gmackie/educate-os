@@ -1,0 +1,489 @@
+{
+  "contract": "lms-mcp",
+  "version": "1.0.0",
+  "product": "lms",
+  "transportScope": "mcp:tools",
+  "probes": {
+    "read": "list_assignments",
+    "studentData": "get_gradebook"
+  },
+  "tools": [
+    {
+      "name": "add_course_page",
+      "description": "Add a new content page inside a course module.",
+      "scope": "lms:write",
+      "action": "create",
+      "effect": "write",
+      "teacherApproval": "always",
+      "autoApprovable": true,
+      "studentData": false,
+      "resource": {
+        "kind": "course-content",
+        "classification": "teacher-only"
+      },
+      "readOnly": false,
+      "input": "lms/add_course_page.input.json",
+      "output": "lms/add_course_page.output.json"
+    },
+    {
+      "name": "create_announcement",
+      "description": "Post an announcement to a class offering (requires confirmation).",
+      "scope": "lms:write",
+      "action": "create",
+      "effect": "write",
+      "teacherApproval": "always",
+      "autoApprovable": false,
+      "studentData": false,
+      "resource": {
+        "kind": "announcement",
+        "classification": "course"
+      },
+      "readOnly": false,
+      "input": "lms/create_announcement.input.json",
+      "output": "lms/create_announcement.output.json"
+    },
+    {
+      "name": "create_discussion_post",
+      "description": "Post a staff reply inside a class discussion topic (requires confirmation).",
+      "scope": "lms:write",
+      "action": "create",
+      "effect": "write",
+      "teacherApproval": "always",
+      "autoApprovable": true,
+      "studentData": false,
+      "resource": {
+        "kind": "discussion-post",
+        "classification": "course"
+      },
+      "readOnly": false,
+      "input": "lms/create_discussion_post.input.json",
+      "output": "lms/create_discussion_post.output.json"
+    },
+    {
+      "name": "create_discussion_topic",
+      "description": "Create a new discussion topic in a class offering.",
+      "scope": "lms:write",
+      "action": "create",
+      "effect": "write",
+      "teacherApproval": "always",
+      "autoApprovable": true,
+      "studentData": false,
+      "resource": {
+        "kind": "discussion-topic",
+        "classification": "course"
+      },
+      "readOnly": false,
+      "input": "lms/create_discussion_topic.input.json",
+      "output": "lms/create_discussion_topic.output.json"
+    },
+    {
+      "name": "create_module",
+      "description": "Create a new draft module in a class offering.",
+      "scope": "lms:draft",
+      "action": "create",
+      "effect": "draft",
+      "teacherApproval": "unless-drafts-allowed",
+      "autoApprovable": true,
+      "studentData": false,
+      "resource": {
+        "kind": "course-content",
+        "classification": "teacher-only"
+      },
+      "readOnly": false,
+      "input": "lms/create_module.input.json",
+      "output": "lms/create_module.output.json"
+    },
+    {
+      "name": "create_quiz",
+      "description": "Create a draft quiz (multiple choice, multiple select, true/false, numeric, short answer, essay).",
+      "scope": "lms:draft",
+      "action": "create",
+      "effect": "draft",
+      "teacherApproval": "unless-drafts-allowed",
+      "autoApprovable": true,
+      "studentData": false,
+      "resource": {
+        "kind": "quiz",
+        "classification": "teacher-only"
+      },
+      "readOnly": false,
+      "input": "lms/create_quiz.input.json",
+      "output": "lms/create_quiz.output.json"
+    },
+    {
+      "name": "get_assignment",
+      "description": "Get one assignment's full settings, due date, late policy, and starter materials.",
+      "scope": "lms:read",
+      "action": "read",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": false,
+      "resource": {
+        "kind": "activity",
+        "classification": "course"
+      },
+      "readOnly": true,
+      "input": "lms/get_assignment.input.json",
+      "output": "lms/get_assignment.output.json"
+    },
+    {
+      "name": "get_discussion_thread",
+      "description": "Read a discussion topic and its threaded posts.",
+      "scope": "lms:read",
+      "action": "read",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": true,
+      "resource": {
+        "kind": "discussion-post",
+        "classification": "course"
+      },
+      "readOnly": true,
+      "input": "lms/get_discussion_thread.input.json",
+      "output": "lms/get_discussion_thread.output.json"
+    },
+    {
+      "name": "get_gradebook",
+      "description": "Read a class offering's computed gradebook grid (official grades and assignment columns).",
+      "scope": "lms:read",
+      "action": "read",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": true,
+      "resource": {
+        "kind": "gradebook",
+        "classification": "teacher-only"
+      },
+      "readOnly": true,
+      "input": "lms/get_gradebook.input.json",
+      "output": "lms/get_gradebook.output.json"
+    },
+    {
+      "name": "get_my_calendar",
+      "description": "Get upcoming class deadlines, quiz windows, and schedule events.",
+      "scope": "lms:read",
+      "action": "invoke-tool",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": false,
+      "resource": {
+        "kind": "district",
+        "classification": "district-internal"
+      },
+      "readOnly": true,
+      "input": "lms/get_my_calendar.input.json",
+      "output": "lms/get_my_calendar.output.json"
+    },
+    {
+      "name": "get_quiz",
+      "description": "Get one quiz's full definition and questions (staff view).",
+      "scope": "lms:read",
+      "action": "read",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": false,
+      "resource": {
+        "kind": "quiz",
+        "classification": "teacher-only"
+      },
+      "readOnly": true,
+      "input": "lms/get_quiz.input.json",
+      "output": "lms/get_quiz.output.json"
+    },
+    {
+      "name": "get_quiz_attempt",
+      "description": "Inspect one student's quiz attempt answers and item scores.",
+      "scope": "lms:read",
+      "action": "read",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": true,
+      "resource": {
+        "kind": "quiz-attempt",
+        "classification": "course"
+      },
+      "readOnly": true,
+      "input": "lms/get_quiz_attempt.input.json",
+      "output": "lms/get_quiz_attempt.output.json"
+    },
+    {
+      "name": "get_quiz_results",
+      "description": "Read quiz attempt results and summary statistics for a class quiz.",
+      "scope": "lms:read",
+      "action": "read",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": true,
+      "resource": {
+        "kind": "quiz-attempt",
+        "classification": "teacher-only"
+      },
+      "readOnly": true,
+      "input": "lms/get_quiz_results.input.json",
+      "output": "lms/get_quiz_results.output.json"
+    },
+    {
+      "name": "get_submitted_work",
+      "description": "Read the content a student submitted for one item of a submission (its text or file), as the teacher sees it. Find the submission and artifact IDs with list_submissions.",
+      "scope": "lms:read",
+      "action": "read",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": true,
+      "resource": {
+        "kind": "submission",
+        "classification": "course"
+      },
+      "readOnly": true,
+      "input": "lms/get_submitted_work.input.json",
+      "output": "lms/get_submitted_work.output.json"
+    },
+    {
+      "name": "grade_quiz_item",
+      "description": "Score an essay or rescore an item on a student's quiz attempt (remains a proposal until released in EducateOS).",
+      "scope": "lms:draft",
+      "action": "review",
+      "effect": "draft",
+      "teacherApproval": "unless-drafts-allowed",
+      "autoApprovable": true,
+      "studentData": true,
+      "resource": {
+        "kind": "quiz-attempt",
+        "classification": "course"
+      },
+      "readOnly": false,
+      "input": "lms/grade_quiz_item.input.json",
+      "output": "lms/grade_quiz_item.output.json"
+    },
+    {
+      "name": "list_announcements",
+      "description": "List announcements for a class offering.",
+      "scope": "lms:read",
+      "action": "list",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": false,
+      "resource": {
+        "kind": "announcement",
+        "classification": "course"
+      },
+      "readOnly": true,
+      "input": "lms/list_announcements.input.json",
+      "output": "lms/list_announcements.output.json"
+    },
+    {
+      "name": "list_assignments",
+      "description": "List assignments in a class offering.",
+      "scope": "lms:read",
+      "action": "list",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": false,
+      "resource": {
+        "kind": "activity",
+        "classification": "course"
+      },
+      "readOnly": true,
+      "input": "lms/list_assignments.input.json",
+      "output": "lms/list_assignments.output.json"
+    },
+    {
+      "name": "list_discussions",
+      "description": "List discussion topics in a class offering.",
+      "scope": "lms:read",
+      "action": "list",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": false,
+      "resource": {
+        "kind": "discussion-topic",
+        "classification": "course"
+      },
+      "readOnly": true,
+      "input": "lms/list_discussions.input.json",
+      "output": "lms/list_discussions.output.json"
+    },
+    {
+      "name": "list_modules",
+      "description": "List a class offering's course outline: modules, pages, and placed activities.",
+      "scope": "lms:read",
+      "action": "list",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": false,
+      "resource": {
+        "kind": "course-content",
+        "classification": "teacher-only"
+      },
+      "readOnly": true,
+      "input": "lms/list_modules.input.json",
+      "output": "lms/list_modules.output.json"
+    },
+    {
+      "name": "list_quizzes",
+      "description": "List quizzes in a class offering.",
+      "scope": "lms:read",
+      "action": "list",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": false,
+      "resource": {
+        "kind": "quiz",
+        "classification": "teacher-only"
+      },
+      "readOnly": true,
+      "input": "lms/list_quizzes.input.json",
+      "output": "lms/list_quizzes.output.json"
+    },
+    {
+      "name": "list_submissions",
+      "description": "List student submissions for an assignment.",
+      "scope": "lms:read",
+      "action": "list",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": true,
+      "resource": {
+        "kind": "submission",
+        "classification": "course"
+      },
+      "readOnly": true,
+      "input": "lms/list_submissions.input.json",
+      "output": "lms/list_submissions.output.json"
+    },
+    {
+      "name": "place_module_activity",
+      "description": "Place an installed class activity inside a course module.",
+      "scope": "lms:write",
+      "action": "update",
+      "effect": "write",
+      "teacherApproval": "always",
+      "autoApprovable": true,
+      "studentData": false,
+      "resource": {
+        "kind": "course-content",
+        "classification": "course"
+      },
+      "readOnly": false,
+      "input": "lms/place_module_activity.input.json",
+      "output": "lms/place_module_activity.output.json"
+    },
+    {
+      "name": "publish_quiz",
+      "description": "Publish or unpublish a quiz for students (requires confirmation).",
+      "scope": "lms:write",
+      "action": "update",
+      "effect": "write",
+      "publishes": true,
+      "teacherApproval": "always",
+      "autoApprovable": false,
+      "studentData": false,
+      "resource": {
+        "kind": "quiz",
+        "classification": "course"
+      },
+      "readOnly": false,
+      "input": "lms/publish_quiz.input.json",
+      "output": "lms/publish_quiz.output.json"
+    },
+    {
+      "name": "update_assignment",
+      "description": "Update an assignment's title, instructions, due date, points, or late policy (requires confirmation).",
+      "scope": "lms:write",
+      "action": "update",
+      "effect": "write",
+      "teacherApproval": "always",
+      "autoApprovable": true,
+      "studentData": false,
+      "resource": {
+        "kind": "activity",
+        "classification": "course"
+      },
+      "readOnly": false,
+      "input": "lms/update_assignment.input.json",
+      "output": "lms/update_assignment.output.json"
+    },
+    {
+      "name": "update_course_page",
+      "description": "Update the title or markdown body of a course page.",
+      "scope": "lms:write",
+      "action": "update",
+      "effect": "write",
+      "teacherApproval": "always",
+      "autoApprovable": true,
+      "studentData": false,
+      "resource": {
+        "kind": "course-content",
+        "classification": "teacher-only"
+      },
+      "readOnly": false,
+      "input": "lms/update_course_page.input.json",
+      "output": "lms/update_course_page.output.json"
+    },
+    {
+      "name": "update_discussion_topic",
+      "description": "Edit, lock, unlock, pin, or unpin a discussion topic (requires confirmation).",
+      "scope": "lms:write",
+      "action": "update",
+      "effect": "write",
+      "teacherApproval": "always",
+      "autoApprovable": true,
+      "studentData": false,
+      "resource": {
+        "kind": "discussion-topic",
+        "classification": "course"
+      },
+      "readOnly": false,
+      "input": "lms/update_discussion_topic.input.json",
+      "output": "lms/update_discussion_topic.output.json"
+    },
+    {
+      "name": "update_module",
+      "description": "Rename, publish, or unpublish a module in a class offering.",
+      "scope": "lms:write",
+      "action": "update",
+      "effect": "write",
+      "teacherApproval": "always",
+      "autoApprovable": false,
+      "studentData": false,
+      "resource": {
+        "kind": "course-content",
+        "classification": "course"
+      },
+      "readOnly": false,
+      "input": "lms/update_module.input.json",
+      "output": "lms/update_module.output.json"
+    },
+    {
+      "name": "update_quiz",
+      "description": "Edit a quiz's title, instructions, time limit, or questions.",
+      "scope": "lms:write",
+      "action": "update",
+      "effect": "write",
+      "teacherApproval": "always",
+      "autoApprovable": true,
+      "studentData": false,
+      "resource": {
+        "kind": "quiz",
+        "classification": "teacher-only"
+      },
+      "readOnly": false,
+      "input": "lms/update_quiz.input.json",
+      "output": "lms/update_quiz.output.json"
+    }
+  ]
+}

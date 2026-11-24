@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "offeringId": {
+      "type": "string",
+      "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "prompt": {
+      "type": "string",
+      "maxLength": 10000
+    },
+    "moduleId": {
+      "type": "string",
+      "pattern": "^cmod_[a-z0-9]{1,64}$"
+    },
+    "assignmentId": {
+      "type": "string",
+      "pattern": "^asg_[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "locked": {
+      "default": false,
+      "type": "boolean"
+    },
+    "pinned": {
+      "default": false,
+      "type": "boolean"
+    },
+    "settings": {
+      "default": {
+        "allowReplies": true
+      },
+      "type": "object",
+      "properties": {
+        "allowReplies": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "allowReplies"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "offeringId",
+    "title",
+    "prompt",
+    "locked",
+    "pinned",
+    "settings"
+  ],
+  "additionalProperties": false
+}

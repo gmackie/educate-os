@@ -1,0 +1,3356 @@
+{
+  "generatedBy": "packages/educateos-product-conformance/scripts/generate-lms-schemas.ts",
+  "outcome": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Tool outcome",
+    "description": "The `structuredContent` of every contract tool's result (and the JSON in its text content). `ok` carries the tool's output as `value`; `approval-required` means the change waits for a person; `error` is a refusal or failure. `isError` is true exactly for `error`.",
+    "oneOf": [
+      {
+        "type": "object",
+        "required": [
+          "status",
+          "value"
+        ],
+        "properties": {
+          "status": {
+            "const": "ok"
+          },
+          "value": {},
+          "correlationId": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "required": [
+          "status",
+          "approvalId"
+        ],
+        "properties": {
+          "status": {
+            "const": "approval-required"
+          },
+          "approvalId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "needs": {
+            "type": "string",
+            "enum": [
+              "confirmation",
+              "approval"
+            ],
+            "description": "`confirmation`: the caller's own person confirms; `approval`: someone the policy names (a teacher) approves."
+          },
+          "decideAt": {
+            "type": "string",
+            "format": "uri",
+            "description": "The page where the person decides."
+          },
+          "correlationId": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "required": [
+          "status",
+          "error"
+        ],
+        "properties": {
+          "status": {
+            "const": "error"
+          },
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "`unauthenticated`, `forbidden`, `not-found`, `validation-failed`, `conflict` or `unavailable`. `not-found` also answers for records the caller may not know exist (ADR-0005 §6)."
+              },
+              "message": {
+                "type": "string"
+              },
+              "correlationId": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "products": {
+    "lms": {
+      "contract": "lms-mcp",
+      "version": "1.0.0",
+      "product": "lms",
+      "transportScope": "mcp:tools",
+      "probes": {
+        "read": "list_assignments",
+        "studentData": "get_gradebook"
+      },
+      "tools": [
+        {
+          "name": "add_course_page",
+          "description": "Add a new content page inside a course module.",
+          "scope": "lms:write",
+          "action": "create",
+          "effect": "write",
+          "teacherApproval": "always",
+          "autoApprovable": true,
+          "studentData": false,
+          "resource": {
+            "kind": "course-content",
+            "classification": "teacher-only"
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "moduleId": {
+                "type": "string",
+                "pattern": "^cmod_[a-z0-9]{1,64}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            },
+            "required": [
+              "offeringId",
+              "moduleId",
+              "title",
+              "body"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "add_course_page output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "create_announcement",
+          "description": "Post an announcement to a class offering (requires confirmation).",
+          "scope": "lms:write",
+          "action": "create",
+          "effect": "write",
+          "teacherApproval": "always",
+          "autoApprovable": false,
+          "studentData": false,
+          "resource": {
+            "kind": "announcement",
+            "classification": "course"
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "body": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 10000
+              },
+              "publishAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            },
+            "required": [
+              "offeringId",
+              "title",
+              "body"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "create_announcement output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "create_discussion_post",
+          "description": "Post a staff reply inside a class discussion topic (requires confirmation).",
+          "scope": "lms:write",
+          "action": "create",
+          "effect": "write",
+          "teacherApproval": "always",
+          "autoApprovable": true,
+          "studentData": false,
+          "resource": {
+            "kind": "discussion-post",
+            "classification": "course"
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "topicId": {
+                "type": "string",
+                "pattern": "^dtp_[a-z0-9]{1,64}$"
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "parentId": {
+                "type": "string",
+                "pattern": "^dps_[a-z0-9]{1,64}$"
+              }
+            },
+            "required": [
+              "offeringId",
+              "topicId",
+              "body"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "create_discussion_post output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "create_discussion_topic",
+          "description": "Create a new discussion topic in a class offering.",
+          "scope": "lms:write",
+          "action": "create",
+          "effect": "write",
+          "teacherApproval": "always",
+          "autoApprovable": true,
+          "studentData": false,
+          "resource": {
+            "kind": "discussion-topic",
+            "classification": "course"
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "moduleId": {
+                "type": "string",
+                "pattern": "^cmod_[a-z0-9]{1,64}$"
+              },
+              "assignmentId": {
+                "type": "string",
+                "pattern": "^asg_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "locked": {
+                "default": false,
+                "type": "boolean"
+              },
+              "pinned": {
+                "default": false,
+                "type": "boolean"
+              },
+              "settings": {
+                "default": {
+                  "allowReplies": true
+                },
+                "type": "object",
+                "properties": {
+                  "allowReplies": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "allowReplies"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "offeringId",
+              "title",
+              "prompt",
+              "locked",
+              "pinned",
+              "settings"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "create_discussion_topic output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "create_module",
+          "description": "Create a new draft module in a class offering.",
+          "scope": "lms:draft",
+          "action": "create",
+          "effect": "draft",
+          "teacherApproval": "unless-drafts-allowed",
+          "autoApprovable": true,
+          "studentData": false,
+          "resource": {
+            "kind": "course-content",
+            "classification": "teacher-only"
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "offeringId",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "create_module output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "create_quiz",
+          "description": "Create a draft quiz (multiple choice, multiple select, true/false, numeric, short answer, essay).",
+          "scope": "lms:draft",
+          "action": "create",
+          "effect": "draft",
+          "teacherApproval": "unless-drafts-allowed",
+          "autoApprovable": true,
+          "studentData": false,
+          "resource": {
+            "kind": "quiz",
+            "classification": "teacher-only"
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "description": {
+                "default": "",
+                "type": "string",
+                "maxLength": 5000
+              },
+              "moduleId": {
+                "type": "string",
+                "pattern": "^cmod_[a-z0-9]{1,64}$"
+              },
+              "assignmentId": {
+                "type": "string",
+                "pattern": "^asg_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "items": {
+                "default": [],
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^qzi_[a-z0-9]{1,64}$"
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "points": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000
+                        },
+                        "feedback": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "multiple-choice"
+                        },
+                        "choices": {
+                          "minItems": 2,
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                              },
+                              "text": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1000
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "correctChoiceId": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                        }
+                      },
+                      "required": [
+                        "prompt",
+                        "points",
+                        "type",
+                        "choices",
+                        "correctChoiceId"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^qzi_[a-z0-9]{1,64}$"
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "points": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000
+                        },
+                        "feedback": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "multiple-select"
+                        },
+                        "choices": {
+                          "minItems": 2,
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                              },
+                              "text": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1000
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "correctChoiceIds": {
+                          "minItems": 1,
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                          }
+                        },
+                        "scoring": {
+                          "type": "string",
+                          "enum": [
+                            "all-or-nothing",
+                            "partial"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "prompt",
+                        "points",
+                        "type",
+                        "choices",
+                        "correctChoiceIds",
+                        "scoring"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^qzi_[a-z0-9]{1,64}$"
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "points": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000
+                        },
+                        "feedback": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "true-false"
+                        },
+                        "correct": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "prompt",
+                        "points",
+                        "type",
+                        "correct"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^qzi_[a-z0-9]{1,64}$"
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "points": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000
+                        },
+                        "feedback": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "numeric"
+                        },
+                        "answer": {
+                          "type": "number"
+                        },
+                        "tolerance": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "prompt",
+                        "points",
+                        "type",
+                        "answer",
+                        "tolerance"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^qzi_[a-z0-9]{1,64}$"
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "points": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000
+                        },
+                        "feedback": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "short-answer"
+                        },
+                        "acceptedAnswers": {
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        },
+                        "pattern": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "prompt",
+                        "points",
+                        "type",
+                        "acceptedAnswers"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^qzi_[a-z0-9]{1,64}$"
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "points": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000
+                        },
+                        "feedback": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "essay"
+                        },
+                        "maxLength": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 20000
+                        }
+                      },
+                      "required": [
+                        "prompt",
+                        "points",
+                        "type"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "settings": {
+                "default": {
+                  "attemptsAllowed": 1,
+                  "shuffleQuestions": false,
+                  "shuffleChoices": false,
+                  "showAnswers": "after-release",
+                  "scorePolicy": "best"
+                },
+                "type": "object",
+                "properties": {
+                  "attemptsAllowed": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  },
+                  "timeLimitMinutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 600
+                  },
+                  "availableFrom": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "availableUntil": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "shuffleQuestions": {
+                    "type": "boolean"
+                  },
+                  "shuffleChoices": {
+                    "type": "boolean"
+                  },
+                  "showAnswers": {
+                    "type": "string",
+                    "enum": [
+                      "never",
+                      "after-submit",
+                      "after-release"
+                    ]
+                  },
+                  "scorePolicy": {
+                    "type": "string",
+                    "enum": [
+                      "best",
+                      "latest"
+                    ]
+                  }
+                },
+                "required": [
+                  "attemptsAllowed",
+                  "shuffleQuestions",
+                  "shuffleChoices",
+                  "showAnswers",
+                  "scorePolicy"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "offeringId",
+              "title",
+              "description",
+              "items",
+              "settings"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "create_quiz output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "get_assignment",
+          "description": "Get one assignment's full settings, due date, late policy, and starter materials.",
+          "scope": "lms:read",
+          "action": "read",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": false,
+          "resource": {
+            "kind": "activity",
+            "classification": "course"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "assignmentId": {
+                "type": "string",
+                "pattern": "^asg_[a-z0-9][a-z0-9-]{0,62}$"
+              }
+            },
+            "required": [
+              "assignmentId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "get_assignment output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "get_discussion_thread",
+          "description": "Read a discussion topic and its threaded posts.",
+          "scope": "lms:read",
+          "action": "read",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": true,
+          "resource": {
+            "kind": "discussion-post",
+            "classification": "course"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "topicId": {
+                "type": "string",
+                "pattern": "^dtp_[a-z0-9]{1,64}$"
+              }
+            },
+            "required": [
+              "offeringId",
+              "topicId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "get_discussion_thread output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "get_gradebook",
+          "description": "Read a class offering's computed gradebook grid (official grades and assignment columns).",
+          "scope": "lms:read",
+          "action": "read",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": true,
+          "resource": {
+            "kind": "gradebook",
+            "classification": "teacher-only"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              }
+            },
+            "required": [
+              "offeringId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "get_gradebook output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "get_my_calendar",
+          "description": "Get upcoming class deadlines, quiz windows, and schedule events.",
+          "scope": "lms:read",
+          "action": "invoke-tool",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": false,
+          "resource": {
+            "kind": "district",
+            "classification": "district-internal"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "to": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            },
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "get_my_calendar output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "get_quiz",
+          "description": "Get one quiz's full definition and questions (staff view).",
+          "scope": "lms:read",
+          "action": "read",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": false,
+          "resource": {
+            "kind": "quiz",
+            "classification": "teacher-only"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "quizId": {
+                "type": "string",
+                "pattern": "^qz_[a-z0-9]{1,64}$"
+              }
+            },
+            "required": [
+              "offeringId",
+              "quizId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "get_quiz output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "get_quiz_attempt",
+          "description": "Inspect one student's quiz attempt answers and item scores.",
+          "scope": "lms:read",
+          "action": "read",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": true,
+          "resource": {
+            "kind": "quiz-attempt",
+            "classification": "course"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "attemptId": {
+                "type": "string",
+                "pattern": "^qza_[a-z0-9]{1,64}$"
+              }
+            },
+            "required": [
+              "offeringId",
+              "attemptId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "get_quiz_attempt output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "get_quiz_results",
+          "description": "Read quiz attempt results and summary statistics for a class quiz.",
+          "scope": "lms:read",
+          "action": "read",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": true,
+          "resource": {
+            "kind": "quiz-attempt",
+            "classification": "teacher-only"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "quizId": {
+                "type": "string",
+                "pattern": "^qz_[a-z0-9]{1,64}$"
+              }
+            },
+            "required": [
+              "offeringId",
+              "quizId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "get_quiz_results output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "get_submitted_work",
+          "description": "Read the content a student submitted for one item of a submission (its text or file), as the teacher sees it. Find the submission and artifact IDs with list_submissions.",
+          "scope": "lms:read",
+          "action": "read",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": true,
+          "resource": {
+            "kind": "submission",
+            "classification": "course"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "submissionId": {
+                "type": "string",
+                "pattern": "^sub_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "artifactId": {
+                "type": "string",
+                "pattern": "^art_[a-z0-9][a-z0-9-]{0,62}$"
+              }
+            },
+            "required": [
+              "submissionId",
+              "artifactId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "get_submitted_work output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "grade_quiz_item",
+          "description": "Score an essay or rescore an item on a student's quiz attempt (remains a proposal until released in EducateOS).",
+          "scope": "lms:draft",
+          "action": "review",
+          "effect": "draft",
+          "teacherApproval": "unless-drafts-allowed",
+          "autoApprovable": true,
+          "studentData": true,
+          "resource": {
+            "kind": "quiz-attempt",
+            "classification": "course"
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "attemptId": {
+                "type": "string",
+                "pattern": "^qza_[a-z0-9]{1,64}$"
+              },
+              "itemId": {
+                "type": "string",
+                "pattern": "^qzi_[a-z0-9]{1,64}$"
+              },
+              "points": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "comment": {
+                "type": "string",
+                "maxLength": 5000
+              }
+            },
+            "required": [
+              "offeringId",
+              "attemptId",
+              "itemId",
+              "points"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "grade_quiz_item output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "list_announcements",
+          "description": "List announcements for a class offering.",
+          "scope": "lms:read",
+          "action": "list",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": false,
+          "resource": {
+            "kind": "announcement",
+            "classification": "course"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              }
+            },
+            "required": [
+              "offeringId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "list_announcements output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "list_assignments",
+          "description": "List assignments in a class offering.",
+          "scope": "lms:read",
+          "action": "list",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": false,
+          "resource": {
+            "kind": "activity",
+            "classification": "course"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              }
+            },
+            "required": [
+              "offeringId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "list_assignments output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "list_discussions",
+          "description": "List discussion topics in a class offering.",
+          "scope": "lms:read",
+          "action": "list",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": false,
+          "resource": {
+            "kind": "discussion-topic",
+            "classification": "course"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              }
+            },
+            "required": [
+              "offeringId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "list_discussions output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "list_modules",
+          "description": "List a class offering's course outline: modules, pages, and placed activities.",
+          "scope": "lms:read",
+          "action": "list",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": false,
+          "resource": {
+            "kind": "course-content",
+            "classification": "teacher-only"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              }
+            },
+            "required": [
+              "offeringId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "list_modules output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "list_quizzes",
+          "description": "List quizzes in a class offering.",
+          "scope": "lms:read",
+          "action": "list",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": false,
+          "resource": {
+            "kind": "quiz",
+            "classification": "teacher-only"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              }
+            },
+            "required": [
+              "offeringId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "list_quizzes output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "list_submissions",
+          "description": "List student submissions for an assignment.",
+          "scope": "lms:read",
+          "action": "list",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": true,
+          "resource": {
+            "kind": "submission",
+            "classification": "course"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "assignmentId": {
+                "type": "string",
+                "pattern": "^asg_[a-z0-9][a-z0-9-]{0,62}$"
+              }
+            },
+            "required": [
+              "assignmentId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "list_submissions output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "place_module_activity",
+          "description": "Place an installed class activity inside a course module.",
+          "scope": "lms:write",
+          "action": "update",
+          "effect": "write",
+          "teacherApproval": "always",
+          "autoApprovable": true,
+          "studentData": false,
+          "resource": {
+            "kind": "course-content",
+            "classification": "course"
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "moduleId": {
+                "type": "string",
+                "pattern": "^cmod_[a-z0-9]{1,64}$"
+              },
+              "activityId": {
+                "type": "string",
+                "pattern": "^act_[a-z0-9][a-z0-9-]{0,62}$"
+              }
+            },
+            "required": [
+              "offeringId",
+              "moduleId",
+              "activityId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "place_module_activity output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "publish_quiz",
+          "description": "Publish or unpublish a quiz for students (requires confirmation).",
+          "scope": "lms:write",
+          "action": "update",
+          "effect": "write",
+          "publishes": true,
+          "teacherApproval": "always",
+          "autoApprovable": false,
+          "studentData": false,
+          "resource": {
+            "kind": "quiz",
+            "classification": "course"
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "quizId": {
+                "type": "string",
+                "pattern": "^qz_[a-z0-9]{1,64}$"
+              },
+              "published": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "offeringId",
+              "quizId",
+              "published"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "publish_quiz output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "update_assignment",
+          "description": "Update an assignment's title, instructions, due date, points, or late policy (requires confirmation).",
+          "scope": "lms:write",
+          "action": "update",
+          "effect": "write",
+          "teacherApproval": "always",
+          "autoApprovable": true,
+          "studentData": false,
+          "resource": {
+            "kind": "activity",
+            "classification": "course"
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "assignmentId": {
+                "type": "string",
+                "pattern": "^asg_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "dueAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "latePolicy": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "refuse"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "accept"
+                      },
+                      "closesAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "attemptsAllowed": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "feedbackVisibility": {
+                "type": "string",
+                "enum": [
+                  "when-shared",
+                  "when-final"
+                ]
+              }
+            },
+            "required": [
+              "assignmentId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "update_assignment output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "update_course_page",
+          "description": "Update the title or markdown body of a course page.",
+          "scope": "lms:write",
+          "action": "update",
+          "effect": "write",
+          "teacherApproval": "always",
+          "autoApprovable": true,
+          "studentData": false,
+          "resource": {
+            "kind": "course-content",
+            "classification": "teacher-only"
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "pageId": {
+                "type": "string",
+                "pattern": "^cpg_[a-z0-9]{1,64}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            },
+            "required": [
+              "offeringId",
+              "pageId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "update_course_page output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "update_discussion_topic",
+          "description": "Edit, lock, unlock, pin, or unpin a discussion topic (requires confirmation).",
+          "scope": "lms:write",
+          "action": "update",
+          "effect": "write",
+          "teacherApproval": "always",
+          "autoApprovable": true,
+          "studentData": false,
+          "resource": {
+            "kind": "discussion-topic",
+            "classification": "course"
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "topicId": {
+                "type": "string",
+                "pattern": "^dtp_[a-z0-9]{1,64}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "moduleId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^cmod_[a-z0-9]{1,64}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "assignmentId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^asg_[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "locked": {
+                "type": "boolean"
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "settings": {
+                "type": "object",
+                "properties": {
+                  "allowReplies": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "allowReplies"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "offeringId",
+              "topicId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "update_discussion_topic output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "update_module",
+          "description": "Rename, publish, or unpublish a module in a class offering.",
+          "scope": "lms:write",
+          "action": "update",
+          "effect": "write",
+          "teacherApproval": "always",
+          "autoApprovable": false,
+          "studentData": false,
+          "resource": {
+            "kind": "course-content",
+            "classification": "course"
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "moduleId": {
+                "type": "string",
+                "pattern": "^cmod_[a-z0-9]{1,64}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "published": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "offeringId",
+              "moduleId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "update_module output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        },
+        {
+          "name": "update_quiz",
+          "description": "Edit a quiz's title, instructions, time limit, or questions.",
+          "scope": "lms:write",
+          "action": "update",
+          "effect": "write",
+          "teacherApproval": "always",
+          "autoApprovable": true,
+          "studentData": false,
+          "resource": {
+            "kind": "quiz",
+            "classification": "teacher-only"
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "offeringId": {
+                "type": "string",
+                "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "quizId": {
+                "type": "string",
+                "pattern": "^qz_[a-z0-9]{1,64}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "moduleId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^cmod_[a-z0-9]{1,64}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "assignmentId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^asg_[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "items": {
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^qzi_[a-z0-9]{1,64}$"
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "points": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000
+                        },
+                        "feedback": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "multiple-choice"
+                        },
+                        "choices": {
+                          "minItems": 2,
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                              },
+                              "text": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1000
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "correctChoiceId": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                        }
+                      },
+                      "required": [
+                        "prompt",
+                        "points",
+                        "type",
+                        "choices",
+                        "correctChoiceId"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^qzi_[a-z0-9]{1,64}$"
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "points": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000
+                        },
+                        "feedback": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "multiple-select"
+                        },
+                        "choices": {
+                          "minItems": 2,
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                              },
+                              "text": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1000
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "correctChoiceIds": {
+                          "minItems": 1,
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                          }
+                        },
+                        "scoring": {
+                          "type": "string",
+                          "enum": [
+                            "all-or-nothing",
+                            "partial"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "prompt",
+                        "points",
+                        "type",
+                        "choices",
+                        "correctChoiceIds",
+                        "scoring"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^qzi_[a-z0-9]{1,64}$"
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "points": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000
+                        },
+                        "feedback": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "true-false"
+                        },
+                        "correct": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "prompt",
+                        "points",
+                        "type",
+                        "correct"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^qzi_[a-z0-9]{1,64}$"
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "points": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000
+                        },
+                        "feedback": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "numeric"
+                        },
+                        "answer": {
+                          "type": "number"
+                        },
+                        "tolerance": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "prompt",
+                        "points",
+                        "type",
+                        "answer",
+                        "tolerance"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^qzi_[a-z0-9]{1,64}$"
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "points": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000
+                        },
+                        "feedback": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "short-answer"
+                        },
+                        "acceptedAnswers": {
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        },
+                        "pattern": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "prompt",
+                        "points",
+                        "type",
+                        "acceptedAnswers"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^qzi_[a-z0-9]{1,64}$"
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "points": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000
+                        },
+                        "feedback": {
+                          "type": "string",
+                          "maxLength": 5000
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "essay"
+                        },
+                        "maxLength": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 20000
+                        }
+                      },
+                      "required": [
+                        "prompt",
+                        "points",
+                        "type"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "settings": {
+                "type": "object",
+                "properties": {
+                  "attemptsAllowed": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  },
+                  "timeLimitMinutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 600
+                  },
+                  "availableFrom": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "availableUntil": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "shuffleQuestions": {
+                    "type": "boolean"
+                  },
+                  "shuffleChoices": {
+                    "type": "boolean"
+                  },
+                  "showAnswers": {
+                    "type": "string",
+                    "enum": [
+                      "never",
+                      "after-submit",
+                      "after-release"
+                    ]
+                  },
+                  "scorePolicy": {
+                    "type": "string",
+                    "enum": [
+                      "best",
+                      "latest"
+                    ]
+                  }
+                },
+                "required": [
+                  "attemptsAllowed",
+                  "shuffleQuestions",
+                  "shuffleChoices",
+                  "showAnswers",
+                  "scorePolicy"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "offeringId",
+              "quizId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "update_quiz output",
+            "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+          }
+        }
+      ]
+    },
+    "attendance": {
+      "contract": "attendance-mcp",
+      "version": "1.0.0",
+      "product": "attendance",
+      "transportScope": "mcp:tools",
+      "probes": {
+        "read": "get_class_attendance",
+        "studentData": "get_student_attendance"
+      },
+      "tools": [
+        {
+          "name": "correct_attendance",
+          "description": "Correct one recorded attendance mark, with a reason. Always waits for the teacher to approve it in ClassCheck.",
+          "scope": "attendance:write",
+          "action": "update",
+          "effect": "write",
+          "teacherApproval": "always",
+          "autoApprovable": true,
+          "studentData": true,
+          "resource": {
+            "kind": "attendance-record",
+            "classification": "course",
+            "proposed": true
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "studentId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+              },
+              "date": {
+                "type": "string",
+                "format": "date",
+                "description": "The school day of the mark."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "present",
+                  "absent",
+                  "tardy",
+                  "excused"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "description": "Why the mark is being corrected; kept with the record's history."
+              }
+            },
+            "required": [
+              "classId",
+              "studentId",
+              "date",
+              "status",
+              "reason"
+            ]
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "record": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "studentId",
+                  "classId",
+                  "date",
+                  "status",
+                  "checkInTime",
+                  "notes",
+                  "recordedBy"
+                ],
+                "properties": {
+                  "studentId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[\\x21-\\x7e]+$",
+                    "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+                  },
+                  "classId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[\\x21-\\x7e]+$",
+                    "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+                  },
+                  "date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "The school day the mark is for, in the school's time zone."
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "present",
+                      "absent",
+                      "tardy",
+                      "excused"
+                    ]
+                  },
+                  "checkInTime": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time",
+                    "description": "When the student checked in, for `present` and `tardy`; otherwise null."
+                  },
+                  "notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500,
+                    "description": "A staff note. Never shown to an agent that lacks the record's scope."
+                  },
+                  "recordedBy": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[\\x21-\\x7e]+$",
+                    "description": "The EducateOS principal ID of the staff member who took or last corrected the mark."
+                  }
+                }
+              },
+              "previousStatus": {
+                "type": "string",
+                "enum": [
+                  "present",
+                  "absent",
+                  "tardy",
+                  "excused"
+                ]
+              }
+            },
+            "required": [
+              "record",
+              "previousStatus"
+            ],
+            "description": "The `value` of an `ok` outcome."
+          }
+        },
+        {
+          "name": "get_chronic_absence_report",
+          "description": "List the students in a class whose absence rate is at or above a threshold (chronic absence is commonly 10% of enrolled days).",
+          "scope": "attendance:read",
+          "action": "list",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": true,
+          "resource": {
+            "kind": "attendance-record",
+            "classification": "teacher-only",
+            "proposed": true
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "asOf": {
+                "type": "string",
+                "format": "date",
+                "description": "The last school day counted. Defaults to today."
+              },
+              "thresholdPercent": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 10,
+                "description": "Absences as a percentage of enrolled days."
+              }
+            },
+            "required": [
+              "classId"
+            ]
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "asOf": {
+                "type": "string",
+                "format": "date",
+                "description": "The last school day counted."
+              },
+              "thresholdPercent": {
+                "type": "number"
+              },
+              "students": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "studentId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[\\x21-\\x7e]+$",
+                      "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+                    },
+                    "enrolledDays": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "absentDays": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "absenceRate": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  },
+                  "required": [
+                    "studentId",
+                    "enrolledDays",
+                    "absentDays",
+                    "absenceRate"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "classId",
+              "asOf",
+              "thresholdPercent",
+              "students"
+            ],
+            "description": "The `value` of an `ok` outcome."
+          }
+        },
+        {
+          "name": "get_class_attendance",
+          "description": "Read a class's attendance marks for one school day or a date range.",
+          "scope": "attendance:read",
+          "action": "list",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": true,
+          "resource": {
+            "kind": "attendance-record",
+            "classification": "teacher-only",
+            "proposed": true
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "from": {
+                "type": "string",
+                "format": "date",
+                "description": "First school day, inclusive."
+              },
+              "to": {
+                "type": "string",
+                "format": "date",
+                "description": "Last school day, inclusive. Defaults to `from`; at most 31 days after it."
+              }
+            },
+            "required": [
+              "classId",
+              "from"
+            ]
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "from": {
+                "type": "string",
+                "format": "date",
+                "description": "First day covered."
+              },
+              "to": {
+                "type": "string",
+                "format": "date",
+                "description": "Last day covered."
+              },
+              "records": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "studentId",
+                    "classId",
+                    "date",
+                    "status",
+                    "checkInTime",
+                    "notes",
+                    "recordedBy"
+                  ],
+                  "properties": {
+                    "studentId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[\\x21-\\x7e]+$",
+                      "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+                    },
+                    "classId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[\\x21-\\x7e]+$",
+                      "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+                    },
+                    "date": {
+                      "type": "string",
+                      "format": "date",
+                      "description": "The school day the mark is for, in the school's time zone."
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "present",
+                        "absent",
+                        "tardy",
+                        "excused"
+                      ]
+                    },
+                    "checkInTime": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "When the student checked in, for `present` and `tardy`; otherwise null."
+                    },
+                    "notes": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 500,
+                      "description": "A staff note. Never shown to an agent that lacks the record's scope."
+                    },
+                    "recordedBy": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[\\x21-\\x7e]+$",
+                      "description": "The EducateOS principal ID of the staff member who took or last corrected the mark."
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "classId",
+              "from",
+              "to",
+              "records"
+            ],
+            "description": "The `value` of an `ok` outcome."
+          }
+        },
+        {
+          "name": "get_student_attendance",
+          "description": "Read one student's attendance marks and totals, in one class or every class the caller may see.",
+          "scope": "attendance:read",
+          "action": "read",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": true,
+          "resource": {
+            "kind": "attendance-record",
+            "classification": "course",
+            "proposed": true
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "studentId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+              },
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "Limit to one class. Absent, every class the caller teaches the student in."
+              },
+              "from": {
+                "type": "string",
+                "format": "date",
+                "description": "First school day, inclusive."
+              },
+              "to": {
+                "type": "string",
+                "format": "date",
+                "description": "Last school day, inclusive."
+              }
+            },
+            "required": [
+              "studentId",
+              "from",
+              "to"
+            ]
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "studentId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+              },
+              "records": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "studentId",
+                    "classId",
+                    "date",
+                    "status",
+                    "checkInTime",
+                    "notes",
+                    "recordedBy"
+                  ],
+                  "properties": {
+                    "studentId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[\\x21-\\x7e]+$",
+                      "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+                    },
+                    "classId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[\\x21-\\x7e]+$",
+                      "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+                    },
+                    "date": {
+                      "type": "string",
+                      "format": "date",
+                      "description": "The school day the mark is for, in the school's time zone."
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "present",
+                        "absent",
+                        "tardy",
+                        "excused"
+                      ]
+                    },
+                    "checkInTime": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "When the student checked in, for `present` and `tardy`; otherwise null."
+                    },
+                    "notes": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 500,
+                      "description": "A staff note. Never shown to an agent that lacks the record's scope."
+                    },
+                    "recordedBy": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[\\x21-\\x7e]+$",
+                      "description": "The EducateOS principal ID of the staff member who took or last corrected the mark."
+                    }
+                  }
+                }
+              },
+              "totals": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "present": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "absent": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "tardy": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "excused": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "present",
+                  "absent",
+                  "tardy",
+                  "excused"
+                ]
+              }
+            },
+            "required": [
+              "studentId",
+              "records",
+              "totals"
+            ],
+            "description": "The `value` of an `ok` outcome."
+          }
+        },
+        {
+          "name": "record_attendance",
+          "description": "Take attendance for a class on one school day. Always waits for the teacher to approve it in ClassCheck before it is recorded.",
+          "scope": "attendance:write",
+          "action": "create",
+          "effect": "write",
+          "teacherApproval": "always",
+          "autoApprovable": true,
+          "studentData": true,
+          "resource": {
+            "kind": "attendance-record",
+            "classification": "course",
+            "proposed": true
+          },
+          "readOnly": false,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "date": {
+                "type": "string",
+                "format": "date",
+                "description": "The school day."
+              },
+              "marks": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "studentId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[\\x21-\\x7e]+$",
+                      "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "present",
+                        "absent",
+                        "tardy",
+                        "excused"
+                      ]
+                    },
+                    "checkInTime": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "notes": {
+                      "type": "string",
+                      "maxLength": 500
+                    }
+                  },
+                  "required": [
+                    "studentId",
+                    "status"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "classId",
+              "date",
+              "marks"
+            ]
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "date": {
+                "type": "string",
+                "format": "date",
+                "description": "The school day."
+              },
+              "recorded": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "How many marks were recorded once the teacher approved."
+              }
+            },
+            "required": [
+              "classId",
+              "date",
+              "recorded"
+            ],
+            "description": "The `value` of an `ok` outcome."
+          }
+        }
+      ]
+    },
+    "play": {
+      "contract": "play-mcp",
+      "version": "1.0.0",
+      "product": "play",
+      "transportScope": "mcp:tools",
+      "probes": {
+        "read": "list_play_activities",
+        "studentData": "get_class_mastery"
+      },
+      "tools": [
+        {
+          "name": "get_class_mastery",
+          "description": "Read the class mastery grid: each student's estimated mastery of each standard from play evidence. Suggestions only; official grades stay in the LMS.",
+          "scope": "play:read",
+          "action": "list",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": true,
+          "resource": {
+            "kind": "learning-guidance",
+            "classification": "teacher-only"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "standards": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "A standard's identifier, as a CASE item URI or the district's approved code."
+                },
+                "description": "Limit to these standards. Absent, every standard with evidence."
+              }
+            },
+            "required": [
+              "classId"
+            ]
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "students": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "studentId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[\\x21-\\x7e]+$",
+                      "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+                    },
+                    "mastery": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "standard": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "description": "A standard's identifier, as a CASE item URI or the district's approved code."
+                          },
+                          "level": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "description": "Estimated mastery from play evidence, 0 to 1. A suggestion for the teacher, never a grade."
+                          },
+                          "evidenceCount": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "standard",
+                          "level",
+                          "evidenceCount",
+                          "updatedAt"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "studentId",
+                    "mastery"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "classId",
+              "students"
+            ],
+            "description": "The `value` of an `ok` outcome."
+          }
+        },
+        {
+          "name": "get_standards_coverage",
+          "description": "Read which standards a class's play has covered: activities available, students who attempted and students estimated to have mastered each one. Counts only, no student IDs.",
+          "scope": "play:read",
+          "action": "read",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": false,
+          "resource": {
+            "kind": "learning-guidance",
+            "classification": "teacher-only"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              }
+            },
+            "required": [
+              "classId"
+            ]
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "standards": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "standard": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "A standard's identifier, as a CASE item URI or the district's approved code."
+                    },
+                    "activityCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "studentsAttempted": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "studentsMastered": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "standard",
+                    "activityCount",
+                    "studentsAttempted",
+                    "studentsMastered"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "classId",
+              "standards"
+            ],
+            "description": "The `value` of an `ok` outcome."
+          }
+        },
+        {
+          "name": "get_student_mastery",
+          "description": "Read one student's estimated mastery by standard in a class, from play evidence.",
+          "scope": "play:read",
+          "action": "read",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": true,
+          "resource": {
+            "kind": "learning-guidance",
+            "classification": "course"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "studentId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+              }
+            },
+            "required": [
+              "classId",
+              "studentId"
+            ]
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "studentId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+              },
+              "mastery": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "standard": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "A standard's identifier, as a CASE item URI or the district's approved code."
+                    },
+                    "level": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1,
+                      "description": "Estimated mastery from play evidence, 0 to 1. A suggestion for the teacher, never a grade."
+                    },
+                    "evidenceCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "standard",
+                    "level",
+                    "evidenceCount",
+                    "updatedAt"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "classId",
+              "studentId",
+              "mastery"
+            ],
+            "description": "The `value` of an `ok` outcome."
+          }
+        },
+        {
+          "name": "list_play_activities",
+          "description": "List the PlayTrek activities (worlds and levels) available to a class, optionally those aligned to one standard.",
+          "scope": "play:read",
+          "action": "list",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": false,
+          "resource": {
+            "kind": "activity",
+            "classification": "course"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "standard": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "A standard's identifier, as a CASE item URI or the district's approved code."
+              }
+            },
+            "required": [
+              "classId"
+            ]
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "activities": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "activityId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[\\x21-\\x7e]+$",
+                      "description": "PlayTrek's activity ID."
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "standards": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "A standard's identifier, as a CASE item URI or the district's approved code."
+                      }
+                    },
+                    "gradeBand": {
+                      "type": "string",
+                      "maxLength": 20
+                    }
+                  },
+                  "required": [
+                    "activityId",
+                    "title",
+                    "standards"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "classId",
+              "activities"
+            ],
+            "description": "The `value` of an `ok` outcome."
+          }
+        },
+        {
+          "name": "list_students_needing_help",
+          "description": "List students in a class whom play evidence suggests need help, with the reasons. A suggestion for the teacher to review.",
+          "scope": "play:read",
+          "action": "list",
+          "effect": "read",
+          "teacherApproval": "never",
+          "autoApprovable": null,
+          "studentData": true,
+          "resource": {
+            "kind": "learning-guidance",
+            "classification": "teacher-only"
+          },
+          "readOnly": true,
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "standard": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "A standard's identifier, as a CASE item URI or the district's approved code."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 20
+              }
+            },
+            "required": [
+              "classId"
+            ]
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "classId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[\\x21-\\x7e]+$",
+                "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+              },
+              "students": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "studentId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[\\x21-\\x7e]+$",
+                      "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "low-mastery",
+                              "stalled",
+                              "repeated-errors",
+                              "no-recent-play"
+                            ]
+                          },
+                          "standard": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "description": "A standard's identifier, as a CASE item URI or the district's approved code."
+                          }
+                        },
+                        "required": [
+                          "code"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "studentId",
+                    "reasons"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "classId",
+              "students"
+            ],
+            "description": "The `value` of an `ok` outcome."
+          }
+        }
+      ]
+    }
+  }
+}

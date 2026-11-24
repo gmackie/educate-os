@@ -1,0 +1,102 @@
+{
+  "contract": "attendance-mcp",
+  "version": "1.0.0",
+  "product": "attendance",
+  "transportScope": "mcp:tools",
+  "probes": {
+    "read": "get_class_attendance",
+    "studentData": "get_student_attendance"
+  },
+  "tools": [
+    {
+      "name": "correct_attendance",
+      "description": "Correct one recorded attendance mark, with a reason. Always waits for the teacher to approve it in ClassCheck.",
+      "scope": "attendance:write",
+      "action": "update",
+      "effect": "write",
+      "teacherApproval": "always",
+      "autoApprovable": true,
+      "studentData": true,
+      "resource": {
+        "kind": "attendance-record",
+        "classification": "course",
+        "proposed": true
+      },
+      "readOnly": false,
+      "input": "attendance/correct_attendance.input.json",
+      "output": "attendance/correct_attendance.output.json"
+    },
+    {
+      "name": "get_chronic_absence_report",
+      "description": "List the students in a class whose absence rate is at or above a threshold (chronic absence is commonly 10% of enrolled days).",
+      "scope": "attendance:read",
+      "action": "list",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": true,
+      "resource": {
+        "kind": "attendance-record",
+        "classification": "teacher-only",
+        "proposed": true
+      },
+      "readOnly": true,
+      "input": "attendance/get_chronic_absence_report.input.json",
+      "output": "attendance/get_chronic_absence_report.output.json"
+    },
+    {
+      "name": "get_class_attendance",
+      "description": "Read a class's attendance marks for one school day or a date range.",
+      "scope": "attendance:read",
+      "action": "list",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": true,
+      "resource": {
+        "kind": "attendance-record",
+        "classification": "teacher-only",
+        "proposed": true
+      },
+      "readOnly": true,
+      "input": "attendance/get_class_attendance.input.json",
+      "output": "attendance/get_class_attendance.output.json"
+    },
+    {
+      "name": "get_student_attendance",
+      "description": "Read one student's attendance marks and totals, in one class or every class the caller may see.",
+      "scope": "attendance:read",
+      "action": "read",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": true,
+      "resource": {
+        "kind": "attendance-record",
+        "classification": "course",
+        "proposed": true
+      },
+      "readOnly": true,
+      "input": "attendance/get_student_attendance.input.json",
+      "output": "attendance/get_student_attendance.output.json"
+    },
+    {
+      "name": "record_attendance",
+      "description": "Take attendance for a class on one school day. Always waits for the teacher to approve it in ClassCheck before it is recorded.",
+      "scope": "attendance:write",
+      "action": "create",
+      "effect": "write",
+      "teacherApproval": "always",
+      "autoApprovable": true,
+      "studentData": true,
+      "resource": {
+        "kind": "attendance-record",
+        "classification": "course",
+        "proposed": true
+      },
+      "readOnly": false,
+      "input": "attendance/record_attendance.input.json",
+      "output": "attendance/record_attendance.output.json"
+    }
+  ]
+}
