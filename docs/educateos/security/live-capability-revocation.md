@@ -45,6 +45,15 @@ If the directory still cannot answer at a recheck that much later, the instance 
 refusal; an answer ends the grace, and an answer that the principal left restarts at once. (Found
 in production on 24 Nov 2026: one unanswerable check mid-turn restarted a teacher's workspace and
 ended their agent's turn.)
+
+A standing check the runtime refuses for subrequest depth ("Subrequest depth limit exceeded. This
+request looped back...") is not about the principal at all. workerd sends a Durable Object's calls on
+the channels of its newest request, so each code-mode run's tail and loopback callbacks leave the
+next agent step's calls deeper than the last, with nothing recursing (workerd `d0be81eb`, fixed
+under its `IO_CHANNELS_FROM_RUNNING_REQUEST` autogate). The user object passes that rejection on
+whole, and the workspace restarts to clear its channels (`restartIfLoopLimited`, at most once per
+instance and not before it is a minute old) instead of revoking anyone; the call that hit it waits
+for the restart, so an agent turn resumes in the next instance from its last committed step.
 An instance with principals admitted that falls idle (no live session, no agent work) also
 restarts at its recheck, rather than rechecking forever.
 

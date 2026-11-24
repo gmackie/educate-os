@@ -63,13 +63,21 @@ const district = {
   denied: new Set<string>(),
   resolverFailing: false,
   policyFailing: false,
+  // The runtime refuses the resolver call for subrequest depth (see do-retry isLoopLimitError).
+  loopLimited: false,
 };
+
+const LOOP_LIMIT_MESSAGE =
+    "Subrequest depth limit exceeded. This request looped back into the Workers runtime too " +
+    "many times. This can happen e.g. if you have a Worker or Durable Object that calls other " +
+    "Workers or objects recursively.";
 
 const resolver = {
   async resolveAccessSignIn() {
     return { outcome: "unauthenticated" };
   },
   async principalStanding(principalId: string) {
+    if (district.loopLimited) throw new Error(LOOP_LIMIT_MESSAGE);
     if (district.resolverFailing) throw new Error("synthetic district outage");
     return { outcome: district.inactive.has(principalId) ? "inactive" : "active" };
   },
@@ -161,6 +169,7 @@ beforeEach(async () => {
   district.denied.clear();
   district.resolverFailing = false;
   district.policyFailing = false;
+  district.loopLimited = false;
   await setDistrict(true);
 });
 
@@ -305,6 +314,52 @@ describe("revoking what an owner minted while allowed", () => {
     district.denied.add(`${owner.name} gadget.execute`);
     expect(await outcome(admit(ws, owner, "gadget.execute"))).toMatch(/Synthetic revocation/);
     await expectRevoked(() => gadget.hello());
+  });
+});
+
+// Found in production (24 Nov 2026): workerd sends a workspace's calls on the channels of its newest
+// request, so each code-mode run's tail and loopback callbacks left a teacher's agent turn deeper
+// than the last, until a standing check was refused for subrequest depth and the turn ended. The
+// refusal says nothing of the principal, so it restarts the workspace (which clears the depth and
+// resumes the turn) and never revokes.
+describe("a standing check refused by the runtime's loop limit", () => {
+  it("restarts the workspace without revoking the principal, and the caller waits for it", async () => {
+    let owner = await principal("owner");
+    let ws = await workspace(owner);
+    await admit(ws, owner, "gadget.execute");
+    using gadget = await ws.testGadgetFacet(GADGET_ID);
+    using callback = await gadget.mintCallback("allowed");
+
+    district.loopLimited = true;
+    // Old enough for restartIfLoopLimited, so the restart is not deferred.
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+    let step = outcome(admit(ws, owner, "agent.execute"));
+    await expectRevoked(() => callback.ping());
+    expect(await step).toMatch(/subrequest depth was exhausted/);
+    vi.restoreAllMocks();
+
+    // Nothing was revoked: once the district answers, the principal is admitted afresh.
+    district.loopLimited = false;
+    await admit(reconnect(ws), owner, "gadget.execute");
+    using _lease = await owner.user.watchSessionStanding(Object.assign(() => {}, { [Symbol.dispose]() {} }));
+  });
+
+  it("restarts on a recheck refused that way, rather than counting it as a refusal", async () => {
+    let owner = await principal("owner");
+    let ws = await workspace(owner);
+    await admit(ws, owner, "gadget.execute");
+    using gadget = await ws.testGadgetFacet(GADGET_ID);
+    using callback = await gadget.mintCallback("allowed");
+
+    district.loopLimited = true;
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+    await runInDurableObject(ws, (instance: OverseerDurableObject) =>
+        (instance as unknown as { impl: any }).impl.recheckStanding());
+    vi.restoreAllMocks();
+    await expectRevoked(() => callback.ping());
+
+    district.loopLimited = false;
+    await admit(reconnect(ws), owner, "gadget.execute");
   });
 });
 

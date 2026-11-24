@@ -27,6 +27,7 @@ import {
   PRINCIPAL_RESOLVER_UNAVAILABLE_MESSAGE, PRINCIPAL_STANDING_LOST_MESSAGE, PRINCIPAL_USER_PREFIX,
 } from "./auth/principal-sign-in.js";
 import { createWorkshopLogger } from "./observability";
+import { isLoopLimitError } from "./do-retry";
 import { getGatewayModels, type GatewayModels } from "./ai-gateway.js";
 import { utcDayKey, nextUtcMidnightIso, DailyQuotaResult } from "./ai-gateway-billing/limits/config.js";
 import { isCloudflareLimitsEnabled } from "./ai-gateway-billing/config.js";
@@ -453,6 +454,10 @@ export class UserDurableObject extends DurableObject<Cloudflare.Env> {
         standing = await this.#principalStanding(principal);
       } catch (error) {
         logger.warn("principal standing check failed", { event: "principal.standing.failed", error });
+        // The runtime's loop-limit rejection is about the caller's exhausted channels, not the
+        // district (see isLoopLimitError): passed on whole, so the workspace can restart to clear
+        // them rather than treat the principal as unanswered.
+        if (isLoopLimitError(error)) throw error;
         throw new Error(PRINCIPAL_RESOLVER_UNAVAILABLE_MESSAGE, { cause: error });
       }
       if (standing !== "active") {
