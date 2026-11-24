@@ -1,0 +1,31 @@
+{
+  "name": "@educateos/product-conformance",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "The conformance kit for the EducateOS product family's MCP contracts (ADR-0018): the versioned baseLMS, ClassCheck and PlayTrek tool contracts as data, a test issuer for the delegated identity profile, and runConformance, the checks a product's MCP endpoint must pass. A library, not a deployable Worker.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "contracts:generate": "node scripts/generate-lms-schemas.ts",
+    "contracts:check": "node scripts/generate-lms-schemas.ts --check"
+  },
+  "dependencies": {
+    "jose": "^6.2.12"
+  },
+  "devDependencies": {
+    "@educateos/academics": "workspace:*",
+    "@educateos/district-app": "workspace:*",
+    "@educateos/external-mcp": "workspace:*",
+    "@educateos/fixtures": "workspace:*",
+    "@educateos/identity": "workspace:*",
+    "@educateos/policy": "workspace:*",
+    "@educateos/provider-fakes": "workspace:*",
+    "@gadgets/scripts": "workspace:*",
+    "@types/node": "26.1.0",
+    "vitest": "catalog:",
+    "zod": "catalog:"
+  }
+}
