@@ -13,6 +13,7 @@ import { entitlementWithRootDown } from "./root.ts";
 import {
   applyNorthfieldRoster,
   bootDistrictFor,
+  bootNorthfield,
   bootPilot,
   coursePool,
   expectDenied,
@@ -159,7 +160,7 @@ criterion("x34.unauthorized-reads", {
 
 criterion("x34.content-sources", {
   url: async () => {
-    const { northfield } = await bootPilot();
+    const northfield = await bootNorthfield();
     const { release } = await teacherInstallsEssay(northfield, NF.rivera, NF.eng9);
     const descriptor = ResourceDescriptor.parse(release.descriptor);
     expect(descriptor.provenance).toBeDefined();
@@ -167,7 +168,7 @@ criterion("x34.content-sources", {
   },
 
   "thin-cc": async () => {
-    const { northfield } = await bootPilot();
+    const northfield = await bootNorthfield();
     const viaUrl = ResourceDescriptor.parse((await teacherInstallsEssay(northfield, NF.morgan, NF.bio, "https://open-lessons.example/persuasive-writing")).release.descriptor);
 
     const { record, importer, teacher } = await importThinCartridge(northfield, NF.morgan, NF.bio);
@@ -187,7 +188,7 @@ criterion("x34.content-sources", {
   },
 
   blueprint: async () => {
-    const { northfield } = await bootPilot();
+    const northfield = await bootNorthfield();
     const viaUrl = ResourceDescriptor.parse((await teacherInstallsEssay(northfield, NF.morgan, NF.bio, "https://open-lessons.example/persuasive-writing")).release.descriptor);
 
     const { item, release } = await submitSyntheticBlueprint(northfield, NF.morgan, NF.bio);
@@ -213,7 +214,7 @@ criterion("x34.content-sources", {
 
 criterion("x34.submission-ci", {
   "snapshot-and-report": async () => {
-    const { northfield } = await bootPilot();
+    const northfield = await bootNorthfield();
     const { teacher, assignment } = await teacherInstallsEssay(northfield, NF.rivera, NF.eng9);
     const { student, artifact, head, receipt } = await studentSubmitsEssay(northfield, NF.amara, NF.eng9, assignment.id, "SUBMITTED-TEXT School should start later because sleep matters to learning.");
 
@@ -259,7 +260,7 @@ const TWO_CLASSES = { target: "selected-course-offerings", offerings: [NF.eng9, 
 
 criterion("x34.capability-subset", {
   predict: async () => {
-    const { northfield } = await bootPilot();
+    const northfield = await bootNorthfield();
     const admin = await northfield.as(NF.admin);
     const planned = await admin.call("admin.planConfig", { body: { document: configDocument(TWO_CLASSES, { "assessment-ci": "enabled" }) } });
     expect(planned.ok).toBe(true);
@@ -277,7 +278,7 @@ criterion("x34.capability-subset", {
   },
 
   rollback: async () => {
-    const { northfield } = await bootPilot();
+    const northfield = await bootNorthfield();
     const admin = await northfield.as(NF.admin);
     const everywhere = await admin.call("admin.applyConfig", { body: { document: configDocument(ALL), acknowledgeApprovals: true } });
     const subset = await admin.call("admin.applyConfig", {
@@ -360,12 +361,12 @@ criterion("x34.end-of-term", {
 
 criterion("x34.metering", {
   accurate: async () => {
-    const { northfield } = await bootPilot((directory) => ({
+    const northfield = await bootNorthfield({
       fundingPools: [
-        { ...coursePool(directory), id: "fpl_nf-high" as never, name: "High school course AI", scope: { level: "school", districtId: directory.district.id, schoolId: SchoolId.parse("sch_nf-high") } },
-        { ...coursePool(directory), id: "fpl_nf-middle" as never, name: "Middle school course AI", scope: { level: "school", districtId: directory.district.id, schoolId: SchoolId.parse("sch_nf-middle") } },
+        { ...coursePool(NORTHFIELD), id: "fpl_nf-high" as never, name: "High school course AI", scope: { level: "school", districtId: NORTHFIELD.district.id, schoolId: SchoolId.parse("sch_nf-high") } },
+        { ...coursePool(NORTHFIELD), id: "fpl_nf-middle" as never, name: "Middle school course AI", scope: { level: "school", districtId: NORTHFIELD.district.id, schoolId: SchoolId.parse("sch_nf-middle") } },
       ],
-    }));
+    });
     const settled: [string, string, number][] = [
       [NF.amara, NF.eng9, 3], [NF.amara, NF.bio, 5], [NF.elena, NF.eng9, 7], [NF.elena, NF.ushist, 11], [NF.chidi, NF.math7, 13], [NF.felix, NF.math7, 17],
     ];
@@ -392,7 +393,7 @@ criterion("x34.metering", {
   },
 
   "no-root-content": async () => {
-    const { northfield } = await bootPilot();
+    const northfield = await bootNorthfield();
     await settleAiRequest(northfield, NF.amara, NF.eng9, 9);
     const { assignment } = await teacherInstallsEssay(northfield, NF.rivera, NF.eng9);
     await studentSubmitsEssay(northfield, NF.amara, NF.eng9, assignment.id, "ESSAY-CONTENT about sleep and school start times.");
