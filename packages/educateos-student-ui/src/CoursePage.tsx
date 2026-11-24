@@ -17,6 +17,8 @@ import { CourseClassroomGrades } from "./classroom/CourseClassroomGrades.tsx";
 import { PageHeading } from "./PageHeading.tsx";
 import { StudentPlanner } from "./planner/StudentPlanner.tsx";
 import { StudentGuidance } from "./guidance/StudentGuidance.tsx";
+import { CourseLearningTools } from "./tools/CourseLearningTools.tsx";
+import { isYoungLearnerBand } from "./gradeBand.ts";
 
 const STATUS_VARIANT = {
   "not-started": "neutral",
@@ -73,6 +75,7 @@ export const CoursePage = ({ offeringId }: { offeringId: string }) => {
     const artifacts = workspace === undefined ? [] : await api.call("student.listArtifacts", { params: { workspaceId: workspace.id } });
     return {
       title: classTitleIn(offerings, offeringId),
+      young: isYoungLearnerBand(offerings.find((entry) => entry.offering.id === offeringId)?.course.gradeBand),
       activities: activities.toSorted((a, b) => a.assignment.dueAt.localeCompare(b.assignment.dueAt)),
       workspace,
       artifacts,
@@ -81,7 +84,7 @@ export const CoursePage = ({ offeringId }: { offeringId: string }) => {
 
   if (course.status === "loading") return <LoadingSkeleton label="Loading this class" lines={4} />;
   if (course.status === "error") return <ErrorState error={course.error} title="We couldn't load this class" onRetry={reload} />;
-  const { title, activities, workspace, artifacts } = course.data;
+  const { title, young, activities, workspace, artifacts } = course.data;
 
   return (
     <div className="flex flex-col gap-6">
@@ -105,6 +108,7 @@ export const CoursePage = ({ offeringId }: { offeringId: string }) => {
       <CourseAnnouncements offeringId={offeringId} />
       <CourseModules offeringId={offeringId} activities={activities} />
       <CourseQuizzes offeringId={offeringId} />
+      <CourseLearningTools offeringId={offeringId} young={young} />
       <CourseClassroomGrades offeringId={offeringId} />
       <CourseDiscussions offeringId={offeringId} />
       <Button aria-expanded={plannerOpen} onClick={() => setPlannerOpen(!plannerOpen)}>Personalized Learning Planner · optional coaching</Button>

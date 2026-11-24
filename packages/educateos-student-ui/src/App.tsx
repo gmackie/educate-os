@@ -6,6 +6,7 @@ import { ApiProvider } from "./api.tsx";
 import { AppContextProvider, type Embedding, type StudentFeatures, type StudentHost } from "./AppContext.tsx";
 import { AppLink, createStudentRouter } from "./router.tsx";
 import { ShellProvider, type DistrictShell } from "./shell.tsx";
+import { LtiPlatformProvider, type LtiPlatformAccess } from "./tools/ltiPlatform.tsx";
 
 /** What the Learning Home runs against. */
 export interface StudentAppProps {
@@ -23,20 +24,24 @@ export interface StudentAppProps {
   shell?: DistrictShell;
   /** Opens pairing rooms for Connect phone. Without it, the page says phones can't be connected here. */
   pairing?: PairingClient;
+  /** The district's LTI Platform, for the outside tools a class offers. Without it, none are offered. */
+  lti?: LtiPlatformAccess;
   /** What a host runs in place of the district's own pieces, such as the demo's sign-out. */
   host?: StudentHost;
 }
 
 /** The Student Learning Home. */
-export const StudentApp = ({ client, features, history, embedding, shell, pairing, host }: StudentAppProps) => {
+export const StudentApp = ({ client, features, history, embedding, shell, pairing, lti, host }: StudentAppProps) => {
   const [router] = useState(() => createStudentRouter(history));
   return (
     <ApiProvider client={client}>
       <AppContextProvider features={features} {...(embedding === undefined ? {} : { embedding })} {...(host === undefined ? {} : { host })}>
         <ShellProvider shell={shell} pairing={pairing}>
-          <LinkProvider component={AppLink}>
-            <RouterProvider router={router} />
-          </LinkProvider>
+          <LtiPlatformProvider access={lti}>
+            <LinkProvider component={AppLink}>
+              <RouterProvider router={router} />
+            </LinkProvider>
+          </LtiPlatformProvider>
         </ShellProvider>
       </AppContextProvider>
     </ApiProvider>

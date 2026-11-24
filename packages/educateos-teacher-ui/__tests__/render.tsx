@@ -8,6 +8,7 @@ import { ThemeProvider, storedThemeMode } from "@gadgets/ui/theme";
 import type { SchoolManifest } from "@educateos/shell";
 import { App } from "../src/App.tsx";
 import { DistrictApiProvider } from "../src/DistrictApi.tsx";
+import type { LtiPlatformAccess } from "../src/tools/ltiPlatform.tsx";
 
 /** Where Teacher Studio keeps the theme a teacher chose, as main.tsx has it. */
 export const THEME_KEY = "educateos:theme-mode";
@@ -40,16 +41,16 @@ afterEach(() => {
 
 /**
  * Renders Teacher Studio over `client`, at `hash`, framed by `school`'s shell as main.tsx frames it,
- * or unframed (`false`) as a host that embeds it does.
+ * or unframed (`false`) as a host that embeds it does, with the district's LTI Platform where `lti` gives one.
  */
-export const renderApp = async (client: DistrictApiClient, hash = "#/", school: SchoolManifest | false = SCHOOL) => {
+export const renderApp = async (client: DistrictApiClient, hash = "#/", school: SchoolManifest | false = SCHOOL, lti?: LtiPlatformAccess) => {
   window.location.hash = hash;
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   await act(async () => root.render(
     <ThemeProvider source={storedThemeMode(THEME_KEY)}>
-      <DistrictApiProvider client={client}><App {...(school === false ? {} : { shell: { school } })} /></DistrictApiProvider>
+      <DistrictApiProvider client={client}><App {...(school === false ? {} : { shell: { school } })} {...(lti === undefined ? {} : { lti })} /></DistrictApiProvider>
     </ThemeProvider>,
   ));
   mounted = { root, container };

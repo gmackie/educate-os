@@ -3,7 +3,7 @@
 // the address bar so it is not bookmarked or shared.
 import { StrictMode, useMemo } from "react";
 import { createRoot } from "react-dom/client";
-import { createDistrictApiClient } from "@educateos/api-client";
+import { createDistrictApiClient, createLtiPlatformClient } from "@educateos/api-client";
 import { ThemeProvider } from "@gadgets/ui/theme";
 import { educateosThemeMode, productAnalyticsSourceFrom, useProductAnalytics, useSchoolManifest } from "@educateos/shell";
 import { App } from "./App.tsx";
@@ -21,7 +21,10 @@ if (fromLink !== null) {
 }
 const token = sessionStorage.getItem(TOKEN_KEY) ?? undefined;
 
-const client = createDistrictApiClient({ baseUrl: window.location.origin, ...(token === undefined ? {} : { token }) });
+const connection = { baseUrl: window.location.origin, ...(token === undefined ? {} : { token }) };
+const client = createDistrictApiClient(connection);
+// The class's outside tools (SCHO-179): a launch is followed in this tab, top-level, as its cookie needs.
+const lti = { client: createLtiPlatformClient(connection), open: (loginUrl: string) => window.location.assign(loginUrl) };
 // Product analytics (SCHO-350): asked through the same client, so it signs in as every call does.
 const analytics = productAnalyticsSourceFrom({ productAnalytics: () => client.call("me.productAnalytics"), me: () => client.call("me.get") });
 
@@ -33,7 +36,7 @@ const OnTheDistrictOrigin = () => {
   useProductAnalytics(analytics, "teach");
   const { manifest } = useSchoolManifest();
   const shell = useMemo(() => ({ school: manifest }), [manifest]);
-  return <App shell={shell} />;
+  return <App shell={shell} lti={lti} />;
 };
 
 // The theme starts from, and remembers, this browser's choice, under the one key every surface on

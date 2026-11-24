@@ -9,6 +9,7 @@ import { StudentApp } from "../src/App.tsx";
 import type { Embedding, StudentFeatures, StudentHost } from "../src/AppContext.tsx";
 import type { DistrictApiClient, PairingClient } from "@educateos/api-client";
 import type { SchoolManifest } from "@educateos/shell";
+import type { LtiPlatformAccess } from "../src/tools/ltiPlatform.tsx";
 
 /** Where the app keeps the theme a student chose, as main.tsx has it. */
 export const THEME_KEY = "educateos:theme-mode";
@@ -35,6 +36,8 @@ export interface RenderOptions {
    */
   school?: SchoolManifest | false;
   pairing?: PairingClient;
+  /** The district's LTI Platform, as main.tsx gives it. */
+  lti?: LtiPlatformAccess;
   /** What a host runs in place of the district's pieces, as the demo does. */
   host?: StudentHost;
 }
@@ -58,6 +61,7 @@ export async function renderApp(district: DistrictApiClient, path = "/", feature
           {...(embedding === undefined ? {} : { embedding })}
           {...(school === false ? {} : { shell: { school } })}
           {...(options.pairing === undefined ? {} : { pairing: options.pairing })}
+          {...(options.lti === undefined ? {} : { lti: options.lti })}
           {...(options.host === undefined ? {} : { host: options.host })}
         />
       </ThemeProvider>,

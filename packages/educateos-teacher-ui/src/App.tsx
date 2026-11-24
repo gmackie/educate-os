@@ -14,6 +14,7 @@ import { RubricShelfProvider } from "./activities/RubricShelf.tsx";
 import { routeHref, routeName, useRoute } from "./route.ts";
 import { ShellContext, type DistrictShell } from "./shell.tsx";
 import { useLoad, type LoadState } from "./useLoad.ts";
+import { LtiPlatformProvider, type LtiPlatformAccess } from "./tools/ltiPlatform.tsx";
 
 /** The theme control, announcing through the app's live region. */
 const ThemeControl = () => {
@@ -42,21 +43,30 @@ export interface AppProps {
    * host that embeds it omits this and keeps its own frame.
    */
   shell?: DistrictShell;
+  /**
+   * The district's LTI Platform (SCHO-179), for the outside tools a class offers and the scores
+   * they send. A host that embeds Teacher Studio omits it, and the class's tools are not offered.
+   */
+  lti?: LtiPlatformAccess;
 }
 
 /** Teacher Studio: the landmarks every screen shares, and the screen the URL names. */
-export const App = ({ shell }: AppProps = {}) => {
+export const App = ({ shell, lti }: AppProps = {}) => {
   const route = useRoute();
   useRouteTitle(documentTitle(routeName(route), APP_NAME), routeHref(route));
   const me = useLoad("me", (client) => client.call("me.get"));
   const unlinked = me.status === "error" ? unlinkedSignInOf(me.error) : undefined;
-  const screen = unlinked !== undefined
-    ? <NotAddedYet signIn={unlinked} />
-    : route.screen === "classes"
-      ? <MyClassesPage />
-      : route.screen === "mcp"
-        ? <TeacherMcpPage approvalId={route.approvalId} />
-        : <ClassPage route={route} />;
+  const screen = (
+    <LtiPlatformProvider access={lti}>
+      {unlinked !== undefined
+        ? <NotAddedYet signIn={unlinked} />
+        : route.screen === "classes"
+          ? <MyClassesPage />
+          : route.screen === "mcp"
+            ? <TeacherMcpPage approvalId={route.approvalId} />
+            : <ClassPage route={route} />}
+    </LtiPlatformProvider>
+  );
   if (shell !== undefined) {
     return (
       <ShellContext value={shell}>
