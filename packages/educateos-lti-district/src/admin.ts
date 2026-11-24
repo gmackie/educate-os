@@ -9,7 +9,9 @@ import {
   type DistrictId,
   type ResourceRef,
 } from "@educateos/contracts";
+import { gradeBindingForOffering } from "@educateos/academics";
 import { AssignmentId, type AssessmentRecordStore } from "@educateos/assessment";
+import type { AuthorityBinding } from "@educateos/contracts";
 import {
   approvedRegistration,
   OfferingMapping,
@@ -62,6 +64,11 @@ export type GradeColumnInput = z.infer<typeof GradeColumnInput>;
 /** What {@link LtiAdminService} is built from. */
 export interface LtiAdminServiceOptions {
   readonly districtId: DistrictId;
+  /**
+   * The district's binding for official grades (ADR-0018), read on every route change. A route to an
+   * LMS is refused when the district does not allow grades to be returned to one.
+   */
+  readonly gradeBinding: () => Promise<AuthorityBinding>;
   /** The district's policy engine (A02). Every method is decided by it. */
   readonly authorizer: Authorizer;
   /** The district directory, read on every call. */
@@ -177,6 +184,7 @@ export class LtiAdminService {
       throw new EducateOsError("conflict", "No launch from that course has reported a gradebook service yet.");
     }
     const route: LtiGradeRoute = { offeringId, authority: `lms:${registration.provider}`, via: "lti-ags", services: recorded.services };
+    gradeBindingForOffering(await this.#options.gradeBinding(), route.authority);
     await this.#options.gradeRoutes.setRoute(route);
     return route;
   }

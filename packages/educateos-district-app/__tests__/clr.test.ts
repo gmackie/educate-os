@@ -35,21 +35,21 @@ const sources = {
 
 describe("districtClrSubject (ADR-0009)", () => {
   it("asserts completed classes, approved only with a teacher-approved grade, and never the grade", () => {
-    const unapproved = districtClrSubject(NORTHFIELD, sources, EMPTY, AMARA);
+    const unapproved = districtClrSubject(NORTHFIELD, sources, EMPTY.gradeVersions, AMARA);
     expect(unapproved.learner).toEqual({ identityType: "oneRosterSourcedId", sourcedId: "or-amara" });
     // Amara's only completed-term class is Spring Biology; her Fall classes are still active.
     expect(unapproved.assertions).toEqual([expect.objectContaining({ kind: "course-completion", courseTitle: "Biology I", termName: "Spring 2026", teacherApproved: false })]);
 
-    const approved = districtClrSubject(NORTHFIELD, sources, graded("off_nf-bio-spring-p4"), AMARA);
+    const approved = districtClrSubject(NORTHFIELD, sources, graded("off_nf-bio-spring-p4").gradeVersions, AMARA);
     expect(approved.assertions).toEqual([expect.objectContaining({ id: "crs_nf-biology-1", teacherApproved: true, completedAt: "2026-06-10T15:00:00.000Z" })]);
     expect(JSON.stringify(approved)).not.toMatch(/points|prn_/);
 
     // Another student's grade approves nothing of Amara's, and a grade in an active class asserts nothing.
-    expect(districtClrSubject(NORTHFIELD, sources, graded("off_nf-bio-spring-p4", "prn_nf-student-elena"), AMARA).assertions[0]!.teacherApproved).toBe(false);
-    expect(districtClrSubject(NORTHFIELD, sources, graded("off_nf-eng9-fall-p3"), AMARA).assertions.every((a) => !a.teacherApproved)).toBe(true);
+    expect(districtClrSubject(NORTHFIELD, sources, graded("off_nf-bio-spring-p4", "prn_nf-student-elena").gradeVersions, AMARA).assertions[0]!.teacherApproved).toBe(false);
+    expect(districtClrSubject(NORTHFIELD, sources, graded("off_nf-eng9-fall-p3").gradeVersions, AMARA).assertions.every((a) => !a.teacherApproved)).toBe(true);
   });
 
   it("names no identifier for a student no roster imported", () => {
-    expect(districtClrSubject(NORTHFIELD, oneroster.EMPTY_SOURCE_MAP, EMPTY, AMARA).learner.sourcedId).toBe("");
+    expect(districtClrSubject(NORTHFIELD, oneroster.EMPTY_SOURCE_MAP, EMPTY.gradeVersions, AMARA).learner.sourcedId).toBe("");
   });
 });

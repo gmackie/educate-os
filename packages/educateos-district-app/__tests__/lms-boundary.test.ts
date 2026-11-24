@@ -14,16 +14,17 @@ import { describe, expect, it } from "vitest";
  * often, lower its count (or delete its row) in the same change so the ratchet only tightens.
  */
 const ALLOWED_DIRECT_READS: Readonly<Record<string, number>> = {
-  // Composition root: builds the LMS-lite services and the LmsProvider. Still read directly: the
-  // student archive, CLR, competency attainments, admin health and the screening log.
-  "packages/educateos-district-app/src/app.ts": 16,
-  // Whole-district export reads every LMS store; moves to the provider's export with baseLMS.
-  "packages/educateos-district-app/src/district-export.ts": 7,
-  // LTI grade approvals and the Classroom and LTI admin services take the store itself.
-  "packages/educateos-district-worker/src/lti.ts": 3,
+  // Composition root: builds the LMS-lite services (AssessmentService, GradebookService, quizzes,
+  // discussions, course content) per request, which are LMS-lite itself.
+  "packages/educateos-district-app/src/app.ts": 10,
+  // The Classroom and LTI admin services take the store itself.
+  "packages/educateos-district-worker/src/lti.ts": 2,
   // Public demo gradebooks.
-  "packages/educateos-demo/src/grades/gradebooks.ts": 4,
+  "packages/educateos-demo/src/grades/gradebooks.ts": 3,
 };
+
+/** LMS-lite's own implementation of the `LmsProvider` port, which reads its stores by design. */
+const LMS_LITE_IMPLEMENTATION: ReadonlySet<string> = new Set(["packages/educateos-district-app/src/lms-provider.ts"]);
 
 const DIRECT_READ = /stores\.(?:assessment|gradebooks|courseContent|quizzes|discussions)\b|communication\.announcements\b/g;
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -50,7 +51,8 @@ function directReads(): Record<string, number> {
     }
     for (const file of files) {
       const found = readFileSync(file, "utf8").match(DIRECT_READ)?.length ?? 0;
-      if (found > 0) counts[relative(ROOT, file)] = found;
+      const path = relative(ROOT, file);
+      if (found > 0 && !LMS_LITE_IMPLEMENTATION.has(path)) counts[path] = found;
     }
   }
   return counts;

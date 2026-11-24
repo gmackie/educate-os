@@ -1,6 +1,7 @@
 // The passback gate reading teacher approvals from E01's official grade versions, with its ledger
 // in the district's record table (SCHO-76).
 import { describe, expect, it } from "vitest";
+import { assessmentRecordQueries } from "@educateos/assessment";
 import { GradePassback, routeOfKind, type GradeDelivery, type GradeSink, type LmsGradeRoute } from "@educateos/lti";
 import { OfficialGradeApprovals } from "../src/index.ts";
 import { AMARA, BIO, BIO_CONTEXT, createDistrict, gradedBiology, MORGAN, NF, NF_CANVAS, rejection } from "./setup.ts";
@@ -31,7 +32,7 @@ async function setup() {
     via: "lti-ags",
     services: { registration: { issuer: NF_CANVAS, clientId: "10000000000001" }, contextId: BIO_CONTEXT, ags: { scopes: [], lineItemsUrl: `${NF_CANVAS}/api/lti/courses/1/line_items` } },
   });
-  const approvals = new OfficialGradeApprovals({ districtId: NF, columns: district.stores.gradeColumns, assessments: district.assessments });
+  const approvals = new OfficialGradeApprovals({ districtId: NF, columns: district.stores.gradeColumns, grades: assessmentRecordQueries(district.assessments) });
   const sink = new RecordingSink();
   const passback = new GradePassback({
     districtId: NF,

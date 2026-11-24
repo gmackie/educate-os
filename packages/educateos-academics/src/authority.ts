@@ -99,6 +99,14 @@ export function assertOperationRoutable(
 }
 
 /**
+ * The district's binding for official grades, which EducateOS holds: synced out to an LMS when the
+ * district allows grades to be returned to one (ADR-0018), otherwise kept here only.
+ */
+export function localGradeBinding(returnToLms: boolean): AuthorityBinding {
+  return { ...defaultBinding("local"), syncDirection: returnToLms ? "outbound" : "none" };
+}
+
+/**
  * The binding one offering's official grades are held under: the district's `grade` binding,
  * refined by the offering's own grade authority. The offering's setting only ever narrows what the
  * district allows, so it never makes grades locally writable where the district does not:

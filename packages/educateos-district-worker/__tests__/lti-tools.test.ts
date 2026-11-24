@@ -236,6 +236,13 @@ describe("the district's LMS tools", () => {
     const elenaId = (elena as { approvalId: string }).approvalId;
     expect(await env.TOOLS.approveChange(as(RIVERA), elenaId)).toMatchObject({ status: "error", error: { code: "forbidden" } });
     expect(await district().lmsScores()).toHaveLength(1);
+
+    // ADR-0018: an administrator can keep English 9's grades in EducateOS again.
+    // The class's teacher may not change where its grades go; an administrator may.
+    expect((await api(RIVERA, "POST", `/api/lti/offerings/${ENG9}/grades-kept-local`)).status).toBe(403);
+    const kept = await api(ADMIN, "POST", `/api/lti/offerings/${ENG9}/grades-kept-local`);
+    expect(kept).toMatchObject({ status: 200, body: { offeringId: ENG9, authority: "local" } });
+    expect(await call(ADMIN, "list_lms_connections", { offeringId: ENG9 })).toMatchObject({ status: "ok", value: [expect.objectContaining({ gradesReturnedHere: false })] });
   });
 
   it("are not offered by a district without the LTI Tool", async () => {

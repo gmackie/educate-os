@@ -10,7 +10,7 @@ import {
   type DistrictDirectorySnapshot,
   type PolicySettings,
 } from "@educateos/contracts";
-import { InMemoryAcademicStore } from "@educateos/academics";
+import { InMemoryAcademicStore, localGradeBinding } from "@educateos/academics";
 import { InMemoryAssessmentRecordStore, type AssessmentState } from "@educateos/assessment";
 import { NORTHFIELD } from "@educateos/fixtures";
 import { DynamicRegistration, type PlatformRegistration } from "@educateos/lti";
@@ -151,8 +151,11 @@ export function createDistrict(directory: DistrictDirectorySnapshot = NORTHFIELD
     fetch: (async (input: string | URL | Request, init?: RequestInit) => platformFetch.handler(new Request(input, init))) as typeof fetch,
     now: clock.now,
   });
+  // Whether the district allows grades to be returned to an LMS (ADR-0018); tests may switch it off.
+  const grades = { returnToLms: true };
   const admin = new LtiAdminService({
     districtId: NF,
+    gradeBinding: async () => localGradeBinding(grades.returnToLms),
     authorizer: engine,
     directory: loadDirectory,
     dynamicRegistration,
@@ -163,7 +166,7 @@ export function createDistrict(directory: DistrictDirectorySnapshot = NORTHFIELD
     gradeColumns: stores.gradeColumns,
     assessments,
   });
-  return { clock, academics, engine, audit, activities, targets, table, stores, assessments, platformFetch, dynamicRegistration, admin, loadDirectory };
+  return { clock, academics, engine, audit, activities, targets, table, stores, assessments, platformFetch, dynamicRegistration, admin, loadDirectory, grades };
 }
 
 /** A district from {@link createDistrict}. */

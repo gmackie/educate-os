@@ -1,3 +1,4 @@
+import { localGradeBinding } from "@educateos/academics";
 // The administrator's Google Classroom grade operations (SCHO-428): an offering's grades routed to
 // the Classroom course its roster imported it from, and an assignment's [educateos-approved] column.
 import { describe, expect, it } from "vitest";
@@ -23,11 +24,12 @@ class FakeClassroom implements ClassroomProvider {
   async setAssignedGrade() {}
 }
 
-function classroomDistrict(courses: Partial<Record<OfferingId, string>> = { [BIO]: COURSE }) {
+function classroomDistrict(courses: Partial<Record<OfferingId, string>> = { [BIO]: COURSE }, returnToLms = true) {
   const district = createDistrict();
   const classroom = new FakeClassroom();
   const service = new ClassroomGradeAdminService({
     districtId: NF,
+    gradeBinding: async () => localGradeBinding(returnToLms),
     authorizer: district.engine,
     directory: district.loadDirectory,
     provider: classroom,
@@ -45,6 +47,12 @@ describe("ClassroomGradeAdminService (SCHO-428)", () => {
     const route = await service.routeGradesToClassroom(as(ADMIN), { offeringId: BIO });
     expect(route).toEqual({ offeringId: BIO, authority: "lms:google-classroom", via: "google-classroom", courseId: COURSE });
     expect(await district.stores.gradeRoutes.routeFor(BIO)).toEqual(route);
+  });
+
+  it("refuses the route when the district keeps grades in EducateOS (ADR-0018)", async () => {
+    const { district, service } = classroomDistrict({ [BIO]: COURSE }, false);
+    expect(await rejection(service.routeGradesToClassroom(as(ADMIN), { offeringId: BIO }))).toBe("conflict");
+    expect(await district.stores.gradeRoutes.routeFor(BIO)).toBeUndefined();
   });
 
   it("never takes the course from the caller, and refuses an offering not imported from Classroom", async () => {

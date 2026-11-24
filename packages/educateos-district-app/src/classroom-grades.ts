@@ -114,13 +114,24 @@ export interface ClassroomGradesInput {
   classroomRostered: boolean;
   /** The roster's source map. */
   sources: Pick<oneroster.OneRosterSourceMap, "offerings" | "principals">;
+  /**
+   * The Classroom course an offering's grades are returned to, when its grade route says so
+   * (ADR-0018). It wins over the roster's course, so the panel reads the course grades go to.
+   */
+  routedCourse?: ((offeringId: OfferingId) => Promise<string | undefined>) | undefined;
   /** Told why a read was unavailable, for the Worker to log. */
   onUnavailable?: ((failure: { surface: "student" | "teacher"; error: unknown }) => void) | undefined;
 }
 
-/** The Classroom course behind an offering, when the roster is Classroom and imported it. */
-function courseOf(input: ClassroomGradesInput, offeringId: OfferingId): string | undefined {
-  if (input.source === undefined || !input.classroomRostered) return undefined;
+/**
+ * The Classroom course behind an offering: the one its grades are returned to, when its grade route
+ * names one, otherwise the roster's, when the roster is Classroom and imported it.
+ */
+async function courseOf(input: ClassroomGradesInput, offeringId: OfferingId): Promise<string | undefined> {
+  if (input.source === undefined) return undefined;
+  const routed = await input.routedCourse?.(offeringId);
+  if (routed !== undefined) return classroomId(routed);
+  if (!input.classroomRostered) return undefined;
   return classroomId(input.sources.offerings[offeringId]);
 }
 
@@ -155,7 +166,7 @@ const STATES: Record<string, ClassroomSubmissionState> = {
  * of. Classroom is asked only for this student's returned work.
  */
 export async function studentClassroomGrades(input: ClassroomGradesInput, offeringId: OfferingId, studentPrincipalId: PrincipalId): Promise<StudentClassroomGrades> {
-  const courseId = courseOf(input, offeringId);
+  const courseId = await courseOf(input, offeringId);
   const userId = classroomId(input.sources.principals[studentPrincipalId]?.sourcedId);
   if (courseId === undefined || userId === undefined) return { status: "not-connected" };
   let read: googleclassroom.ClassroomGradeRead;
@@ -183,7 +194,7 @@ export async function studentClassroomGrades(input: ClassroomGradesInput, offeri
  * enrolled student the roster imported, by name. Submissions from anyone else are left out.
  */
 export async function teacherClassroomGrades(input: ClassroomGradesInput, offeringId: OfferingId, directory: DistrictDirectorySnapshot): Promise<TeacherClassroomGrades> {
-  const courseId = courseOf(input, offeringId);
+  const courseId = await courseOf(input, offeringId);
   if (courseId === undefined) return { status: "not-connected" };
   let read: googleclassroom.ClassroomGradeRead;
   try {

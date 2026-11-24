@@ -4,7 +4,7 @@
 // notes, which their store keeps by week with no listing, are found across the term.
 import { describe, expect, it } from "vitest";
 import { readZip } from "@educateos/zip";
-import { PrincipalId } from "@educateos/contracts";
+import { PrincipalId, type OfferingId } from "@educateos/contracts";
 import { buildDistrictExport, DistrictExportManifest } from "../src/index.ts";
 import { bootDistrict, NF, studentSubmitsEssay, teacherSetsUpEssay } from "./support.ts";
 
@@ -26,11 +26,44 @@ async function seeded() {
   return { district, reads: () => reads };
 }
 
+describe("grade routes in the district export (ADR-0018)", () => {
+  it("writes where each class's grades go, without the platform services a route carries", async () => {
+    const { district } = await seeded();
+    const { snapshot } = await district.stores.directory.load();
+    const services = { contextId: "ctx-1", registration: { issuer: "https://canvas.example", clientId: "c1" }, ags: { lineItems: "https://canvas.example/li", scopes: [] } };
+    const routes = {
+      routeFor: async () => undefined,
+      list: async () => [
+        { offeringId: NF.eng9 as OfferingId, authority: "lms:canvas" as const, via: "lti-ags" as const, services },
+        { offeringId: "off_nf-bio-fall-p2" as OfferingId, authority: "local" as const },
+      ],
+    };
+    const exported = await buildDistrictExport(district.stores, district.app.lms.records, routes, snapshot, ADMIN, new Date());
+    const bytes = new Uint8Array(await new Response(exported.body).arrayBuffer());
+    const zip = await readZip(bytes, LIMITS);
+    const written = JSON.parse(new TextDecoder().decode(zip.files.get("grade-routes.json")!)) as unknown;
+    expect(written).toStrictEqual({ routes: [
+      { offeringId: NF.eng9, authority: "lms:canvas", via: "lti-ags" },
+      { offeringId: "off_nf-bio-fall-p2", authority: "local" },
+    ] });
+    expect(exported.manifest.counts.gradeRoutes).toBe(2);
+    expect(JSON.stringify(written)).not.toContain("canvas.example");
+  });
+
+  it("writes no routes for a deployment without them", async () => {
+    const { district } = await seeded();
+    const { snapshot } = await district.stores.directory.load();
+    const exported = await buildDistrictExport(district.stores, district.app.lms.records, undefined, snapshot, ADMIN, new Date());
+    expect(exported.manifest.counts.gradeRoutes).toBe(0);
+    expect(exported.manifest.files).toContain("grade-routes.json");
+  });
+});
+
 describe("the streamed district export (SCHO-367)", () => {
   it("reads no held content until the stream reaches it, and all of it once read through", async () => {
     const { district, reads } = await seeded();
     const { snapshot } = await district.stores.directory.load();
-    const exported = await buildDistrictExport(district.stores, snapshot, ADMIN, new Date());
+    const exported = await buildDistrictExport(district.stores, district.app.lms.records, undefined, snapshot, ADMIN, new Date());
     expect(reads()).toBe(0);
     const reader = exported.body.getReader();
     const chunks: Uint8Array[] = [];
@@ -57,7 +90,7 @@ describe("the streamed district export (SCHO-367)", () => {
       throw new Error("content went missing");
     };
     const { snapshot } = await district.stores.directory.load();
-    const exported = await buildDistrictExport(district.stores, snapshot, ADMIN, new Date());
+    const exported = await buildDistrictExport(district.stores, district.app.lms.records, undefined, snapshot, ADMIN, new Date());
     await expect(new Response(exported.body).arrayBuffer()).rejects.toThrow("content went missing");
   });
 

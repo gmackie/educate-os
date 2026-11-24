@@ -3,7 +3,8 @@
 // A route names the offering's own Classroom course, which the district's Classroom roster
 // recorded when it imported the offering: an administrator chooses the offering, never the course.
 import { z } from "zod";
-import { OfferingId, EducateOsError, type Authorizer, type Caller, type DistrictDirectorySnapshot, type DistrictId } from "@educateos/contracts";
+import { gradeBindingForOffering } from "@educateos/academics";
+import { OfferingId, EducateOsError, type AuthorityBinding, type Authorizer, type Caller, type DistrictDirectorySnapshot, type DistrictId } from "@educateos/contracts";
 import { AssignmentId, type AssessmentRecordStore } from "@educateos/assessment";
 import { ClassroomAdapter, type ClassroomCourseWork, type ClassroomGradeRoute, type ClassroomProvider } from "@educateos/lti";
 import type { ConfigurableGradeRouteStore } from "./stores.ts";
@@ -30,6 +31,11 @@ export const ClassroomCourseWorkInput = z.strictObject({
 /** What {@link ClassroomGradeAdminService} is built from. */
 export interface ClassroomGradeAdminOptions {
   readonly districtId: DistrictId;
+  /**
+   * The district's binding for official grades (ADR-0018), read on every route change. A route to an
+   * LMS is refused when the district does not allow grades to be returned to one.
+   */
+  readonly gradeBinding: () => Promise<AuthorityBinding>;
   readonly authorizer: Authorizer;
   readonly directory: () => Promise<DistrictDirectorySnapshot>;
   /** Writes to Classroom as each course's owner. */
@@ -69,6 +75,7 @@ export class ClassroomGradeAdminService {
     const courseId = await this.#options.courseOf(offeringId);
     if (courseId === undefined) throw new EducateOsError("not-found", "This offering was not imported from Google Classroom.");
     const route: ClassroomGradeRoute = { offeringId, authority: CLASSROOM_GRADE_AUTHORITY, via: "google-classroom", courseId };
+    gradeBindingForOffering(await this.#options.gradeBinding(), route.authority);
     await this.#options.gradeRoutes.setRoute(route);
     return route;
   }

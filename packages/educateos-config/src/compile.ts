@@ -220,6 +220,7 @@ export function compileDistrictConfig(input: unknown, registry: CapabilityRegist
         importedSources: sortedUnique(document.curriculum.importedSources),
       },
     }),
+    ...(document.grades === undefined ? {} : { grades: document.grades }),
     modules,
     rollout: {
       target: document.rollout.target,

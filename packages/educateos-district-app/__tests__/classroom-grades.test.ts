@@ -1,7 +1,7 @@
 // SCHO-403: the read-only "From Google Classroom" routes. Each is authorized as the gradebook is
 // (a student their own row, the class's teachers its grid), maps the offering and people to
 // Classroom through the roster's source map, and never stores or writes anything.
-import { DistrictDirectorySnapshot, OfferingId } from "@educateos/contracts";
+import { DistrictDirectorySnapshot, OfferingId, type GradeRouteReader, type GradeRouteSummary } from "@educateos/contracts";
 import type { googleclassroom } from "@educateos/integrations";
 import { oneroster } from "@educateos/integrations";
 import { describe, expect, it } from "vitest";
@@ -68,12 +68,13 @@ function config(provider: "google-classroom" | "oneroster-csv"): Record<string, 
   };
 }
 
-async function setup(options: { source?: "working" | "failing" | "none"; provider?: "google-classroom" | "oneroster-csv"; linked?: boolean } = {}) {
+async function setup(options: { source?: "working" | "failing" | "none"; provider?: "google-classroom" | "oneroster-csv"; linked?: boolean; gradeRoutes?: GradeRouteReader } = {}) {
   const classroom = fakeClassroom(options.source === "failing");
   const unavailable: { surface: string }[] = [];
   const district = await bootDistrict(DIRECTORY, {
     ...(options.source === "none" ? {} : { classroomGrades: classroom.source }),
     onClassroomGradesUnavailable: ({ surface }) => unavailable.push({ surface }),
+    ...(options.gradeRoutes === undefined ? {} : { gradeRoutes: options.gradeRoutes }),
   });
   await district.ok(district.tokenFor(NF.admin), "admin.applyConfig", { body: { document: config(options.provider ?? "google-classroom"), acknowledgeApprovals: true } });
   const seen = "2026-10-20T15:00:00.000Z";
@@ -158,6 +159,28 @@ describe("teacher.classroomGrades", () => {
     expectError(await district.call(district.tokenFor(NF.morgan), "teacher.classroomGrades", ENG9), 404, "not-found");
     expectError(await district.call(district.tokenFor(NF.amara), "teacher.classroomGrades", ENG9), 403, "forbidden");
     expect(calls).toStrictEqual([]);
+  });
+});
+
+describe("grade routes (ADR-0018)", () => {
+  const routes = (route: GradeRouteSummary): GradeRouteReader => ({
+    routeFor: async (offeringId) => (offeringId === NF.eng9 ? route : undefined),
+    list: async () => [{ ...route, offeringId: NF.eng9 as OfferingId }],
+  });
+
+  it("reads the Classroom course an offering's grades are returned to, over the roster's", async () => {
+    const routed = "880000000077";
+    const { district, calls } = await setup({ gradeRoutes: routes({ authority: "lms:google-classroom", via: "google-classroom", courseId: routed }) });
+    expect((await district.ok(district.tokenFor(NF.rivera), "teacher.classroomGrades", ENG9)).status).toBe("ready");
+    expect(calls).toStrictEqual([{ kind: "course", courseId: routed }]);
+  });
+
+  it("keeps the roster's course when grades are kept in EducateOS or returned elsewhere", async () => {
+    for (const route of [{ authority: "local" }, { authority: "lms:canvas", via: "lti-ags" }] as const) {
+      const { district, calls } = await setup({ gradeRoutes: routes(route) });
+      expect((await district.ok(district.tokenFor(NF.rivera), "teacher.classroomGrades", ENG9)).status).toBe("ready");
+      expect(calls).toStrictEqual([{ kind: "course", courseId: COURSE }]);
+    }
   });
 });
 

@@ -794,6 +794,8 @@ export const DistrictExportManifest = z.strictObject({
     libraryCourses: exportCount,
     marketplacePacks: exportCount,
     weeklyNotes: exportCount,
+    /** Grade routes: where each class's approved grades go (ADR-0018). */
+    gradeRoutes: exportCount,
   }),
   /** Every file in the archive but this one, in path order. */
   files: z.array(z.string()),

@@ -251,6 +251,15 @@ Scores are not exported as a call. They are published only by `GradePassback`.
 
 ## Grade passback: source of record and teacher approval
 
+Whether a class's grades may be returned to an LMS at all is the district's choice (ADR-0018). The
+configuration document's optional `grades.returnToLms` (absent means `true`) becomes the district's
+grade binding: `true` syncs official grades outbound, `false` keeps them in EducateOS only. Every new
+route to an LMS, through LTI AGS or Google Classroom, is checked against it with
+`gradeBindingForOffering` and refused with `conflict` when the district keeps grades here; keeping an
+offering's grades local is always allowed. While the setting is `false`, `publishGrade` also refuses
+with `conflict`, so no grade leaves through a route set before it was switched off; the routes
+themselves stay, and take effect again if the district switches it back on.
+
 Each offering has a `GradeRoute`, set by an administrator; there is no default:
 
 | `authority` | Route | What passback does |
@@ -508,6 +517,7 @@ administrator's Access session:
 | `POST identity-links` | `update` district | Records a pending link `{ issuer, subject, principalId }`; approve it at `/api/admin/identity-requests/:id/approve`. An unlinked launch's error body names its `issuer` and `subject`. |
 | `GET offerings/:offeringId/services` | `update` offering | The AGS and NRPS services launches reported. |
 | `POST grade-routes`, `POST grade-columns` | `update` offering | As `LtiAdminService.routeGradesToPlatform` and `bindGradeColumn`. |
+| `POST offerings/:offeringId/grades-kept-local` | `update` offering | As `LtiAdminService.keepGradesLocal`: the offering's grades stay in EducateOS and nothing is sent to any LMS. |
 | `POST line-items` | `update` offering | Creates an AGS line item in a connected context. |
 | `POST roster` | `update` offering | Reads the context's NRPS roster, matched to identity links. Nothing is written. |
 | `POST passback` | `approve` on the student's official grade, and the approving teacher only | Publishes `{ offeringId, studentId, column, gradeVersion }`: only the teacher who approved that official grade version may, and the score sent is the approved one. Policy decides before the approval is read, so a refused caller learns nothing about the grade. `GradePassback` then checks everything again. |

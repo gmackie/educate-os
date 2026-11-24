@@ -27,7 +27,6 @@ import {
   type ResourceRef,
   type Scope,
 } from "@educateos/contracts";
-import type { AssessmentState } from "@educateos/assessment";
 import type { PolicyDecider } from "@educateos/policy";
 import type { LearningGoalBody } from "./routes.ts";
 
@@ -138,8 +137,11 @@ export interface CompetencyAttainmentsOptions {
   /** Decides and audits every call. */
   policy: PolicyDecider;
   snapshot: DistrictDirectorySnapshot;
-  /** The district's assessment records, read to check evidence. Never written. */
-  assessment: () => Promise<AssessmentState>;
+  /**
+   * Which class and student a submission belongs to, read through the LMS seam (ADR-0018) to check
+   * evidence. Never written.
+   */
+  submissionOwner: (submissionId: string) => Promise<{ offeringId: string; studentPrincipalId: string } | undefined>;
   /** The learning goals the district has approved for an offering's course. */
   approvedGoals: (offeringId: OfferingId) => Promise<readonly LearningGoalBody[]>;
   now: () => Date;
@@ -191,8 +193,8 @@ export class CompetencyAttainments {
     if (goal === undefined) throw new EducateOsError("validation-failed", "That competency is not one the district approved for this class.");
     const evidence = [...new Set(input.evidenceSubmissionIds)];
     if (evidence.length > 0) {
-      const { submissions } = await this.#options.assessment();
-      const ok = evidence.every((sid) => submissions.some((s) => s.id === sid && s.studentPrincipalId === input.studentId && s.offeringId === offeringId));
+      const owners = await Promise.all(evidence.map((sid) => this.#options.submissionOwner(sid)));
+      const ok = owners.every((o) => o !== undefined && o.studentPrincipalId === input.studentId && o.offeringId === offeringId);
       if (!ok) throw new EducateOsError("validation-failed", "Evidence must be the student's own submissions to this class.");
     }
     const open = (await this.#options.store.listForStudent(input.studentId))

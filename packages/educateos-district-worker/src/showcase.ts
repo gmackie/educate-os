@@ -412,7 +412,7 @@ export function startDistrictShowcase(options: DistrictShowcaseOptions): Distric
     const bands = Object.fromEntries(SHOWCASE_BANDS.map((band) => [band, { offerings: [] as ShowcaseOfferingStatus[], assignments: 0 }])) as ShowcaseStatus["bands"];
     for (const course of content.showcase.courses) {
       const present = snapshot.offerings.some((o) => o.id === course.offeringId);
-      const assignments = (await app.lms.assignmentsIn(districtId, course.offeringId)).length;
+      const assignments = (await app.lms.records.assignmentsIn(districtId, course.offeringId)).length;
       const students = snapshot.enrollments.filter((e) => e.offeringId === course.offeringId && e.role === "student" && e.status === "active").length;
       bands[course.band].offerings.push({ offeringId: course.offeringId, title: fixtureTitle(course.offeringId), present, assignments, students });
       bands[course.band].assignments += assignments;

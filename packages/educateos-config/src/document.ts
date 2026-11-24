@@ -169,6 +169,19 @@ const Curriculum = z.strictObject({
   importedSources: z.array(z.enum(["district-approved", "educateos-catalog"])).min(1),
 });
 
+/**
+ * Where the district's official grades may go (ADR-0018). EducateOS always keeps them; with
+ * `returnToLms`, an administrator may also route a class's teacher-approved grades to its LMS
+ * (Canvas, Schoology or Moodle over LTI, or Google Classroom). Absent means allowed, as before the
+ * setting existed.
+ */
+export const GradeSettings = z.strictObject({
+  /** Whether a class's teacher-approved grades may be returned to an LMS. */
+  returnToLms: z.boolean(),
+});
+/** The district's grade settings. */
+export type GradeSettings = z.infer<typeof GradeSettings>;
+
 const Identity = z.strictObject({
   provider: z.enum(["district-sso", "cloudflare-access"]),
   /** ClassLink sign-in, for a district whose SSO is ClassLink. */
@@ -237,6 +250,8 @@ export const DistrictConfigDocument = z.preprocess(withCurrentNames, z.strictObj
   identity: Identity,
   rostering: Rostering,
   curriculum: Curriculum.optional(),
+  /** Where official grades may go (ADR-0018). Absent: they may be returned to an LMS. */
+  grades: GradeSettings.optional(),
   modules: z.record(CapabilityId, ModuleEntry),
   rollout: Rollout,
   policies: PolicyDocument.default({}),
@@ -278,6 +293,8 @@ export const DesiredState = z.preprocess(withCurrentNames, z.strictObject({
   identity: Identity,
   rostering: Rostering,
   curriculum: Curriculum.optional(),
+  /** Where official grades may go. Absent: they may be returned to an LMS. */
+  grades: GradeSettings.optional(),
   modules: z.record(CapabilityId, DesiredModule),
   rollout: z.strictObject({
     target: Rollout.shape.target,
