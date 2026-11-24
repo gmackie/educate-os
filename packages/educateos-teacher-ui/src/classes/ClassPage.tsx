@@ -23,6 +23,7 @@ import { classLabel } from "./classLabel.ts";
 import { PlannerPage } from "../planner/PlannerPage.tsx";
 import { GuidancePage } from "../guidance/GuidancePage.tsx";
 import { CompetenciesPage } from "../competencies/CompetenciesPage.tsx";
+import { LearningToolsPage } from "../tools/LearningToolsPage.tsx";
 
 type ClassRoute = Exclude<Route, { screen: "classes" } | { screen: "mcp" }>;
 
@@ -125,5 +126,8 @@ const ClassSection = ({ route, teaching }: { route: Exclude<ClassRoute, { screen
       return <QuizBuilderPage key={route.quizId} teaching={teaching} quizId={route.quizId} />;
     case "quiz-results":
       return <QuizResultsPage key={route.quizId} teaching={teaching} quizId={route.quizId} />;
+    // Outside learning tools (SCHO-179).
+    case "tools":
+      return <LearningToolsPage key={teaching.offering.id} teaching={teaching} />;
   }
 };

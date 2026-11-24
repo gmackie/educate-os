@@ -25,6 +25,8 @@ export type Route =
   | { screen: "discussions"; offeringId: string }
   // Quizzes (SCHO-191).
   | { screen: "quizzes"; offeringId: string }
+  // Outside tools the class offers, and the scores they send (SCHO-179).
+  | { screen: "tools"; offeringId: string }
   | { screen: "quiz"; offeringId: string; quizId: string }
   | { screen: "quiz-results"; offeringId: string; quizId: string };
 
@@ -46,6 +48,7 @@ export const CLASS_SECTIONS = [
   { screen: "discussions", label: "Discussions" },
   // Quizzes (SCHO-191).
   { screen: "quizzes", label: "Quizzes" },
+  { screen: "tools", label: "Learning tools" },
 ] as const;
 
 /** The hash a route lives at. */
@@ -67,6 +70,7 @@ export const routeHref = (route: Route): string => {
     case "announcements":
     case "discussions":
     case "quizzes":
+    case "tools":
       return `#/classes/${encodeURIComponent(route.offeringId)}/${route.screen}`;
     // Quizzes (SCHO-191).
     case "quiz":
@@ -91,7 +95,7 @@ export const parseRoute = (hash: string): Route => {
   if (parts[0] !== "classes" || parts[1] === undefined) return { screen: "classes" };
   const offeringId = parts[1];
   const [section, id, child, childId] = parts.slice(2);
-  if (section === "setup" || section === "planner" || section === "guidance" || section === "competencies" || section === "roster" || section === "modules" || section === "create" || section === "gradebook" || section === "announcements" || section === "discussions") return { screen: section, offeringId };
+  if (section === "setup" || section === "planner" || section === "guidance" || section === "competencies" || section === "roster" || section === "modules" || section === "create" || section === "gradebook" || section === "announcements" || section === "discussions" || section === "tools") return { screen: section, offeringId };
   // Quizzes (SCHO-191).
   if (section === "quizzes") {
     if (id === undefined) return { screen: "quizzes", offeringId };
@@ -125,6 +129,7 @@ const SCREEN_NAMES: Record<Exclude<Route["screen"], "classes">, string> = {
   announcements: "Announcements",
   discussions: "Discussions",
   quizzes: "Quizzes",
+  tools: "Learning tools",
   quiz: "Quiz",
   "quiz-results": "Quiz results",
 };
