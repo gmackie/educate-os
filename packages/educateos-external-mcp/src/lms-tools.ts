@@ -510,7 +510,7 @@ export function lmsSchoolToolDescriptors(
     routeTool(app, {
       name: "list_submissions",
       domain: "Assignments & Gradebook",
-      description: "List submitted attempts for an assignment. For a class review, compare with get_roster. A rostered student with no visible attempt has no submission on record here. Draft progress is unknown.",
+      description: "List submitted attempts for an assignment. For a class review, compare with get_roster. If no attempt is visible, report “no submission on record”. Draft progress is unknown. Through the due time, label it “not yet due” and exclude it from missing-work lists. Report it as past due only after the deadline that applies to the student. Report an official missing or excused mark only if the gradebook records it.",
       route: "teacher.listSubmissions",
       action: "list",
       effect: "read",

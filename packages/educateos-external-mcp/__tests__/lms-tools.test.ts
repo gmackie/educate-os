@@ -105,6 +105,9 @@ describe("full LMS-lite MCP tool catalog", () => {
     const listing = runner.list().find((tool) => tool.name === "list_submissions");
     expect(listing?.description).toMatch(/no submission on record/i);
     expect(listing?.description).toMatch(/draft progress is unknown/i);
+    expect(listing?.description).toMatch(/not yet due/i);
+    expect(listing?.description).toMatch(/exclude it from missing-work lists/i);
+    expect(listing?.description).toMatch(/past due only after the deadline/i);
   });
 
   it("asks clients to keep each submitted artifact in its own result for screening", async () => {

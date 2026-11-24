@@ -1,6 +1,6 @@
 # baseLMS MCP contract (`lms-mcp`)
 
-- Version: 1.0.1
+- Version: 1.0.2
 - Product: baseLMS (placeholder name), and until the spin-out, the built-in LMS-lite
 - Manifest: [`schemas/lms/tools.json`](schemas/lms/tools.json) (authoritative; this table is a copy)
 - Identity: [identity.md](identity.md). Scopes: [scopes.md](scopes.md). Common rules:
@@ -49,7 +49,7 @@ it). *(publishes)* marks a write that passes a governance gate. *Teacher approva
 | `list_discussions` | List discussion topics in a class offering. | `lms:read` | `list` | read | No | n/a (read) | No | `discussion-topic` / `course` | [in](schemas/lms/list_discussions.input.json) / [out](schemas/lms/list_discussions.output.json) |
 | `list_modules` | List a class offering's course outline: modules, pages, and placed activities. | `lms:read` | `list` | read | No | n/a (read) | No | `course-content` / `teacher-only` | [in](schemas/lms/list_modules.input.json) / [out](schemas/lms/list_modules.output.json) |
 | `list_quizzes` | List quizzes in a class offering. | `lms:read` | `list` | read | No | n/a (read) | No | `quiz` / `teacher-only` | [in](schemas/lms/list_quizzes.input.json) / [out](schemas/lms/list_quizzes.output.json) |
-| `list_submissions` | List submitted attempts for an assignment. For a class review, compare with `get_roster`. A rostered student with no visible attempt has no submission on record here. Draft progress is unknown. | `lms:read` | `list` | read | No | n/a (read) | Yes | `submission` / `course` | [in](schemas/lms/list_submissions.input.json) / [out](schemas/lms/list_submissions.output.json) |
+| `list_submissions` | List submitted attempts for an assignment. For a class review, compare with `get_roster`. If no attempt is visible, report “no submission on record”. Draft progress is unknown. Through the due time, label it “not yet due” and exclude it from missing-work lists. Report it as past due only after the deadline that applies to the student. Report an official missing or excused mark only if the gradebook records it. | `lms:read` | `list` | read | No | n/a (read) | Yes | `submission` / `course` | [in](schemas/lms/list_submissions.input.json) / [out](schemas/lms/list_submissions.output.json) |
 | `place_module_activity` | Place an installed class activity inside a course module. | `lms:write` | `update` | write | Yes | true | No | `course-content` / `course` | [in](schemas/lms/place_module_activity.input.json) / [out](schemas/lms/place_module_activity.output.json) |
 | `publish_quiz` | Publish or unpublish a quiz for students (requires confirmation). | `lms:write` | `update` | write (publishes) | Yes | false | No | `quiz` / `course` | [in](schemas/lms/publish_quiz.input.json) / [out](schemas/lms/publish_quiz.output.json) |
 | `update_assignment` | Update an assignment's title, instructions, due date, points, or late policy (requires confirmation). | `lms:write` | `update` | write | Yes | true | No | `activity` / `course` | [in](schemas/lms/update_assignment.input.json) / [out](schemas/lms/update_assignment.output.json) |
