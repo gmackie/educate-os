@@ -14,13 +14,14 @@ export type ProbeResult = { readonly healthy: true } | { readonly healthy: false
  * An LTI platform tool, as far as a probe needs it: the shape `PlatformTool` in `@educateos/lti`
  * has, stated structurally so this package does not depend on the LTI packages.
  *
- * `status` is the tool's lifecycle. `"revoked"` and `"pending"` (registered but not yet approved by
- * an administrator) are not usable; `"active"`, `"approved"` or no status at all are, since a tool
- * recorded before registration needed approval was approved when an administrator registered it.
+ * `status` is the tool's lifecycle (`"active"` or `"revoked"`). `approval` says whether an
+ * administrator has approved a tool that registered itself (`"pending"` or `"approved"`); a tool
+ * recorded without it was registered by an administrator, so it counts as approved.
  */
 export interface ProbePlatformTool {
   readonly id: string;
   readonly status?: string;
+  readonly approval?: string;
 }
 
 /** An LTI platform deployment, as far as a probe needs it (`PlatformDeployment` in `@educateos/lti`). */
@@ -30,7 +31,7 @@ export interface ProbePlatformDeployment {
   readonly offerings: readonly string[];
 }
 
-const APPROVED_TOOL_STATUSES: ReadonlySet<string | undefined> = new Set([undefined, "active", "approved"]);
+const USABLE_TOOL_STATUSES: ReadonlySet<string | undefined> = new Set([undefined, "active"]);
 
 /**
  * The `playtrek` pack's `experience-catalog-loaded` probe: healthy when the PlayTrek tool the pack's
@@ -51,13 +52,11 @@ export function experienceCatalogLoaded(input: {
   if (tool === undefined) {
     return { healthy: false, reason: `No LTI tool with ID ${toolId} is registered. Register PlayTrek, or correct the pack's tool ID.` };
   }
-  if (!APPROVED_TOOL_STATUSES.has(tool.status)) {
-    return {
-      healthy: false,
-      reason: tool.status === "pending"
-        ? "The PlayTrek tool is registered but not yet approved. Approve it before deploying it."
-        : `The PlayTrek tool is ${tool.status}. Register it again to use PlayTrek.`,
-    };
+  if (!USABLE_TOOL_STATUSES.has(tool.status)) {
+    return { healthy: false, reason: `The PlayTrek tool is ${tool.status}. Register it again to use PlayTrek.` };
+  }
+  if (tool.approval !== undefined && tool.approval !== "approved") {
+    return { healthy: false, reason: "The PlayTrek tool is registered but not yet approved. Approve it before deploying it." };
   }
   const deployed = input.deployments.some((deployment) =>
     deployment.toolId === toolId && deployment.status === "active" && deployment.offerings.length > 0);

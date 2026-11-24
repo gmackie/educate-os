@@ -12,8 +12,13 @@ describe("experience-catalog-loaded", () => {
     expect(check()).toEqual({ healthy: true });
   });
 
-  it.each([undefined, "approved"])("treats a tool with status %s as approved", (status) => {
-    expect(check({ tools: [{ id: TOOL_ID, ...(status === undefined ? {} : { status }) }] })).toEqual({ healthy: true });
+  it.each([
+    { status: undefined, approval: undefined },
+    { status: "active", approval: undefined },
+    { status: "active", approval: "approved" },
+  ])("treats a tool with status $status and approval $approval as usable", ({ status, approval }) => {
+    const tool = { id: TOOL_ID, ...(status === undefined ? {} : { status }), ...(approval === undefined ? {} : { approval }) };
+    expect(check({ tools: [tool] })).toEqual({ healthy: true });
   });
 
   it("asks for a tool ID when the pack names none", () => {
@@ -28,7 +33,8 @@ describe("experience-catalog-loaded", () => {
   });
 
   it("is unhealthy while the tool awaits approval", () => {
-    expect(check({ tools: [{ id: TOOL_ID, status: "pending" }] }))
+    // As `@educateos/lti` stores a tool that registered itself: active, with approval pending.
+    expect(check({ tools: [{ id: TOOL_ID, status: "active", approval: "pending" }] }))
       .toEqual({ healthy: false, reason: expect.stringMatching(/not yet approved/) });
   });
 
