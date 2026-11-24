@@ -71,6 +71,8 @@ export interface SchoolAssessmentSession {
  * and exclude it from missing-work lists. Call it past due only after the student's deadline.
  * Report official missing or excused marks from the gradebook. Draft progress is unknown. Open
  * drafts only when asked.
+ * Use `get_assignment_rubric` for the assigned criteria, performance levels and points. A gradebook
+ * column or a student's recorded scores may omit criteria or have a different point scale.
  * Return each `get_submitted_work` item in its own `executeCode` result so the district can screen
  * each independently. Keep reading the other items if one is withheld.
  */

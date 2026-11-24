@@ -495,6 +495,36 @@ export function lmsSchoolToolDescriptors(
         return offeringId ? offeringTarget(store, offeringId, "activity", "course", String(i.assignmentId)) : undefined;
       },
     }),
+    {
+      domain: "Assignments & Gradebook",
+      tool: defineSchoolTool({
+        name: "get_assignment_rubric",
+        description: "Read the criteria, performance levels and points from the rubric version pinned to this assignment. Returns null if no rubric is assigned.",
+        inputSchema: ROUTES["teacher.getAssignment"].params,
+        action: "read",
+        effect: "read",
+        annotations: READ_ANNOTATIONS,
+        resource: async ({ assignmentId }) => {
+          const offeringId = await assignmentOfferingId(app, assignmentId);
+          return offeringId ? offeringTarget(store, offeringId, "rubric", "teacher-only", assignmentId) : undefined;
+        },
+        handler: async ({ assignmentId }, context) => {
+          const { assignment } = await app.callForTool("teacher.getAssignment", { params: { assignmentId } }, context);
+          if (!assignment.rubric) return null;
+          const { rubricId, version } = assignment.rubric;
+          const release = await app.callForTool("teacher.getRubric", {
+            params: { offeringId: assignment.offeringId, rubricId, version: String(version) },
+          }, context);
+          // Evaluator configs can contain answer keys. Only the grading criteria belong in a review.
+          return {
+            rubricId, version, title: release.title,
+            criteria: release.criteria.map(({ id, title, description, levels }) => ({
+              id, title, ...(description === undefined ? {} : { description }), levels,
+            })),
+          };
+        },
+      }),
+    },
     routeTool(app, {
       name: "update_assignment",
       domain: "Assignments & Gradebook",

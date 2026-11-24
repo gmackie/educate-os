@@ -1801,9 +1801,10 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
       await ctx.require("read", { kind: "rubric", scope: ctx.offeringScope(params.offeringId), classification: "teacher-only" }, "Only the class's teachers can read its rubrics.");
       const release = await stores.rubrics.get({ rubricId: params.rubricId, version: params.version });
       // A release bound to a class is that class's alone. An unbound one (as teacher.signRubric
-      // signs them) is this class's only once one of its assignments uses it.
+      // signs them) is this class's only once one of its assignments uses it. The pin lookup
+      // establishes ownership for the authorized rubric read without exposing an assignment list.
       const ours = release !== undefined && (release.offering === undefined
-        ? (await ctx.assessment().listAssignments(ctx.caller, params.offeringId))
+        ? (await lms.records.assignmentsIn(ctx.caller.principal.districtId, params.offeringId))
           .some((a) => a.rubric?.rubricId === release.rubricId && a.rubric.version === release.version)
         : release.offering.offeringId === params.offeringId);
       if (!ours) {
