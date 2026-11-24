@@ -5,8 +5,9 @@
 // These routes are not in the district app's route table: the district serves them at
 // `/api/pair/*` beside it, so their shapes are written down here, exactly as the contract has them.
 import { z } from "zod";
-import { EducateOsErrorBody, type ErrorCode } from "@educateos/contracts";
+import { EducateOsErrorBody } from "@educateos/contracts";
 import { DistrictApiError, type DistrictApiClientOptions, type RouteResponse } from "./client.ts";
+import { codeForStatus } from "./status.ts";
 
 /** One of a person's signed-in devices, as Your devices lists it (`me.devices`, SCHO-261). */
 export type DeviceView = RouteResponse<"me.devices">["devices"][number];
@@ -65,16 +66,6 @@ export interface PairingClient {
   /** Turns the phone that claimed the room away. */
   deny(room: string): Promise<void>;
 }
-
-/** The error code a status stands for, when the body is not a district error. */
-const codeForStatus = (status: number): ErrorCode => {
-  if (status === 0 || (status >= 300 && status < 400) || status === 401) return "unauthenticated";
-  if (status === 403) return "forbidden";
-  if (status === 404 || status === 410) return "not-found";
-  if (status === 409) return "conflict";
-  if (status === 400 || status === 422) return "validation-failed";
-  return "unavailable";
-};
 
 /** Creates the pairing client for the district at `options.baseUrl`, signed in as `options` says. */
 export function createPairingClient(options: DistrictApiClientOptions): PairingClient {
