@@ -1,7 +1,7 @@
 import { StrictMode, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Empty } from "@cloudflare/kumo";
-import { createDistrictApiClient, createPairingClient, type DistrictApiClientOptions } from "@educateos/api-client";
+import { createDistrictApiClient, createLtiPlatformClient, createPairingClient, type DistrictApiClientOptions } from "@educateos/api-client";
 import { ThemeProvider } from "@gadgets/ui/theme";
 import { educateosThemeMode, productAnalyticsSourceFrom, useProductAnalytics, useSchoolManifest } from "@educateos/shell";
 import { StudentApp } from "./App.tsx";
@@ -18,8 +18,8 @@ const features = { aiHelp: import.meta.env.VITE_EDUCATEOS_AI_HELP === "true" };
 
 /**
  * The Learning Home on its district's own origin: framed in the shared SchoolShell, branded from the
- * school's manifest (which arrives after the first paint, the frame taking it on as it does), and
- * able to pair phones (SCHO-260).
+ * school's manifest (which arrives after the first paint, the frame taking it on as it does), able
+ * to pair phones (SCHO-260) and to open the outside tools its classes offer (SCHO-179).
  */
 const OnTheDistrictOrigin = ({ connection }: { connection: DistrictApiClientOptions }) => {
   const [clients] = useState(() => {
@@ -27,6 +27,7 @@ const OnTheDistrictOrigin = ({ connection }: { connection: DistrictApiClientOpti
     return {
       client,
       pairing: createPairingClient(connection),
+      lti: { client: createLtiPlatformClient(connection), open: (loginUrl: string) => window.location.assign(loginUrl) },
       analytics: productAnalyticsSourceFrom({ productAnalytics: () => client.call("me.productAnalytics"), me: () => client.call("me.get") }),
     };
   });
@@ -34,7 +35,7 @@ const OnTheDistrictOrigin = ({ connection }: { connection: DistrictApiClientOpti
   useProductAnalytics(clients.analytics, "lms");
   const { manifest } = useSchoolManifest();
   const shell = useMemo(() => ({ school: manifest }), [manifest]);
-  return <StudentApp client={clients.client} pairing={clients.pairing} shell={shell} features={features} />;
+  return <StudentApp client={clients.client} pairing={clients.pairing} lti={clients.lti} shell={shell} features={features} />;
 };
 
 // The theme starts from, and remembers, this browser's choice, under the one key every surface on
