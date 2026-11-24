@@ -1,0 +1,93 @@
+# Upstream Workshop suites (FORGE-279, SCHO-449). Own lane: this run does not wait
+# on the CI gate, and a new main push queues only behind the previous Workshop run.
+# Pull requests do not run it. A Workshop regression still shows on main after merge.
+#
+# Advisory, so continue-on-error sits on the steps that run upstream code, not on
+# the job. Forgejo ignores a job-level continue-on-error (SCHO-357).
+#
+# The lane may run beside the gate. Both start workerd fleets, and on one shared
+# host that starved tests into timeouts. The limit below stays at 2. Landing on a
+# different runner is the case this split is for.
+name: Workshop tests
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "17 7 * * *"
+
+concurrency:
+  group: workshop-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: "24.19.0"
+  # Same slow-runner bounds as the CI gate (docs/testing.md, SCHO-160).
+  VP_RUN_CONCURRENCY_LIMIT: "2"
+  TESTS_WITH_TIMEOUT_IDLE_SECONDS: "300"
+  TESTS_WITH_TIMEOUT_MAX_SECONDS: "1500"
+  VITEST_TEST_TIMEOUT: "60000"
+  VITEST_HOOK_TIMEOUT: "60000"
+
+jobs:
+  workshop-tests:
+    if: github.event_name != 'pull_request'
+    runs-on: apps
+    timeout-minutes: 30
+    steps:
+      - name: Superseded?
+        id: superseded
+        uses: https://git.forgegraf.com/gmackie/ci-actions/fleet/superseded@ddd693744c0254b1cb078eec0e4d5a1bc38f57eb
+
+      - uses: actions/checkout@v4
+        if: steps.superseded.outputs.skip != 'true'
+
+      - name: Set up toolchain and install
+        if: steps.superseded.outputs.skip != 'true'
+        uses: https://git.forgegraf.com/gmackie/ci-actions/fleet/setup@ddd693744c0254b1cb078eec0e4d5a1bc38f57eb
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry: default
+
+      # These tasks, not the gate's. Upstream packages rarely change with an
+      # EducateOS merge, so most suites replay instead of taking ~15 minutes.
+      - name: Restore Vite Task cache
+        if: steps.superseded.outputs.skip != 'true'
+        id: vite-task-cache
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules/.vite/task-cache
+          key: vite-task-workshop-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.ref_name }}:${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            vite-task-workshop-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.ref_name }}:
+
+      - name: Install the headless Chromium Playwright launches
+        if: steps.superseded.outputs.skip != 'true'
+        id: chromium
+        continue-on-error: true
+        run: pnpm --filter @gadgets/confluence-gatekeeper exec playwright install --with-deps chromium --only-shell
+
+      - name: Test Workshop packages (browser suites excluded)
+        if: steps.superseded.outputs.skip != 'true'
+        id: workshop
+        continue-on-error: true
+        run: >-
+          node scripts/vp/run.ts --cache --fail-if-no-match
+          --filter=!cloudflare-os --filter='!@educateos/*'
+          --filter=!@gadgets/workshop-frontend --filter=!@gadgets/configurator-ui
+          test
+
+      - name: Save Vite Task cache
+        if: steps.superseded.outputs.skip != 'true' && (!cancelled())
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: node_modules/.vite/task-cache
+          key: ${{ steps.vite-task-cache.outputs.cache-primary-key }}
+
+      - name: Report an upstream Workshop failure
+        if: steps.superseded.outputs.skip != 'true' && (steps.chromium.outcome == 'failure' || steps.workshop.outcome == 'failure')
+        run: |
+          echo "::warning title=Workshop suites failed::Upstream Workshop tests failed (Chromium install: ${{ steps.chromium.outcome }}, tests: ${{ steps.workshop.outcome }}). Advisory only; see the test step's log for the failing suites."
