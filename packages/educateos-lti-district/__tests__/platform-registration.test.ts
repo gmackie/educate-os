@@ -186,10 +186,13 @@ describe("approving a self-registered tool", () => {
     expect(approved).toMatchObject({ approval: "approved", updatedBy: ADMIN });
     expect(await p.admin.approveTool(as(ADMIN), tool.id)).toEqual(approved);
     const deployment = await p.admin.deploy(as(ADMIN), { toolId: tool.id, offerings: [BIO] });
-    expect(await p.launches.launchableTools(as(AMARA), BIO)).toEqual([
+    // Listed in deployment-ID order, and the IDs are random: compare without depending on order.
+    const listed = await p.launches.launchableTools(as(AMARA), BIO);
+    expect(listed).toHaveLength(2);
+    expect(listed).toEqual(expect.arrayContaining([
       { deploymentId: forged.id, toolId: tool.id, name: "PlayTrek" },
       { deploymentId: deployment.id, toolId: tool.id, name: "PlayTrek" },
-    ]);
+    ]));
     await p.launches.start(as(AMARA), { deploymentId: deployment.id, offeringId: BIO });
   });
 

@@ -87,12 +87,17 @@ export class TablePlatformToolStore {
 
   /**
    * Revokes the tool and every deployment of it, in one step. Returns the revoked tool, or
-   * `undefined` if there is no such tool.
+   * `undefined` if there is no such tool. With `onlyIfPending` (a rejection), a tool that is no
+   * longer pending is refused with `conflict` inside the same step, so a rejection racing an
+   * approval never revokes the tool just approved.
    */
-  async revokeTool(id: PlatformToolId, by: PlatformTool["updatedBy"], at: string): Promise<PlatformTool | undefined> {
+  async revokeTool(id: PlatformToolId, by: PlatformTool["updatedBy"], at: string, options: { onlyIfPending?: boolean } = {}): Promise<PlatformTool | undefined> {
     return this.#table.atomically(() => {
       const tool = this.#tool(id);
       if (tool === undefined) return undefined;
+      if (options.onlyIfPending === true && tool.approval !== "pending") {
+        throw new EducateOsError("conflict", "That tool is approved; revoke it instead.");
+      }
       const revoked = PlatformTool.parse({ ...tool, status: "revoked", updatedBy: by, updatedAt: at });
       this.#table.put(PLATFORM_TOOL_COLLECTIONS.tools, id, revoked);
       for (const deployment of this.#deployments()) {
@@ -232,10 +237,9 @@ export class LtiPlatformToolService {
   async rejectTool(caller: Caller, rawId: unknown): Promise<PlatformTool> {
     await this.#authorize(caller, "update");
     const id = PlatformToolId.safeParse(rawId);
-    const tool = id.success ? await this.#options.store.tool(id.data) : undefined;
-    if (tool === undefined) throw new EducateOsError("not-found", "No such tool.");
-    if (tool.approval !== "pending") throw new EducateOsError("conflict", "That tool is approved; revoke it instead.");
-    const rejected = await this.#options.store.revokeTool(tool.id, caller.principal.principalId, this.#at());
+    const rejected = id.success
+      ? await this.#options.store.revokeTool(id.data, caller.principal.principalId, this.#at(), { onlyIfPending: true })
+      : undefined;
     if (rejected === undefined) throw new EducateOsError("not-found", "No such tool.");
     return rejected;
   }
