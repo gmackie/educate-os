@@ -8,6 +8,7 @@ import { z } from "zod";
 import { EducateOsError } from "@educateos/contracts";
 import {
   PlatformToolId,
+  toolUsable,
   type PlatformDeployment,
   type PlatformTool,
   type PlatformToolService,
@@ -204,14 +205,14 @@ export class PlatformTokenEndpoint {
 
   /**
    * What the access token lets its bearer do now, or `undefined` if it is unknown, expired, its
-   * tool is revoked, or no scope it was granted is still allowed.
+   * tool is revoked or not approved, or no scope it was granted is still allowed.
    */
   async verify(accessToken: string): Promise<PlatformServiceGrant | undefined> {
     if (!ACCESS_TOKEN.test(accessToken)) return undefined;
     const stored = await this.#options.store.getToken(await sha256Base64Url(accessToken));
     if (stored === undefined) return undefined;
     const tool = await this.#options.tools.tool(stored.record.toolId);
-    if (tool === undefined || tool.status !== "active") return undefined;
+    if (tool === undefined || !toolUsable(tool)) return undefined;
     const deployments = await this.#activeDeployments(tool);
     const allowed = allowedScopes(deployments);
     const scopes = stored.record.scopes.filter((scope) => allowed.has(scope));
@@ -269,7 +270,7 @@ export class PlatformTokenEndpoint {
     if (!toolId.success) throw refuse("The client assertion's issuer is not a registered tool.");
     if (clientId !== null && clientId !== toolId.data) throw refuse("client_id does not match the client assertion.");
     const tool = await this.#options.tools.tool(toolId.data);
-    if (tool === undefined || tool.status !== "active") throw refuse("The client assertion's issuer is not an active tool.");
+    if (tool === undefined || !toolUsable(tool)) throw refuse("The client assertion's issuer is not an active, approved tool.");
     identified(tool.id);
 
     let key: CryptoKey;

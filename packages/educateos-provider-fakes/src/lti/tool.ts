@@ -174,6 +174,63 @@ export class FakeLtiTool {
     };
   }
 
+  /**
+   * The client registration it posts to a platform's registration endpoint (LTI Dynamic
+   * Registration 1.0 §3.5): the same URLs as {@link registration}, asking for `scopes`.
+   */
+  clientRegistration(scopes: readonly string[] = []): Record<string, unknown> {
+    const registration = this.registration();
+    return {
+      application_type: "web",
+      response_types: ["id_token"],
+      grant_types: ["implicit", "client_credentials"],
+      client_name: registration.name,
+      redirect_uris: registration.redirectUris,
+      initiate_login_uri: registration.loginInitiationUrl,
+      jwks_uri: registration.jwksUrl,
+      token_endpoint_auth_method: "private_key_jwt",
+      scope: scopes.join(" "),
+      "https://purl.imsglobal.org/spec/lti-tool-configuration": {
+        domain: new URL(this.origin).host,
+        target_link_uri: registration.targetLinkUri,
+        claims: ["iss", "sub"],
+        messages: [{ type: "LtiResourceLinkRequest" }, { type: "LtiDeepLinkingRequest" }],
+      },
+    };
+  }
+
+  /**
+   * Performs LTI Dynamic Registration as a tool opened with `initiationQuery`
+   * (`openid_configuration=…&registration_token=…`, §3.3): reads the platform's configuration,
+   * checks it is served from its issuer's host, posts {@link clientRegistration} with the token as
+   * its bearer, and sets {@link clientId} to the answer's. Returns the configuration and the
+   * answer. A refusal throws, its reason the status and OAuth error.
+   */
+  async dynamicRegistration(initiationQuery: string, scopes: readonly string[] = []): Promise<{ configuration: Record<string, unknown>; response: Record<string, unknown> }> {
+    const query = new URLSearchParams(initiationQuery);
+    const configurationUrl = query.get("openid_configuration");
+    if (configurationUrl === null) throw new FakeLtiToolError("no openid_configuration");
+    const configured = await this.#fetch(configurationUrl, { headers: { accept: "application/json" } });
+    if (configured.status !== 200) throw new FakeLtiToolError(`configuration refused (${configured.status})`);
+    const configuration = (await configured.json()) as Record<string, unknown>;
+    if (typeof configuration.issuer !== "string" || new URL(configuration.issuer).host !== new URL(configurationUrl).host) {
+      throw new FakeLtiToolError("issuer is not the configuration's host");
+    }
+    if (typeof configuration.registration_endpoint !== "string") throw new FakeLtiToolError("no registration_endpoint");
+    const token = query.get("registration_token");
+    const answer = await this.#fetch(configuration.registration_endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json", ...token === null ? {} : { authorization: `Bearer ${token}` } },
+      body: JSON.stringify(this.clientRegistration(scopes)),
+    });
+    const response = (await answer.json()) as Record<string, unknown>;
+    if (answer.status !== 201 || typeof response.client_id !== "string") {
+      throw new FakeLtiToolError(`registration refused (${answer.status} ${String(response.error)})`);
+    }
+    this.clientId = response.client_id;
+    return { configuration, response };
+  }
+
   /** The tool's JWKS. */
   jwks(): { keys: JWK[] } {
     return this.keys.jwks();

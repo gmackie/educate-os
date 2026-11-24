@@ -65,6 +65,12 @@ export const DEMO_PRODUCT_ANALYTICS = JSON.stringify({
   project: "educateos-district",
 });
 
+/**
+ * The demo districts that run the LTI Platform (`LTI_PLATFORM=on`, ADR-0018 phase 3): Riverbend, the
+ * LMS-lite district PlayTrek registers with by dynamic registration (issue #491).
+ */
+export const DEMO_LTI_PLATFORM_DISTRICTS: ReadonlySet<string> = new Set(["riverbend"]);
+
 /** The demo districts deployed as their own district Workers, in fixture order. */
 export const DEMO_DISTRICT_DEPLOYMENTS: readonly DemoDistrictDeployment[] = [
   "riverbend", "prairie", "cedarvalley", "lakeshore", "harbor",
@@ -77,4 +83,5 @@ export const DEMO_DISTRICT_DEPLOYMENTS: readonly DemoDistrictDeployment[] = [
   courseLibraryTrust: EDUCATEOS_COURSE_LIBRARY_TRUST,
   showcase: DEMO_SHOWCASE,
   productAnalytics: DEMO_PRODUCT_ANALYTICS,
+  ...DEMO_LTI_PLATFORM_DISTRICTS.has(slug) ? { ltiPlatform: true } : {},
 }));

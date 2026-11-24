@@ -44,6 +44,8 @@ const tool: PlatformTool = {
   targetLinkUri: "https://tool.example/lti/launch",
   jwksUrl: JWKS_URL,
   status: "active",
+  approval: "approved",
+  source: "admin",
   registeredBy: ADMIN,
   registeredAt: AT,
   updatedBy: ADMIN,

@@ -15,6 +15,7 @@ import {
   PlatformToolId,
   PlatformToolInput,
   redirectUriAllowed,
+  toolUsable,
 } from "../src/index.ts";
 
 const TOOL_INPUT = {
@@ -89,5 +90,16 @@ describe("platform deployments", () => {
     expect(deploymentAllows({ ...registered, status: "revoked" }, deployed, BIO)).toBe(false);
     expect(deploymentAllows(registered, { ...deployed, status: "revoked" }, BIO)).toBe(false);
     expect(deploymentAllows(tool(), deployed, BIO)).toBe(false);
+  });
+
+  it("allows nothing for a tool waiting for approval, and reads a record without approval as approved", () => {
+    const pending = tool({ approval: "pending", source: "dynamic-registration" });
+    expect(toolUsable(pending)).toBe(false);
+    expect(deploymentAllows(pending, deployment(pending), BIO)).toBe(false);
+    expect(deploymentAllows({ ...pending, approval: "approved" }, deployment(pending), BIO)).toBe(true);
+    const legacy = tool();
+    expect([legacy.approval, legacy.source]).toEqual(["approved", "admin"]);
+    expect(toolUsable(legacy)).toBe(true);
+    expect(() => tool({ approval: "maybe" as never })).toThrow();
   });
 });

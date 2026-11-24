@@ -18,6 +18,7 @@ import {
   PlatformToolId,
   platformPersonClaims,
   platformRoleFilter,
+  toolUsable,
   type PlatformDeploymentId,
   type PlatformMember,
   type PlatformMembershipContainer,
@@ -89,7 +90,7 @@ export function platformToolPolicySources(store: TablePlatformToolStore, ags?: P
         const toolId = platformToolForPrincipal(principalId);
         const tool = toolId === undefined ? undefined : await store.tool(toolId);
         if (tool === undefined) return undefined;
-        return { principalId, districtId: tool.districtId, kind: "service" as PrincipalKind, active: tool.status === "active", roles: [] };
+        return { principalId, districtId: tool.districtId, kind: "service" as PrincipalKind, active: toolUsable(tool), roles: [] };
       },
     }],
     relationships: [{

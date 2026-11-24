@@ -23,6 +23,28 @@ export const PLATFORM_DEEP_LINKING_PRESENTATION_TARGETS = ["iframe", "window"] a
 export const MAX_PLATFORM_DEEP_LINK_ITEMS = 10;
 /** The most content items of any type a response may carry before it is refused unread. */
 const MAX_CONTENT_ITEMS = 50;
+/** The most custom parameters one resource link may carry. More refuses the response. */
+export const MAX_PLATFORM_DEEP_LINK_CUSTOM_PARAMETERS = 20;
+/** The longest custom parameter name, in characters. */
+export const MAX_PLATFORM_DEEP_LINK_CUSTOM_NAME_LENGTH = 64;
+/** The longest custom parameter value, in characters. */
+export const MAX_PLATFORM_DEEP_LINK_CUSTOM_VALUE_LENGTH = 1024;
+
+/**
+ * A resource link's custom parameters (LTI Core 1.3 §5.4.6, Deep Linking 2.0 §3.1): string names to
+ * string values, at most {@link MAX_PLATFORM_DEEP_LINK_CUSTOM_PARAMETERS} of them, each bounded. The
+ * tool set them in its deep linking response and gets them back, unchanged, in the `custom` claim of
+ * every launch of the link. EducateOS substitutes no variables in them.
+ */
+export const PlatformCustomParameters = z
+  .record(
+    z.string().min(1).max(MAX_PLATFORM_DEEP_LINK_CUSTOM_NAME_LENGTH).regex(/^[A-Za-z0-9_.:-]+$/),
+    z.string().max(MAX_PLATFORM_DEEP_LINK_CUSTOM_VALUE_LENGTH),
+  )
+  .refine((custom) => Object.keys(custom).length <= MAX_PLATFORM_DEEP_LINK_CUSTOM_PARAMETERS, "Too many custom parameters.");
+/** A resource link's custom parameters. */
+export type PlatformCustomParameters = z.infer<typeof PlatformCustomParameters>;
+
 /** The largest response JWT read, in characters. */
 export const MAX_PLATFORM_DEEP_LINKING_RESPONSE_LENGTH = 64 * 1024;
 /** How far the tool's clock may differ from EducateOS's, as client assertions allow. */
@@ -86,8 +108,13 @@ export const PlatformResourceLink = z.strictObject({
   offeringId: OfferingId,
   title: z.string().min(1).max(200),
   text: z.string().min(1).max(1000).optional(),
-  /** The URL the tool asked the link to launch, on the tool's own origin. */
+  /**
+   * The URL the tool asked the link to launch, on the tool's own origin: each launch of the link
+   * targets it (`target_link_uri`) rather than the tool's default.
+   */
   url: HttpsUrl.optional(),
+  /** The custom parameters the tool set on the link, sent back in the `custom` claim of each launch. */
+  custom: PlatformCustomParameters.optional(),
   status: z.literal("draft"),
   /** Where the tool placed it in its response, from 0: links added together keep the tool's order. */
   position: z.int().nonnegative(),
@@ -97,11 +124,12 @@ export const PlatformResourceLink = z.strictObject({
 /** A platform resource link. */
 export type PlatformResourceLink = z.infer<typeof PlatformResourceLink>;
 
-/** One resource link a tool returned, as kept: its title, text and URL, nothing else. */
+/** One resource link a tool returned, as kept: its title, text, URL and custom parameters, nothing else. */
 export interface PlatformDeepLinkItem {
   readonly title: string;
   readonly text?: string;
   readonly url?: string;
+  readonly custom?: PlatformCustomParameters;
 }
 
 /** A verified deep linking response. */
@@ -135,6 +163,7 @@ const ResourceLinkItem = z.object({
   title: z.string().trim().max(200).optional(),
   text: z.string().trim().max(1000).optional(),
   url: HttpsUrl.optional(),
+  custom: PlatformCustomParameters.optional(),
 });
 
 /** Why a deep linking response was refused: the reason is for the log, never for the page. */
@@ -152,8 +181,9 @@ export class PlatformDeepLinkingError extends EducateOsError {
  * the tool publishes at its registered JWKS URL; `iss` the tool's client ID; `aud` exactly the
  * platform; `exp` and `iat` current within thirty seconds; a `nonce`; the LTI version and message
  * type; the flow's deployment; and the flow's `data`, exactly. Only `ltiResourceLink` items are
- * kept, each with its title, text and URL alone (custom parameters, line items, icons and windows
- * are dropped), and each URL must be on the tool's registered origin. More than
+ * kept, each with its title, text, URL and custom parameters alone (line items, icons and windows
+ * are dropped); each URL must be https on the tool's registered origin, and the custom parameters
+ * string to string within {@link PlatformCustomParameters}' bounds. More than
  * {@link MAX_PLATFORM_DEEP_LINK_ITEMS} links, or one that does not parse, refuses the whole
  * response. Throws {@link PlatformDeepLinkingError}.
  */
@@ -220,6 +250,7 @@ export async function verifyPlatformDeepLinkingResponse(jwt: string, expected: P
       title: link.data.title === undefined || link.data.title === "" ? tool.name : link.data.title,
       ...link.data.text === undefined || link.data.text === "" ? {} : { text: link.data.text },
       ...link.data.url === undefined ? {} : { url: link.data.url },
+      ...link.data.custom === undefined || Object.keys(link.data.custom).length === 0 ? {} : { custom: link.data.custom },
     });
   }
   if (items.length > MAX_PLATFORM_DEEP_LINK_ITEMS) throw new PlatformDeepLinkingError("too-many-items");

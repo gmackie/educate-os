@@ -391,6 +391,12 @@ export interface DemoDistrictDeployment {
    * live grants over the binding rather than `POST /mcp-oauth/grant`. Absent, no binding.
    */
   nathanBinding?: { service: string; applicationId: string };
+  /**
+   * `LTI_PLATFORM=on` (SCHO-179, ADR-0018 phase 3): the district also runs the LTI Platform, hosting
+   * third-party tools at `/lti/platform/`, with its issuer the district's own origin
+   * (`LTI_TOOL_ORIGIN`). Absent or false, the platform is off and its paths are 404.
+   */
+  ltiPlatform?: boolean;
 }
 
 /** A demo district's Worker name: its own, so its own Durable Object namespace. */
@@ -446,6 +452,7 @@ export function buildDemoDistrictConfigs({
       ...district.showcase === undefined ? {} : { DEMO_SHOWCASE: district.showcase },
       ...district.productAnalytics === undefined ? {} : { PRODUCT_ANALYTICS: district.productAnalytics },
       ...district.dataJurisdiction === undefined ? {} : { DATA_JURISDICTION: district.dataJurisdiction },
+      ...district.ltiPlatform === true ? { LTI_PLATFORM: "on" } : {},
     };
     if (district.oneOrigin?.enabled) {
       // No router in front: the district answers /ai itself, so the Worker runs first for it.

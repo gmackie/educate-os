@@ -1,7 +1,7 @@
 // The LTI Platform's Deep Linking response verification (SCHO-179): only an RS256 response signed by
 // a key the tool publishes, from the tool, to this platform, current within thirty seconds, through
 // the flow's deployment and echoing its data counts; only resource links on the tool's origin are
-// kept, with their title, text and URL alone.
+// kept, with their title, text, URL and custom parameters alone.
 import { importJWK, SignJWT, type JWTPayload } from "jose";
 import { describe, expect, it } from "vitest";
 import {
@@ -80,6 +80,26 @@ describe("verifying a deep linking response", () => {
     });
   });
 
+  it("keeps a resource link's custom parameters, and refuses ones that are not bounded strings", async () => {
+    const { expected, sign, reason } = await world();
+    const item = { type: "ltiResourceLink", title: "Cells", url: "https://tool.example/cells" };
+    const verified = await verifyPlatformDeepLinkingResponse(await sign([{ ...item, custom: { unit: "cells", "level.v2": "3" } }, { ...item, custom: {} }]), expected);
+    expect(verified.items).toEqual([{ title: "Cells", url: item.url, custom: { unit: "cells", "level.v2": "3" } }, { title: "Cells", url: item.url }]);
+    for (const custom of [
+      { score: 5 },
+      { nested: { a: "b" } },
+      { "": "empty name" },
+      { "has space": "v" },
+      { long: "x".repeat(1025) },
+      { ["n".repeat(65)]: "v" },
+      Object.fromEntries(Array.from({ length: 21 }, (_, n) => [`p${n}`, "v"])),
+      ["a", "b"],
+    ]) {
+      expect(await reason(await sign([{ ...item, custom }]))).toBe("content-item");
+    }
+    expect(await reason(await sign([{ ...item, custom: Object.fromEntries(Array.from({ length: 20 }, (_, n) => [`p${n}`, "v".repeat(1024)])) }]))).toBe("accepted");
+  });
+
   it("keeps resource links' title, text and URL only, drops other items, and defaults the title", async () => {
     const { tool, expected, sign } = await world();
     const verified = await verifyPlatformDeepLinkingResponse(await sign([
@@ -89,7 +109,7 @@ describe("verifying a deep linking response", () => {
       { type: "file", url: "https://tool.example/f.pdf" },
       "not an object",
     ]), expected);
-    expect(verified.items).toEqual([{ title: "Cells", text: "About cells", url: "https://tool.example/cells" }, { title: tool.name }]);
+    expect(verified.items).toEqual([{ title: "Cells", text: "About cells", url: "https://tool.example/cells", custom: { a: "b" } }, { title: tool.name }]);
     expect(verified.ignored).toBe(3);
     expect(verified.nonce).toBe("n-1");
     expect(verified.expiresAt).toBe((Math.floor(NOW / 1000) + 300 + 30) * 1000);

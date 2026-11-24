@@ -398,6 +398,8 @@ test("deploys five demo districts beside northfield, each its own Worker at its 
       DEMO_SHOWCASE: "northfield",
       // The analytics service an administrator may turn on (SCHO-350); off until one does.
       PRODUCT_ANALYTICS: DEMO_PRODUCT_ANALYTICS,
+      // Riverbend alone runs the LTI Platform (ADR-0018 phase 3, issue #491), issued as its own origin.
+      ...slug === "riverbend" ? { LTI_PLATFORM: "on" } : {},
     });
     // The district's assets, with /ai run through the Worker for its "AI isn't enabled" page.
     assert.deepEqual(config.assets, { ...district.assets, run_worker_first: [

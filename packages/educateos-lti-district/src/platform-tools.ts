@@ -38,7 +38,7 @@ function read<T>(schema: z.ZodType<T>, value: unknown, collection: string): T {
 /**
  * The district's registered third-party tools and their deployments, over its record table. Each
  * write reads, decides and writes in one atomic step: a deployment is stored only while its tool
- * is active, and revoking a tool revokes every deployment of it in the same step, so no launch can
+ * is active and approved, and revoking a tool revokes every deployment of it in the same step, so no launch can
  * slip through a half-revoked tool. Nothing is deleted; a revoked record stays as the audit of what
  * the tool was allowed.
  */
@@ -69,13 +69,35 @@ export class TablePlatformToolStore {
   }
 
   /**
-   * Revokes the tool and every deployment of it, in one step. Returns the revoked tool, or
-   * `undefined` if there is no such tool.
+   * Approves a pending, active tool, so it may be deployed. Returns the approved tool, the tool
+   * unchanged if it already was approved, or `undefined` if there is no such tool. A revoked tool
+   * (a rejected one included) cannot be approved: `conflict`.
    */
-  async revokeTool(id: PlatformToolId, by: PlatformTool["updatedBy"], at: string): Promise<PlatformTool | undefined> {
+  async approveTool(id: PlatformToolId, by: PlatformTool["updatedBy"], at: string): Promise<PlatformTool | undefined> {
     return this.#table.atomically(() => {
       const tool = this.#tool(id);
       if (tool === undefined) return undefined;
+      if (tool.status !== "active") throw new EducateOsError("conflict", "That tool is revoked.");
+      if (tool.approval === "approved") return tool;
+      const approved = PlatformTool.parse({ ...tool, approval: "approved", updatedBy: by, updatedAt: at });
+      this.#table.put(PLATFORM_TOOL_COLLECTIONS.tools, id, approved);
+      return approved;
+    });
+  }
+
+  /**
+   * Revokes the tool and every deployment of it, in one step. Returns the revoked tool, or
+   * `undefined` if there is no such tool. With `onlyIfPending` (a rejection), a tool that is no
+   * longer pending is refused with `conflict` inside the same step, so a rejection racing an
+   * approval never revokes the tool just approved.
+   */
+  async revokeTool(id: PlatformToolId, by: PlatformTool["updatedBy"], at: string, options: { onlyIfPending?: boolean } = {}): Promise<PlatformTool | undefined> {
+    return this.#table.atomically(() => {
+      const tool = this.#tool(id);
+      if (tool === undefined) return undefined;
+      if (options.onlyIfPending === true && tool.approval !== "pending") {
+        throw new EducateOsError("conflict", "That tool is approved; revoke it instead.");
+      }
       const revoked = PlatformTool.parse({ ...tool, status: "revoked", updatedBy: by, updatedAt: at });
       this.#table.put(PLATFORM_TOOL_COLLECTIONS.tools, id, revoked);
       for (const deployment of this.#deployments()) {
@@ -87,7 +109,7 @@ export class TablePlatformToolStore {
     });
   }
 
-  /** Stores a new deployment, or a changed one, while its tool is active. */
+  /** Stores a new deployment, or a changed one, while its tool is active and approved. */
   async putDeployment(input: PlatformDeployment): Promise<void> {
     const deployment = PlatformDeployment.parse(input);
     this.#table.atomically(() => {
@@ -100,6 +122,8 @@ export class TablePlatformToolStore {
       if (deployment.status === "active" && (tool.status !== "active" || existing?.status === "revoked")) {
         throw new EducateOsError("conflict", "That tool or deployment is revoked.");
       }
+      // A pending tool is deployed nowhere until an administrator approves it.
+      if (deployment.status === "active" && tool.approval !== "approved") throw new EducateOsError("conflict", "That tool is waiting for approval.");
       this.#table.put(PLATFORM_TOOL_COLLECTIONS.deployments, deployment.id, deployment);
     });
   }
@@ -144,7 +168,8 @@ const forbidden = () => new EducateOsError("forbidden", "You may not manage this
 
 /**
  * A district administrator's management of the third-party tools EducateOS hosts as an LTI
- * Platform (SCHO-179): registering a tool, deploying it to specific offerings with the services
+ * Platform (SCHO-179): registering a tool, approving or rejecting one that registered itself by
+ * dynamic registration (platform-registration.ts), deploying it to specific offerings with the services
  * and personal data each deployment may use, changing or revoking a deployment, and revoking a
  * tool. A tool is district configuration, so every call needs `update` on the district (`read` to
  * list), which by the default rules only a district admin has; the policy audit trail records each
@@ -162,7 +187,10 @@ export class LtiPlatformToolService {
     this.#now = options.now ?? Date.now;
   }
 
-  /** Registers a tool. EducateOS assigns its ID, which is its `client_id`. */
+  /**
+   * Registers a tool. EducateOS assigns its ID, which is its `client_id`. An administrator's own
+   * registration is approved as it is made.
+   */
   async registerTool(caller: Caller, rawInput: unknown): Promise<PlatformTool> {
     await this.#authorize(caller, "update");
     const input = PlatformToolInput.safeParse(rawInput);
@@ -173,6 +201,8 @@ export class LtiPlatformToolService {
       id: newPlatformToolId(),
       districtId: this.#options.districtId,
       status: "active",
+      approval: "approved",
+      source: "admin",
       registeredBy: caller.principal.principalId,
       registeredAt: at,
       updatedBy: caller.principal.principalId,
@@ -182,10 +212,36 @@ export class LtiPlatformToolService {
     return tool;
   }
 
-  /** Every tool and deployment, active and revoked. */
+  /** Every tool (`approval` says whether it is pending) and deployment, active and revoked. */
   async list(caller: Caller): Promise<{ tools: readonly PlatformTool[]; deployments: readonly PlatformDeployment[] }> {
     await this.#authorize(caller, "read");
     return { tools: await this.#options.store.tools(), deployments: await this.#options.store.deployments() };
+  }
+
+  /**
+   * Approves a tool that registered itself: from then on it may be deployed. It still launches
+   * nowhere until a deployment names an offering.
+   */
+  async approveTool(caller: Caller, rawId: unknown): Promise<PlatformTool> {
+    await this.#authorize(caller, "update");
+    const id = PlatformToolId.safeParse(rawId);
+    const approved = id.success ? await this.#options.store.approveTool(id.data, caller.principal.principalId, this.#at()) : undefined;
+    if (approved === undefined) throw new EducateOsError("not-found", "No such tool.");
+    return approved;
+  }
+
+  /**
+   * Rejects a tool that registered itself and is still pending: it is revoked, and stays as the
+   * record of the registration. An approved tool is revoked with {@link revokeTool} instead.
+   */
+  async rejectTool(caller: Caller, rawId: unknown): Promise<PlatformTool> {
+    await this.#authorize(caller, "update");
+    const id = PlatformToolId.safeParse(rawId);
+    const rejected = id.success
+      ? await this.#options.store.revokeTool(id.data, caller.principal.principalId, this.#at(), { onlyIfPending: true })
+      : undefined;
+    if (rejected === undefined) throw new EducateOsError("not-found", "No such tool.");
+    return rejected;
   }
 
   /** Revokes a tool and all its deployments: from then on it can neither launch nor call a service. */

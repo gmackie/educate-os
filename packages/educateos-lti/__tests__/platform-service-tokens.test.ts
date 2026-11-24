@@ -65,6 +65,7 @@ async function world(services: Partial<PlatformToolServices> = { nrps: true }) {
     clock, key, endpoint, jwksFetches, fetch,
     get tool() { return tool; },
     revokeTool: () => { tool = { ...tool, status: "revoked" }; },
+    setApproval: (approval: PlatformTool["approval"]) => { tool = { ...tool, approval }; },
     setDeployments: (change: (all: PlatformDeployment[]) => PlatformDeployment[]) => { deployments = change(deployments); },
   };
 }
@@ -217,6 +218,17 @@ describe("the LTI Platform token endpoint", () => {
 
     const idle = await world(NO_SERVICES);
     expect((await requestToken(idle, await assertion(idle))).body.error).toBe("unauthorized_client");
+  });
+
+  it("refuses a tool waiting for approval, even with a deployment, and its tokens stop working", async () => {
+    const w = await world();
+    const issued = await requestToken(w, await assertion(w));
+    expect(issued.status).toBe(200);
+    w.setApproval("pending");
+    expect((await requestToken(w, await assertion(w))).body.error).toBe("invalid_client");
+    expect(await w.endpoint.verify(issued.body.access_token as string)).toBeUndefined();
+    w.setApproval("approved");
+    expect(await w.endpoint.verify(issued.body.access_token as string)).toBeDefined();
   });
 
   it("refuses unknown scopes and scopes beyond the deployment's services", async () => {

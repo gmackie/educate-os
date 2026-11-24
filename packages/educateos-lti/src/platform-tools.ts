@@ -1,6 +1,13 @@
 // EducateOS as an LTI 1.3 Platform (SCHO-179, IF-10): the third-party tools a district registers and
-// the deployments that let them launch in specific offerings. A tool is registered by a district
-// administrator, never by the tool itself; EducateOS assigns its client ID and every deployment ID.
+// the deployments that let them launch in specific offerings. EducateOS assigns every client ID and
+// deployment ID. A tool is registered one of two ways:
+// - by a district administrator, directly: it is approved as it is registered;
+// - by the tool itself, through LTI Dynamic Registration (platform-registration.ts), but only with
+//   a single-use, expiring registration token a district administrator created. That was a
+//   deliberate change (ADR-0018 phase 3, issue #491): before it, a tool never registered itself. A
+//   self-registered tool is `pending`, and cannot launch, get a service token or reach any service
+//   until an administrator approves it; only then can it be deployed. Nothing becomes launchable
+//   without an administrator's decision.
 // See docs/educateos/lti.md.
 import { z } from "zod";
 import { DistrictId, OfferingId, PrincipalId, UtcTimestamp } from "@educateos/contracts";
@@ -59,16 +66,37 @@ export const PlatformToolInput = z.strictObject(toolFields).superRefine(oneOrigi
 /** A tool registration request. */
 export type PlatformToolInput = z.infer<typeof PlatformToolInput>;
 
-/** A registered tool. Revoked, it cannot launch or call a service through any deployment. */
+/**
+ * Whether an administrator has approved a tool. A tool an administrator registered is approved as
+ * it is registered; one that registered itself by dynamic registration is `pending` until approved.
+ * A record stored before this field existed was registered by an administrator, so it reads as
+ * `approved`.
+ */
+export const PlatformToolApproval = z.enum(["pending", "approved"]);
+/** A tool's approval. */
+export type PlatformToolApproval = z.infer<typeof PlatformToolApproval>;
+
+/**
+ * A registered tool. Revoked, it cannot launch or call a service through any deployment; pending,
+ * it cannot either, and cannot be deployed.
+ */
 export const PlatformTool = z.strictObject({
   id: PlatformToolId,
   districtId: DistrictId,
   ...toolFields,
   status: z.enum(["active", "revoked"]),
-  /** Who registered it, and when. */
+  approval: PlatformToolApproval.default("approved"),
+  /** How it was registered: by an administrator, or by the tool through dynamic registration. */
+  source: z.enum(["admin", "dynamic-registration"]).default("admin"),
+  /**
+   * The LTI Advantage scopes a self-registered tool asked for, among those the platform offers: what
+   * the administrator weighs when choosing a deployment's services. They grant nothing themselves.
+   */
+  requestedScopes: z.array(z.string().max(512)).max(16).optional(),
+  /** Who registered it, and when: for a self-registered tool, the administrator who invited it. */
   registeredBy: PrincipalId,
   registeredAt: UtcTimestamp,
-  /** Who changed it last, and when: the registration or the revocation. */
+  /** Who changed it last, and when: the registration, approval or revocation. */
   updatedBy: PrincipalId,
   updatedAt: UtcTimestamp,
 }).superRefine(oneOrigin);
@@ -144,9 +172,18 @@ export const PlatformDeployment = z.strictObject({
 export type PlatformDeployment = z.infer<typeof PlatformDeployment>;
 
 /**
+ * Whether `tool` may act at all: active, and approved by an administrator. A pending or revoked tool
+ * gets no launch, no service token and no service call.
+ */
+export function toolUsable(tool: PlatformTool): boolean {
+  return tool.status === "active" && tool.approval === "approved";
+}
+
+/**
  * Whether `deployment` of `tool` lets the tool act in `offeringId`, using `service` if one is named.
- * Both must be active and belong to the same district, and the offering must be one the deployment
- * names. Every launch and service call is checked with this before anything else.
+ * The tool must be usable ({@link toolUsable}), the deployment active, both of the same district,
+ * and the offering one the deployment names. Every launch and service call is checked with this
+ * before anything else.
  */
 export function deploymentAllows(
   tool: PlatformTool,
@@ -154,7 +191,7 @@ export function deploymentAllows(
   offeringId: OfferingId,
   service?: PlatformToolService,
 ): boolean {
-  return tool.status === "active"
+  return toolUsable(tool)
     && deployment.status === "active"
     && deployment.toolId === tool.id
     && deployment.districtId === tool.districtId

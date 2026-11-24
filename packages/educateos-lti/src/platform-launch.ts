@@ -9,7 +9,7 @@ import { SignJWT } from "jose";
 import { z } from "zod";
 import { DistrictId, OfferingId, PrincipalId } from "@educateos/contracts";
 import { LTI_CLAIM, LTI_VERSION } from "./claims.ts";
-import { platformDeepLinkingSettings } from "./platform-deep-linking.ts";
+import { platformDeepLinkingSettings, PlatformCustomParameters } from "./platform-deep-linking.ts";
 import { PlatformDeploymentId, PlatformToolId, type PlatformTool, type PlatformToolPrivacy } from "./platform-tools.ts";
 import type { ToolKeySet } from "./tool-keys.ts";
 
@@ -75,7 +75,10 @@ export const PlatformLaunchTicket = z.strictObject({
   subject: z.string().min(1).max(255),
   roles: z.array(z.enum([PLATFORM_LAUNCH_ROLE.instructor, PLATFORM_LAUNCH_ROLE.learner])).min(1),
   resourceLinkId: z.string().min(1).max(255),
+  /** The tool's default target, or the URL of the deep-linked resource link launched. */
   targetLinkUri: z.url({ protocol: /^https$/ }),
+  /** The custom parameters of the deep-linked resource link launched, sent as the `custom` claim. */
+  custom: PlatformCustomParameters.optional(),
   bindingHash: z.string().min(1),
   /**
    * Set when the launch is a deep linking request (Deep Linking 2.0 §4.4) rather than a resource
@@ -120,7 +123,8 @@ export interface PlatformLaunchContext {
 
 /**
  * The claims of a resource link launch (LTI Core 1.3 §5.3) for `ticket`, answering `request`, or of
- * a deep linking request (Deep Linking 2.0 §4.4) when the ticket is one. The subject is the
+ * a deep linking request (Deep Linking 2.0 §4.4) when the ticket is one. A deep-linked resource
+ * link's custom parameters are its `custom` claim, and its URL the target. The subject is the
  * person's opaque per-tool subject and the context is the offering alone; the person's name and
  * email are added only when the deployment's privacy settings allow each, and the membership
  * service only when the deployment allows NRPS.
@@ -133,6 +137,7 @@ export function platformLaunchClaims(ticket: PlatformLaunchTicket, request: Plat
     [LTI_CLAIM.version]: LTI_VERSION,
     [LTI_CLAIM.deploymentId]: ticket.deploymentId,
     [LTI_CLAIM.targetLinkUri]: ticket.targetLinkUri,
+    ...ticket.custom === undefined ? {} : { [LTI_CLAIM.custom]: { ...ticket.custom } },
     ...ticket.deepLinking === undefined
       ? { [LTI_CLAIM.messageType]: "LtiResourceLinkRequest", [LTI_CLAIM.resourceLink]: { id: ticket.resourceLinkId } }
       : { [LTI_CLAIM.messageType]: "LtiDeepLinkingRequest", [LTI_CLAIM.deepLinkingSettings]: platformDeepLinkingSettings(ticket.deepLinking) },

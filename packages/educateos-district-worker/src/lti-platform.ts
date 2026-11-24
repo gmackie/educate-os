@@ -10,9 +10,13 @@
 // launch, `/lti/platform/deep-links/<flow>`, where a teacher's browser brings back the content they
 // chose in a tool (Deep Linking 2.0), and the LTI Advantage services tools call with a service
 // token: the membership service (NRPS, lti-platform-nrps.ts) and the Assignment and Grade Services
-// under `/lti/platform/ags/` (lti-platform-ags.ts). Its `/api/lti/` routes, behind Access and
-// decided by the policy engine, rotate the platform's keys, register, deploy and revoke third-party
-// tools, start a launch for a signed-in person in an offering they are enrolled in, start a deep
+// under `/lti/platform/ags/` (lti-platform-ags.ts). LTI Dynamic Registration (ADR-0018 phase 3) adds
+// two more: `GET /lti/platform/.well-known/openid-configuration`, the platform's configuration, and
+// `POST /lti/platform/register`, its registration endpoint, which takes a client registration only
+// with a single-use registration token an administrator created and stores the tool as pending. Its
+// `/api/lti/` routes, behind Access and decided by the policy engine, rotate the platform's keys,
+// create registration invitations, register, approve, reject, deploy and revoke third-party tools,
+// list the tools a person may launch in a class, start a launch for a signed-in person in an offering they are enrolled in, start a deep
 // linking request for a teacher of the offering and list the drafts it added, and let a teacher
 // approve or decline the scores tools send.
 //
@@ -33,6 +37,9 @@ import {
   PLATFORM_DEEP_LINK_FLOW_TTL_MS,
   PlatformDeepLinkingError,
   PlatformJwksCache,
+  platformOpenIdConfiguration,
+  PlatformRegistrationError,
+  platformRegistrationEndpoints,
   PlatformTokenEndpoint,
   randomToken,
   type PlatformServiceGrant,
@@ -41,6 +48,7 @@ import {
   LtiPlatformDeepLinkingService,
   LtiPlatformKeyService,
   LtiPlatformLaunchService,
+  LtiPlatformRegistrationService,
   LtiPlatformToolService,
   PLATFORM_LAUNCH_TICKET_TTL_MS,
   type LtiDistrictStores,
@@ -64,6 +72,8 @@ interface PlatformLogFields {
   /** How many drafts a deep linking response created, and how many other items it dropped. */
   created?: number;
   ignored?: number;
+  /** Why a dynamic registration was refused (`PlatformRegistrationError.error`). */
+  registrationError?: string;
 }
 
 const logger = createLogger<PlatformLogFields>({ component: "educateos.lti.platform" });
@@ -73,8 +83,8 @@ export const LTI_PLATFORM_PREFIX = "/lti/platform/";
 
 /**
  * Whether `LTI_PLATFORM` turns the platform on. Only the exact value `on` does: unset, empty or
- * anything else leaves it off, which is what every production configuration does until a live
- * enablement.
+ * anything else leaves it off, which is what every production configuration does but the Riverbend
+ * demo district's (`DEMO_LTI_PLATFORM_DISTRICTS` in scripts/production/demo-districts.ts).
  */
 export function ltiPlatformEnabled(setting: string | undefined): boolean {
   return setting === "on";
@@ -100,6 +110,9 @@ export const LTI_DEEP_LINK_RETURN_PREFIX = `${LTI_PLATFORM_PREFIX}deep-links/`;
 export const LTI_DEEP_LINK_COOKIE = "__Secure-educateos-lti-deep-link";
 
 const DEEP_LINK_COOKIE_ATTRIBUTES = `Path=${LTI_DEEP_LINK_RETURN_PREFIX}; Secure; HttpOnly; SameSite=None`;
+
+/** The largest client registration read, in bytes. */
+const MAX_REGISTRATION_BYTES = 32 * 1024;
 
 /** The largest deep linking response form read, in bytes: the JWT is at most 64 KiB. */
 const MAX_DEEP_LINK_FORM_BYTES = 80 * 1024;
@@ -149,6 +162,14 @@ export function startDistrictLtiPlatform(options: DistrictLtiPlatformOptions): D
   const log = logger.with({ districtId });
   const keys = new LtiPlatformKeyService({ districtId, authorizer, keys: stores.platformKeys });
   const tools = new LtiPlatformToolService({ districtId, authorizer, directory: options.directory, store: stores.platformTools });
+  const endpoints = platformRegistrationEndpoints(options.origin, LTI_PLATFORM_PREFIX);
+  const registration = new LtiPlatformRegistrationService({
+    districtId,
+    authorizer,
+    endpoints,
+    invitations: stores.platformRegistrationInvitations,
+    tools: stores.platformTools,
+  });
   const toolKeys = new PlatformJwksCache({ fetch: options.fetch });
   const tokens = new PlatformTokenEndpoint({
     tokenUrl: `${options.origin}${LTI_PLATFORM_PREFIX}token`,
@@ -260,6 +281,41 @@ export function startDistrictLtiPlatform(options: DistrictLtiPlatformOptions): D
     }
   }
 
+  /** An administrator creates a registration invitation. The token is in the answer, never the log. */
+  async function createInvitation(caller: Caller): Promise<unknown> {
+    const grant = await registration.createInvitation(caller);
+    log.info("a registration invitation was created", { event: "lti.platform.registration.invited" });
+    return grant;
+  }
+
+  /**
+   * The registration endpoint (Dynamic Registration §3.5): a tool's client registration, with the
+   * registration token as its bearer. Answered as RFC 7591 asks, `201` with the registration, or an
+   * OAuth error; never a page, and never cached.
+   */
+  async function register(request: Request): Promise<Response> {
+    const headers = { "cache-control": "no-store" };
+    try {
+      const accepted = await registration.register(request.headers.get("authorization"), await registrationBody(request));
+      log.info("a tool registered itself and waits for approval", { event: "lti.platform.registration.received", toolId: accepted.tool.id });
+      return Response.json(accepted.response, { status: 201, headers });
+    } catch (error) {
+      if (!(error instanceof PlatformRegistrationError)) throw error;
+      log.warn("a dynamic registration was refused", { event: "lti.platform.registration.refused", registrationError: error.error });
+      return Response.json({ error: error.error, error_description: error.description }, {
+        status: error.status,
+        headers: error.status === 401 ? { ...headers, "www-authenticate": `Bearer error="${error.error}"` } : headers,
+      });
+    }
+  }
+
+  /** An administrator approves a self-registered tool, or rejects it. */
+  async function decideTool(caller: Caller, id: string | undefined, decision: "approve" | "reject"): Promise<unknown> {
+    const tool = decision === "approve" ? await tools.approveTool(caller, id) : await tools.rejectTool(caller, id);
+    log.info(`a tool was ${decision === "approve" ? "approved" : "rejected"}`, { event: `lti.platform.tool.${decision === "approve" ? "approved" : "rejected"}`, toolId: tool.id });
+    return tool;
+  }
+
   /**
    * The OIDC authorization endpoint: the tool's authentication request, by GET (its query) or by
    * POST (an urlencoded form), from the browser that started the launch. The cookie is cleared
@@ -293,6 +349,10 @@ export function startDistrictLtiPlatform(options: DistrictLtiPlatformOptions): D
         return response;
       }
       if (path === "auth" && (request.method === "GET" || request.method === "POST")) return authorizeLaunch(request);
+      if (path === ".well-known/openid-configuration" && request.method === "GET") {
+        return Response.json(platformOpenIdConfiguration(endpoints), { headers: { "cache-control": "public, max-age=300" } });
+      }
+      if (path === "register" && request.method === "POST") return register(request);
       if (path.startsWith("ags/")) return ags.serve(request, path.slice("ags/".length));
       if (path.startsWith("deep-links/") && request.method === "POST") return receiveDeepLinking(request, path.slice("deep-links/".length));
       return nrps.serve(request, path);
@@ -304,6 +364,11 @@ export function startDistrictLtiPlatform(options: DistrictLtiPlatformOptions): D
       { method: "GET", path: "platform-tools", run: (caller) => tools.list(caller) },
       { method: "POST", path: "platform-tools", run: async (caller, request) => tools.registerTool(caller, await jsonBody(request)) },
       { method: "POST", path: "platform-tools/:id/revoke", run: (caller, _request, { id }) => tools.revokeTool(caller, id) },
+      { method: "POST", path: "platform-tools/:id/approve", run: (caller, _request, { id }) => decideTool(caller, id, "approve") },
+      { method: "POST", path: "platform-tools/:id/reject", run: (caller, _request, { id }) => decideTool(caller, id, "reject") },
+      { method: "POST", path: "platform-registration-invitations", run: createInvitation },
+      // Anyone may ask; only a person actively enrolled in the offering gets its tools.
+      { method: "GET", path: "offerings/:offeringId/platform-tools", run: (caller, _request, { offeringId }) => launches.launchableTools(caller, offeringId) },
       { method: "POST", path: "platform-deployments", run: async (caller, request) => tools.deploy(caller, await jsonBody(request)) },
       { method: "POST", path: "platform-deployments/:id", run: async (caller, request, { id }) => tools.changeDeployment(caller, id, await jsonBody(request)) },
       { method: "POST", path: "platform-deployments/:id/revoke", run: (caller, _request, { id }) => tools.revokeDeployment(caller, id) },
@@ -373,6 +438,26 @@ async function deepLinkingResponseJwt(request: Request): Promise<string> {
   const jwts = new URLSearchParams(new TextDecoder().decode(body)).getAll("JWT");
   if (jwts.length !== 1 || jwts[0] === "") throw malformed();
   return jwts[0]!;
+}
+
+/**
+ * The client registration's JSON body: `application/json`, at most {@link MAX_REGISTRATION_BYTES}.
+ * Anything else is `invalid_client_metadata`.
+ */
+async function registrationBody(request: Request): Promise<unknown> {
+  const malformed = () => new PlatformRegistrationError("invalid_client_metadata", "Send the client registration as JSON.");
+  if (!/^application\/json(;|$)/i.test(request.headers.get("content-type") ?? "")) throw malformed();
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_REGISTRATION_BYTES) {
+    await request.body?.cancel();
+    throw malformed();
+  }
+  const body = await request.arrayBuffer();
+  if (body.byteLength > MAX_REGISTRATION_BYTES) throw malformed();
+  try {
+    return JSON.parse(new TextDecoder().decode(body)) as unknown;
+  } catch {
+    throw malformed();
+  }
 }
 
 /** Clears {@link LTI_LAUNCH_COOKIE}. */
