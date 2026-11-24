@@ -510,7 +510,7 @@ export function lmsSchoolToolDescriptors(
     routeTool(app, {
       name: "list_submissions",
       domain: "Assignments & Gradebook",
-      description: "List student submissions for an assignment.",
+      description: "List submitted attempts for an assignment. For a class review, compare with get_roster. A rostered student with no visible attempt has no submission on record here. Draft progress is unknown.",
       route: "teacher.listSubmissions",
       action: "list",
       effect: "read",
@@ -534,7 +534,7 @@ export function lmsSchoolToolDescriptors(
     routeTool(app, {
       name: "get_submitted_work",
       domain: "Assignments & Gradebook",
-      description: "Read the content a student submitted for one item of a submission (its text or file), as the teacher sees it. Find the submission and artifact IDs with list_submissions.",
+      description: "Read one submitted text or file at its submitted revision. Find the submission and artifact IDs with list_submissions. Return each item in a separate tool result so other work stays available if one result is withheld.",
       route: "teacher.submittedContent",
       action: "read",
       effect: "read",

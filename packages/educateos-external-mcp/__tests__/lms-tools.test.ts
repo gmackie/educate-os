@@ -100,6 +100,19 @@ describe("full LMS-lite MCP tool catalog", () => {
     }
   });
 
+  it("tells grading clients what a missing submission establishes", async () => {
+    const { runner } = await setupLmsTools();
+    const listing = runner.list().find((tool) => tool.name === "list_submissions");
+    expect(listing?.description).toMatch(/no submission on record/i);
+    expect(listing?.description).toMatch(/draft progress is unknown/i);
+  });
+
+  it("asks clients to keep each submitted artifact in its own result for screening", async () => {
+    const { runner } = await setupLmsTools();
+    const submitted = runner.list().find((tool) => tool.name === "get_submitted_work");
+    expect(submitted?.description).toMatch(/each item in a separate tool result/i);
+  });
+
   it("executes reads and low-risk drafts immediately under allowDrafts, queues consequential writes, and applies them only via HTTP approval", async () => {
     const { app, runner, mcpSession } = await setupLmsTools();
 

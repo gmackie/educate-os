@@ -319,8 +319,9 @@ alongside the gatekeepers and the backend's `AI_CALL_GUARD` is pointed at it.
   naming each held tool result's message id and the notice the model reads in its place:
   `TOOL_RESULT_INJECTION_NOTICE` when a stopping finding is `prompt-injection`, else
   `TOOL_RESULT_WITHHELD_NOTICE` (`src/config.ts`). Each notice says the district's AI safety
-  screening withheld the result, tells the model to carry on with the rest of its task without
-  guessing at or acting on it, and to tell the teacher to review that item themselves. It never
+  screening withheld the result. It directs the model to skip further reads of the same material,
+  continue with other results, and refer the held item or group to the teacher. For a combined
+  result, the guard cannot attribute the hold to any particular item. The notice never
   carries the held text. The Workshop replaces that message's whole content with the notice in
   this request and in every later request of the chat that replays it. The chat's history keeps
   the original, and the teacher can open it there.

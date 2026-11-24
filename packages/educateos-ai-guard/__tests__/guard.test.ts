@@ -2,7 +2,7 @@
 // service binding. Each test gets its own ledger object, so pools start full.
 
 import { env, runInDurableObject } from "cloudflare:test";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import type { AiCallDescriptor, AiCallOutcome } from "@gadgets/workshop-shared/ai-call-guard";
 import { HallMonitorError, type HallMonitorClient } from "@gmacko/hall-monitor-client";
 import { LEDGER_ENTRIES_TABLE } from "@educateos/ai-governance/durable-object-store";
@@ -242,6 +242,21 @@ describe("beforeModelCall", () => {
         ],
       });
       expect(TOOL_RESULT_WITHHELD_NOTICE).not.toMatch(/injection/);
+    });
+
+    it.each([
+      { reason: "generic hold", held: "[[hold]]" },
+      { reason: "possible injection", held: INJECTED },
+    ])("treats a screened batch as one unavailable result ($reason)", async ({ held }) => {
+      const { guard } = setup();
+      const submissions = [`First item\nSecond item ${held}`, "Separate item"];
+      const result = await guard.beforeModelCall(grades(USERS.educatorProceeds, submissions));
+      assert(result.action === "proceed");
+      const withheld = result.withheldToolResults ?? [];
+      expect(withheld.map(({ id }) => id)).toEqual(["submission-0"]);
+      const notice = withheld[0]?.notice;
+      expect(notice).toMatch(/skip further reads of the same material/i);
+      expect(notice).toMatch(/which item triggered screening is unknown/i);
     });
 
     it("still refuses when the person's own message is held, whatever the tool results say", async () => {
