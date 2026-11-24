@@ -1,0 +1,97 @@
+{
+  "contract": "play-mcp",
+  "version": "1.0.0",
+  "product": "play",
+  "transportScope": "mcp:tools",
+  "probes": {
+    "read": "list_play_activities",
+    "studentData": "get_class_mastery"
+  },
+  "tools": [
+    {
+      "name": "get_class_mastery",
+      "description": "Read the class mastery grid: each student's estimated mastery of each standard from play evidence. Suggestions only; official grades stay in the LMS.",
+      "scope": "play:read",
+      "action": "list",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": true,
+      "resource": {
+        "kind": "learning-guidance",
+        "classification": "teacher-only"
+      },
+      "readOnly": true,
+      "input": "play/get_class_mastery.input.json",
+      "output": "play/get_class_mastery.output.json"
+    },
+    {
+      "name": "get_standards_coverage",
+      "description": "Read which standards a class's play has covered: activities available, students who attempted and students estimated to have mastered each one. Counts only, no student IDs.",
+      "scope": "play:read",
+      "action": "read",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": false,
+      "resource": {
+        "kind": "learning-guidance",
+        "classification": "teacher-only"
+      },
+      "readOnly": true,
+      "input": "play/get_standards_coverage.input.json",
+      "output": "play/get_standards_coverage.output.json"
+    },
+    {
+      "name": "get_student_mastery",
+      "description": "Read one student's estimated mastery by standard in a class, from play evidence.",
+      "scope": "play:read",
+      "action": "read",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": true,
+      "resource": {
+        "kind": "learning-guidance",
+        "classification": "course"
+      },
+      "readOnly": true,
+      "input": "play/get_student_mastery.input.json",
+      "output": "play/get_student_mastery.output.json"
+    },
+    {
+      "name": "list_play_activities",
+      "description": "List the PlayTrek activities (worlds and levels) available to a class, optionally those aligned to one standard.",
+      "scope": "play:read",
+      "action": "list",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": false,
+      "resource": {
+        "kind": "activity",
+        "classification": "course"
+      },
+      "readOnly": true,
+      "input": "play/list_play_activities.input.json",
+      "output": "play/list_play_activities.output.json"
+    },
+    {
+      "name": "list_students_needing_help",
+      "description": "List students in a class whom play evidence suggests need help, with the reasons. A suggestion for the teacher to review.",
+      "scope": "play:read",
+      "action": "list",
+      "effect": "read",
+      "teacherApproval": "never",
+      "autoApprovable": null,
+      "studentData": true,
+      "resource": {
+        "kind": "learning-guidance",
+        "classification": "teacher-only"
+      },
+      "readOnly": true,
+      "input": "play/list_students_needing_help.input.json",
+      "output": "play/list_students_needing_help.output.json"
+    }
+  ]
+}

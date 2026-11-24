@@ -1,0 +1,5 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "create_quiz output",
+  "description": "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this."
+}

@@ -1,0 +1,146 @@
+# The delegated identity profile
+
+- Version: 1.0.0
+- Applies to: every product MCP server in the family (baseLMS, ClassCheck, PlayTrek), and to
+  EducateOS when it calls one
+- Builds on: [ADR-0003](../adr/0003-principal-identity.md) (principal identity),
+  [ADR-0017](../adr/0017-nathan-gatekeeper-attest-integration.md) (RFC 9068 tokens, DPoP, mandates,
+  live revocation, IF-06 delegations), [ADR-0018](../adr/0018-product-family-boundary.md) rule 2
+
+ADR-0018 rule 2 says every MCP call carries a person. This profile says how. EducateOS is the
+authorization server. It knows the person (identity, roster, policy, and the delegations a person
+has given to an agent). A product is an OAuth protected resource that accepts short-lived,
+sender-bound tokens EducateOS mints for one person, one client and one product.
+
+The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
+
+## 1. The flow
+
+```text
+ agent / AI workspace         EducateOS (district origin)                 product (e.g. baseLMS)
+        |                              |                                          |
+        |  call a product tool ------> | policy engine allows the call            |
+        |                              | for the signed-in principal              |
+        |                              | (gatekeeper-mcp, ADR-0018 rule 2)        |
+        |                              |                                          |
+        |       RFC 8693 token exchange at EducateOS's token endpoint             |
+        |       subject_token = the principal's EducateOS session or access token |
+        |       audience/resource = https://<product>/mcp, DPoP proof             |
+        |                              |                                          |
+        |     <-- RFC 9068 at+jwt, aud = product, cnf.jkt, exp <= 300 s           |
+        |                              |                                          |
+        |  POST https://<product>/mcp   Authorization: DPoP <token>, DPoP: <proof> -->
+        |                              |                     verify token + proof |
+        |                              |                     resolve (iss, sub)   |
+        |                              |                     check scope, roster  |
+```
+
+1. **Token exchange (RFC 8693).** The caller, which is EducateOS's `gatekeeper-mcp` or an outside
+   client the person delegated to, asks EducateOS's token endpoint for a token for the product:
+   - `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`
+   - `subject_token`: the principal's own EducateOS token (`subject_token_type`
+     `urn:ietf:params:oauth:token-type:access_token` or `...:jwt`)
+   - `resource` (RFC 8707) and/or `audience`: the product's MCP URL, exactly
+   - `scope`: the product scopes needed ([scopes.md](scopes.md)), never more than the subject
+     token and the person's delegation allow
+   - a `DPoP` header with a proof by the caller's key (RFC 9449 §5)
+
+   EducateOS issues a token only after its own policy engine allows the call. The token is for that
+   person, that client and that product, and its scope is the intersection of what was asked, the
+   person's IF-06 delegation to the client, and any Attest mandate chain (ADR-0017 §3). The response
+   has `issued_token_type` `urn:ietf:params:oauth:token-type:access_token` and `token_type` `DPoP`.
+2. **The call.** The caller presents the token as `Authorization: DPoP <token>` with a fresh proof
+   for that request (RFC 9449 §7).
+3. **Verification.** The product verifies the token and proof (§3, §4), resolves the person
+   (§2), and authorizes the tool call against its own records and scopes.
+
+## 2. Who the token names
+
+| Claim | Rule |
+| --- | --- |
+| `iss` | The district's EducateOS issuer (its origin, ADR-0014). A product trusts exactly the issuers its installation is configured with, with keys from configured JWKS URLs, never from a token header. |
+| `sub` | The person's EducateOS principal ID (for example `prn_example-teacher`). It is meaningful only with `iss`: the pair `(iss, sub)` is the **issuer-qualified principal**, and a product keys every person on that pair. It MUST NOT be an email, a name or a login. |
+| `district` | The EducateOS district ID. A product installed for one district MUST refuse a token naming another, or naming none. |
+| `client_id` | The OAuth client acting for the person (RFC 9068 §2.2). |
+| `act` | RFC 8693 §4.1: `{"sub": "<client_id>"}`, the actor. Present on every delegated token. |
+
+A token carries **no** roles, grades, names, emails or group memberships. A product decides what
+the person may do from its own roster (rostered from EducateOS over OneRoster, ADR-0018 rule 3) and
+its own policy, exactly as EducateOS never reads a token's `roles` (ADR-0017 §1).
+
+## 3. The access token (RFC 9068)
+
+A product MUST refuse a token unless all of these hold:
+
+- The JWS header `typ` is `at+jwt`. The algorithm is asymmetric and one the product allows
+  (`EdDSA` or `ES256`). The signature verifies under the configured issuer's keys.
+- `iss` is a configured issuer, compared exactly.
+- `aud` is exactly the product's MCP URL. A single string or an array of exactly one element
+  (RFC 8707). A token for several audiences is replayable at each of them and is refused.
+- `exp`, `iat` and `jti` are present. The token is unexpired (allowing at most 30 s of clock skew),
+  `iat` is not in the future beyond that skew, and **`exp - iat <= 300`**.
+- `sub`, `client_id`, `scope` and `district` are present, and `district` is the product's district.
+- `scope` includes `mcp:tools` and the called tool's scope.
+- `cnf.jkt` is present (§4).
+
+## 4. Sender binding (DPoP, RFC 9449)
+
+Every token is bound to the caller's key. A product MUST:
+
+- accept the token only as `Authorization: DPoP <token>`. A bound token presented as `Bearer`, or
+  a token without `cnf.jkt`, is refused with 401.
+- verify the `DPoP` proof on every request: `typ: dpop+jwt`; an asymmetric `alg`; a public `jwk`
+  header whose RFC 7638 thumbprint equals `cnf.jkt`; `htm` and `htu` equal to this request's method
+  and URL (without query and fragment); `ath` equal to the base64url SHA-256 of the token; `iat`
+  within 60 s; and a `jti` not seen before for that key while the proof could still be accepted.
+- SHOULD require a server-provided nonce (RFC 9449 §8, `use_dpop_nonce`) and advertise
+  `dpop_signing_alg_values_supported` and `dpop_bound_access_tokens_required: true` in its RFC 9728
+  protected resource metadata.
+
+The proven key is also what an Attest agent mandate's leaf delegate is bound to (ADR-0017 §3), so a
+product that checks mandates checks them against the key it verified.
+
+## 5. Service accounts never read student data
+
+A token from the client-credentials grant names no person. Under RFC 9068 §2.2 its `sub` is the
+client itself. A product MUST treat a token as a **service-account token** when its `sub` equals its
+`client_id`, when it has no `act`, or when `(iss, sub)` does not resolve to an active person in the
+product's roster. A product MUST refuse a service-account token on every tool its contract marks
+*student data*, with 401, 403 or a `forbidden` outcome, whatever its scopes say. A product MAY accept
+one on tools that touch no student data (for example a catalog of activities), and SHOULD log each
+such call.
+
+## 6. Live revocation
+
+A 300-second lifetime bounds how long a stolen token is useful. Revocation also takes effect
+sooner:
+
+- **At EducateOS.** EducateOS checks the person's standing, their IF-06 delegation to the client,
+  and the Attest mandate status (ADR-0017 §3: a revoked mandate digest is refused on its next use)
+  before every exchange. A revoked delegation or mandate gets no new token.
+- **At the product.** A product MUST re-resolve `(iss, sub)` against its current roster on every
+  request, so a person EducateOS deactivated or unrostered over OneRoster stops at once. A product
+  that keeps its own copy of delegations or mandates (as LMS-lite does today) MUST read it on every
+  call. A product MUST NOT cache a positive token decision for longer than 30 seconds (the same
+  bound as ADR-0017's Nathan grant cache).
+- A product MAY offer token introspection (RFC 7662) to EducateOS. This profile does not require it.
+
+## 7. Errors
+
+| Situation | Answer |
+| --- | --- |
+| No token, malformed token, bad signature, wrong `iss` or `aud`, expired, too long-lived, no `cnf`, a bad or missing proof | `401` with `WWW-Authenticate: DPoP error="invalid_token"` (or `invalid_dpop_proof`, or `use_dpop_nonce` with a `DPoP-Nonce` header), and `resource_metadata` pointing at the RFC 9728 document |
+| Another district, or a person not in the product's roster | `401 invalid_token` |
+| Missing tool scope | `403` with `error="insufficient_scope"`, or a `forbidden` tool outcome |
+| Service-account token on a student-data tool | `403`, or a `forbidden` tool outcome |
+| The issuer's keys or the product's roster store are unreachable | `503` with `Retry-After`, never a pass |
+
+The answer never says which person a token named or which record exists.
+
+## 8. What the kit checks
+
+`runConformance` presents a delegated baseline token and one variant per rule (`auth.expired`,
+`auth.other-audience`, `auth.overlong-lifetime`, `auth.other-district`, `auth.unbound-token`,
+`auth.missing-proof`, `auth.missing-tool-scope`, `auth.service-account`, and no token at all). Each
+variant differs from the baseline in exactly that one respect. It cannot check revocation, nonces or
+proof replay from outside. A product covers those in its own tests.

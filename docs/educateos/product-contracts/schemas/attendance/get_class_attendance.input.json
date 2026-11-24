@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "classId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[\\x21-\\x7e]+$",
+      "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+    },
+    "from": {
+      "type": "string",
+      "format": "date",
+      "description": "First school day, inclusive."
+    },
+    "to": {
+      "type": "string",
+      "format": "date",
+      "description": "Last school day, inclusive. Defaults to `from`; at most 31 days after it."
+    }
+  },
+  "required": [
+    "classId",
+    "from"
+  ]
+}

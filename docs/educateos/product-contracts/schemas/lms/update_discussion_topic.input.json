@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "offeringId": {
+      "type": "string",
+      "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "topicId": {
+      "type": "string",
+      "pattern": "^dtp_[a-z0-9]{1,64}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "prompt": {
+      "type": "string",
+      "maxLength": 10000
+    },
+    "moduleId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^cmod_[a-z0-9]{1,64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "assignmentId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^asg_[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "locked": {
+      "type": "boolean"
+    },
+    "pinned": {
+      "type": "boolean"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "allowReplies": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "allowReplies"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "offeringId",
+    "topicId"
+  ],
+  "additionalProperties": false
+}

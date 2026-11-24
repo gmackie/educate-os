@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "classId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[\\x21-\\x7e]+$",
+      "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+    },
+    "studentId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[\\x21-\\x7e]+$",
+      "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+    },
+    "date": {
+      "type": "string",
+      "format": "date",
+      "description": "The school day of the mark."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "present",
+        "absent",
+        "tardy",
+        "excused"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "description": "Why the mark is being corrected; kept with the record's history."
+    }
+  },
+  "required": [
+    "classId",
+    "studentId",
+    "date",
+    "status",
+    "reason"
+  ]
+}

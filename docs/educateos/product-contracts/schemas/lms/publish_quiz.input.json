@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "offeringId": {
+      "type": "string",
+      "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "quizId": {
+      "type": "string",
+      "pattern": "^qz_[a-z0-9]{1,64}$"
+    },
+    "published": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "offeringId",
+    "quizId",
+    "published"
+  ],
+  "additionalProperties": false
+}

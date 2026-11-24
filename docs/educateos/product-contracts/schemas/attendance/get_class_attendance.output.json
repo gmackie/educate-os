@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "classId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[\\x21-\\x7e]+$",
+      "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+    },
+    "from": {
+      "type": "string",
+      "format": "date",
+      "description": "First day covered."
+    },
+    "to": {
+      "type": "string",
+      "format": "date",
+      "description": "Last day covered."
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "studentId",
+          "classId",
+          "date",
+          "status",
+          "checkInTime",
+          "notes",
+          "recordedBy"
+        ],
+        "properties": {
+          "studentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[\\x21-\\x7e]+$",
+            "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+          },
+          "classId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[\\x21-\\x7e]+$",
+            "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The school day the mark is for, in the school's time zone."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "present",
+              "absent",
+              "tardy",
+              "excused"
+            ]
+          },
+          "checkInTime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the student checked in, for `present` and `tardy`; otherwise null."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500,
+            "description": "A staff note. Never shown to an agent that lacks the record's scope."
+          },
+          "recordedBy": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[\\x21-\\x7e]+$",
+            "description": "The EducateOS principal ID of the staff member who took or last corrected the mark."
+          }
+        }
+      }
+    }
+  },
+  "required": [
+    "classId",
+    "from",
+    "to",
+    "records"
+  ],
+  "description": "The `value` of an `ok` outcome."
+}

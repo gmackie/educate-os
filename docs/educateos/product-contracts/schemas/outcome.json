@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tool outcome",
+  "description": "The `structuredContent` of every contract tool's result (and the JSON in its text content). `ok` carries the tool's output as `value`; `approval-required` means the change waits for a person; `error` is a refusal or failure. `isError` is true exactly for `error`.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "value"
+      ],
+      "properties": {
+        "status": {
+          "const": "ok"
+        },
+        "value": {},
+        "correlationId": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "approvalId"
+      ],
+      "properties": {
+        "status": {
+          "const": "approval-required"
+        },
+        "approvalId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "needs": {
+          "type": "string",
+          "enum": [
+            "confirmation",
+            "approval"
+          ],
+          "description": "`confirmation`: the caller's own person confirms; `approval`: someone the policy names (a teacher) approves."
+        },
+        "decideAt": {
+          "type": "string",
+          "format": "uri",
+          "description": "The page where the person decides."
+        },
+        "correlationId": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "error"
+      ],
+      "properties": {
+        "status": {
+          "const": "error"
+        },
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "message"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "description": "`unauthenticated`, `forbidden`, `not-found`, `validation-failed`, `conflict` or `unavailable`. `not-found` also answers for records the caller may not know exist (ADR-0005 §6)."
+            },
+            "message": {
+              "type": "string"
+            },
+            "correlationId": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

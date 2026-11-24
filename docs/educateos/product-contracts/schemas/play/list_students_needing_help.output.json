@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "classId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[\\x21-\\x7e]+$",
+      "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+    },
+    "students": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "studentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[\\x21-\\x7e]+$",
+            "description": "The student's EducateOS principal ID (as rostered by EducateOS over OneRoster). Never a name or email."
+          },
+          "reasons": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "low-mastery",
+                    "stalled",
+                    "repeated-errors",
+                    "no-recent-play"
+                  ]
+                },
+                "standard": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "A standard's identifier, as a CASE item URI or the district's approved code."
+                }
+              },
+              "required": [
+                "code"
+              ]
+            }
+          }
+        },
+        "required": [
+          "studentId",
+          "reasons"
+        ]
+      }
+    }
+  },
+  "required": [
+    "classId",
+    "students"
+  ],
+  "description": "The `value` of an `ok` outcome."
+}

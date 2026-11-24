@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "classId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[\\x21-\\x7e]+$",
+      "description": "The EducateOS offering ID of the class (its OneRoster class sourcedId)."
+    },
+    "standard": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "A standard's identifier, as a CASE item URI or the district's approved code."
+    }
+  },
+  "required": [
+    "classId"
+  ]
+}
