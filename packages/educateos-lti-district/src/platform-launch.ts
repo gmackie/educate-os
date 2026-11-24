@@ -24,6 +24,7 @@ import {
   sha256Base64Url,
   signPlatformIdToken,
   type Clock,
+  type PlatformCustomParameters,
   type PlatformDeployment,
   type PlatformTool,
   type PlatformToolId,
@@ -144,6 +145,20 @@ export interface PlatformLaunchForm {
   readonly fields: { readonly id_token: string; readonly state?: string };
 }
 
+/** What a deep-linked resource link launches with: its URL and custom parameters, as the tool set them. */
+interface LaunchItem {
+  readonly url?: string;
+  readonly custom?: PlatformCustomParameters;
+}
+
+/** One tool a person may launch in an offering, as a class page lists it. */
+export interface LaunchablePlatformTool {
+  readonly deploymentId: PlatformDeploymentId;
+  readonly toolId: PlatformToolId;
+  /** The tool's name. */
+  readonly name: string;
+}
+
 const forbidden = () => new EducateOsError("forbidden", "You may not launch that tool here.");
 const forbiddenDeepLinking = () => new EducateOsError("forbidden", "You may not add content from that tool here.");
 const refused = () => new EducateOsError("forbidden", "That launch cannot be completed.");
@@ -174,8 +189,9 @@ export class LtiPlatformLaunchService {
    * Starts a launch of the deployment `deploymentId` in the offering `offeringId`. With
    * `resourceLinkId`, it launches that resource link, which must be one a teacher added to the
    * offering through the same deployment, and which the caller may `read`: a draft is staff
-   * material, so a student may not launch it. Without, the launch's resource link is the
-   * deployment's own in the offering.
+   * material, so a student may not launch it; the launch then targets the link's URL, if the tool
+   * gave one, and carries the custom parameters it set. Without, the launch's resource link is the
+   * deployment's own in the offering, targeting the tool's default.
    */
   async start(caller: Caller, raw: unknown): Promise<StartedPlatformLaunch> {
     const input = z.object({ deploymentId: z.unknown(), offeringId: z.unknown(), resourceLinkId: z.unknown().optional() }).safeParse(raw);
@@ -183,14 +199,45 @@ export class LtiPlatformLaunchService {
     const { directory, offeringId, tool, deployment, enrollment } = await this.#launchable(caller, input.data, "read", forbidden);
 
     let resourceLinkId = await sha256Base64Url(tupleKey(deployment.id, offeringId));
+    let item: LaunchItem | undefined;
     if (input.data.resourceLinkId !== undefined) {
       const id = PlatformResourceLinkId.safeParse(input.data.resourceLinkId);
       const link = id.success ? await this.#options.deepLinking?.resourceLinks.link(id.data) : undefined;
       if (link === undefined || link.districtId !== this.#options.districtId || link.deploymentId !== deployment.id || link.offeringId !== offeringId) throw forbidden();
       await authorizeLti(this.#options.authorizer, caller, "read", draftActivityResource(directory, offeringId, link.id), forbidden);
       resourceLinkId = link.id;
+      // The tool's own item: its URL (checked at deep linking to be on the tool's origin) and the
+      // custom parameters it set go back to it in the launch.
+      item = { ...link.url === undefined ? {} : { url: link.url }, ...link.custom === undefined ? {} : { custom: link.custom } };
     }
-    return this.#mint(tool, deployment, offeringId, caller.principal.principalId, enrollment.role === "student" ? PLATFORM_LAUNCH_ROLE.learner : PLATFORM_LAUNCH_ROLE.instructor, resourceLinkId);
+    return this.#mint(tool, deployment, offeringId, caller.principal.principalId, enrollment.role === "student" ? PLATFORM_LAUNCH_ROLE.learner : PLATFORM_LAUNCH_ROLE.instructor, resourceLinkId, undefined, item);
+  }
+
+  /**
+   * The tools the caller may launch in the offering `rawOfferingId`: each active deployment, of an
+   * active and approved tool, that names the offering. The caller must be allowed to `read` the
+   * offering and be actively enrolled in it, the same check {@link start} makes; anything else is
+   * `forbidden`. Nothing about a deployment beyond its ID, tool and the tool's name is listed.
+   */
+  async launchableTools(caller: Caller, rawOfferingId: unknown): Promise<LaunchablePlatformTool[]> {
+    const directory = await this.#options.directory();
+    const offeringId = await authorizeLtiOffering(
+      { authorizer: this.#options.authorizer, districtId: this.#options.districtId, directory },
+      caller,
+      "read",
+      rawOfferingId,
+      forbidden,
+    );
+    const principalId = caller.principal.principalId;
+    if (!directory.enrollments.some((e) => e.offeringId === offeringId && e.principalId === principalId && e.status === "active")) throw forbidden();
+    const tools = new Map((await this.#options.tools.tools()).map((tool) => [tool.id, tool]));
+    const launchable: LaunchablePlatformTool[] = [];
+    for (const deployment of await this.#options.tools.deployments()) {
+      const tool = tools.get(deployment.toolId);
+      if (tool === undefined || tool.districtId !== this.#options.districtId || !deploymentAllows(tool, deployment, offeringId)) continue;
+      launchable.push({ deploymentId: deployment.id, toolId: tool.id, name: tool.name });
+    }
+    return launchable;
   }
 
   /**
@@ -268,7 +315,9 @@ export class LtiPlatformLaunchService {
     role: (typeof PLATFORM_LAUNCH_ROLE)[keyof typeof PLATFORM_LAUNCH_ROLE],
     resourceLinkId: string,
     deepLinking?: PlatformLaunchTicket["deepLinking"],
+    item?: LaunchItem,
   ): Promise<StartedPlatformLaunch> {
+    const targetLinkUri = item?.url ?? tool.targetLinkUri;
     const subject = await this.#options.subjects.subjectFor(tool.id, principalId);
     const binding = randomToken();
     const messageHint = randomToken();
@@ -282,7 +331,8 @@ export class LtiPlatformLaunchService {
       subject,
       roles: [role],
       resourceLinkId,
-      targetLinkUri: tool.targetLinkUri,
+      targetLinkUri,
+      ...item?.custom === undefined ? {} : { custom: item.custom },
       bindingHash: await sha256Base64Url(binding),
       ...deepLinking === undefined ? {} : { deepLinking },
     }), expiresAt);
@@ -291,7 +341,7 @@ export class LtiPlatformLaunchService {
       loginHint: subject,
       messageHint,
       deploymentId: deployment.id,
-      targetLinkUri: tool.targetLinkUri,
+      targetLinkUri,
     });
     return { loginUrl, binding, expiresAt };
   }

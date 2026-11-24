@@ -137,7 +137,7 @@ async function expectRefused(response: Response, status = 403): Promise<void> {
 }
 
 const CELLS = { type: "ltiResourceLink", title: "Cell structure", text: "An interactive cell.", url: `${TOOL_ORIGIN}/content/cells` };
-const MITOSIS = { type: "ltiResourceLink", title: "Mitosis lab", url: `${TOOL_ORIGIN}/content/mitosis`, custom: { secret: "dropped" }, lineItem: { scoreMaximum: 10 } };
+const MITOSIS = { type: "ltiResourceLink", title: "Mitosis lab", url: `${TOOL_ORIGIN}/content/mitosis`, custom: { unit: "mitosis", level: "2" }, lineItem: { scoreMaximum: 10 } };
 
 describe("adding a third-party tool's content to an offering by deep linking", () => {
   it("lets a teacher add two links as drafts students cannot see, and a launch of one carries its ID", async () => {
@@ -172,8 +172,8 @@ describe("adding a third-party tool's content to an offering by deep linking", (
       { title: "Cell structure", text: "An interactive cell.", url: CELLS.url, status: "draft" },
       { title: "Mitosis lab", text: undefined, url: MITOSIS.url, status: "draft" },
     ]);
-    // Custom parameters and line items are not kept.
-    expect(JSON.stringify(added)).not.toContain("dropped");
+    // Line items are not kept; custom parameters are kept for the launch, but not listed.
+    expect(JSON.stringify(added)).not.toContain("\"unit\"");
     expect(JSON.stringify(added)).not.toContain("scoreMaximum");
     // A student of the offering sees no draft, and may not launch one.
     expect(await drafts(AMARA, deploymentId)).toEqual([]);
@@ -189,6 +189,10 @@ describe("adding a third-party tool's content to an offering by deep linking", (
     const relaunch = await tool.receiveLaunch(postedFields(html));
     expect(relaunch.claims["https://purl.imsglobal.org/spec/lti/claim/message_type"]).toBe("LtiResourceLinkRequest");
     expect(relaunch.resourceLinkId).toBe(added[1]!.id);
+    // It targets the item's own URL, and carries the custom parameters the tool set on it.
+    expect(new URL(loginUrl).searchParams.get("target_link_uri")).toBe(MITOSIS.url);
+    expect(relaunch.claims["https://purl.imsglobal.org/spec/lti/claim/target_link_uri"]).toBe(MITOSIS.url);
+    expect(relaunch.claims["https://purl.imsglobal.org/spec/lti/claim/custom"]).toEqual({ unit: "mitosis", level: "2" });
     // A launch without one keeps the deployment's own resource link.
     const plain = await api(MORGAN, "POST", "/api/lti/platform-launches", { deploymentId, offeringId: OFFERING });
     const plainLaunch = await tool.receiveLaunch(postedFields(await (await fetchWorker(tool.initiateLogin(((await plain.json()) as { loginUrl: string }).loginUrl), {
@@ -196,6 +200,8 @@ describe("adding a third-party tool's content to an offering by deep linking", (
     })).text()));
     expect(plainLaunch.resourceLinkId).not.toBe(added[1]!.id);
     expect(plainLaunch.resourceLinkId).toBeDefined();
+    expect(plainLaunch.claims["https://purl.imsglobal.org/spec/lti/claim/target_link_uri"]).toBe(tool.launchUrl);
+    expect(plainLaunch.claims["https://purl.imsglobal.org/spec/lti/claim/custom"]).toBeUndefined();
 
     // Another deployment's link, or one that does not exist, cannot be launched here.
     const other = await deployedTool();
@@ -247,6 +253,9 @@ describe("adding a third-party tool's content to an offering by deep linking", (
     await refuse((launch) => tool.deepLinkingResponse(launch, [CELLS], { issuedAt: Math.floor(Date.now() / 1000) - 3600 }));
     // A link to anywhere but the tool's registered origin refuses the whole response.
     await refuse((launch) => tool.deepLinkingResponse(launch, [CELLS, { type: "ltiResourceLink", title: "Elsewhere", url: "https://attacker.example/x" }]));
+    // Custom parameters that are not strings, or too many of them, refuse the whole response.
+    await refuse((launch) => tool.deepLinkingResponse(launch, [{ ...CELLS, custom: { score: 5 } }]));
+    await refuse((launch) => tool.deepLinkingResponse(launch, [{ ...CELLS, custom: Object.fromEntries(Array.from({ length: 21 }, (_, n) => [`p${n}`, "v"])) }]));
     // More links than the platform takes.
     await refuse((launch) => tool.deepLinkingResponse(launch, Array.from({ length: 11 }, (_, n) => ({ ...CELLS, title: `Link ${n}` }))));
     // No cookie, or another flow's.

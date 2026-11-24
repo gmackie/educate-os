@@ -147,7 +147,8 @@ const refused = () => new EducateOsError("forbidden", "That content cannot be ad
  * teacher must still be an active person the policy engine allows to `create` a draft activity in
  * the offering. Only then is each resource link stored, as a draft of the offering, all at once.
  * The drafts are the teacher's action, approved by their browser: the tool's authority plays no
- * part. Nothing else in the response (line items, custom parameters, other item types) is kept.
+ * part. Each keeps the item's URL and custom parameters, which its launches send back to the tool;
+ * nothing else in the response (line items, icons, other item types) is kept.
  */
 export class LtiPlatformDeepLinkingService {
   readonly #options: LtiPlatformDeepLinkingServiceOptions;
