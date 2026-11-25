@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {dirname, resolve} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 const require = createRequire(new URL('../../../../package.json', import.meta.url));
 const {Miniflare, convertV4MiniflareOptions} = createRequire(require.resolve('wrangler'))('miniflare');
 const token = 'synthetic-local-rehearsal-only-credential'.repeat(2);
@@ -19,17 +20,26 @@ try {
   assert.equal((await call('/rehearsal/recovery/arbitrary')).status, 404);
   assert.equal((await call('/rehearsal/recovery/restore', 'x'.repeat(201))).status, 413);
   assert.equal((await call('/rehearsal/recovery/restore', 'bad')).status, 400);
+  // Retention has its own Durable Object. Let its real alarm run during the recovery checks.
+  assert.deepEqual(await (await call('/rehearsal/retention/seed')).json(), {first: 200, retry: 200});
+  const retentionSeededAt = performance.now();
   assert.deepEqual(await (await call('/rehearsal/recovery/seed')).json(), {first: 200, retry: 200});
   assert.equal((await (await call('/rehearsal/recovery/inspect')).json()).exported, 1);
   assert.equal((await call('/rehearsal/recovery/restart')).status, 202);
-  await new Promise(resolve => setTimeout(resolve, 500));
+  await delay(500);
   assert.equal((await (await call('/rehearsal/recovery/inspect')).json()).stored, 1);
   await call('/rehearsal/recovery/erase');
   const erased = await (await call('/rehearsal/recovery/inspect')).json();
   assert.equal(erased.stored, 0); assert.equal(erased.exported, 0); assert.equal(erased.suppressed, true);
-  await call('/rehearsal/retention/seed');
-  await new Promise(resolve => setTimeout(resolve, 7500));
-  const expired = await (await call('/rehearsal/retention/inspect')).json();
+  // The rehearsal Worker schedules the alarm six seconds after seed. Keep the original 7.5 s allowance.
+  await delay(Math.max(0, retentionSeededAt + 6000 - performance.now()));
+  let expired;
+  for (;;) {
+    expired = await (await call('/rehearsal/retention/inspect')).json();
+    const remaining = retentionSeededAt + 7500 - performance.now();
+    if (expired.alarmDelivered || remaining <= 0) break;
+    await delay(Math.min(250, remaining));
+  }
   assert.equal(expired.stored, 0); assert.equal(expired.exported, 0); assert.equal(expired.alarmDelivered, true);
   for (const kind of ['retention', 'recovery']) await call('/rehearsal/' + kind + '/clean');
   console.log('PASS: isolated authentication, dispatch/body bounds, SQLite restart, idempotency, erasure and expiry alarm; provider restore remains a deployed check.');
