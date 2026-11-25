@@ -58,6 +58,14 @@ describe("schoolos.gmac.io demo guard config", () => {
     expect(config.fundingPools.map((pool) => pool.purpose).toSorted()).toEqual(["personal", "safety"]);
   });
 
+  it.each(["@cf/zai-org/glm-5.2", "@cf/moonshotai/kimi-k2.7-code"])(
+    "does not fund the retired Workers AI model %s", (modelId) => {
+      const ref = { provider: "cloudflare", modelId };
+      expect(config.modelCatalog).not.toContainEqual(expect.objectContaining(ref));
+      expect(config.fundingPools.flatMap(pool => pool.allowedModels)).not.toContainEqual(ref);
+      expect(config.modelRates).not.toContainEqual(expect.objectContaining(ref));
+    });
+
   it("gives K-5 its own profile, on the strictest student profile Hall Monitor has (SCHO-325)", () => {
     // Hall Monitor v0.3.0 has no K-5 profile, and its overlays only tighten the profiles it has.
     expect(config.profiles["student-k5"]).toEqual({

@@ -45,14 +45,6 @@
       "allowedModels": [
         {
           "provider": "cloudflare",
-          "modelId": "@cf/moonshotai/kimi-k2.7-code"
-        },
-        {
-          "provider": "cloudflare",
-          "modelId": "@cf/zai-org/glm-5.2"
-        },
-        {
-          "provider": "cloudflare",
           "modelId": "@cf/cloudflare/clef"
         },
         {
@@ -89,16 +81,6 @@
   "modelCatalog": [
     {
       "provider": "cloudflare",
-      "modelId": "@cf/moonshotai/kimi-k2.7-code",
-      "mode": "enabled"
-    },
-    {
-      "provider": "cloudflare",
-      "modelId": "@cf/zai-org/glm-5.2",
-      "mode": "enabled"
-    },
-    {
-      "provider": "cloudflare",
       "modelId": "@cf/cloudflare/clef",
       "mode": "enabled"
     },
@@ -132,28 +114,6 @@
     "aiMonthlyCapCentsPerPrincipal": 500
   },
   "modelRates": [
-    {
-      "provider": "cloudflare",
-      "modelId": "@cf/moonshotai/kimi-k2.7-code",
-      "priceBookId": "educateos-demo-conservative-2026-10",
-      "inputUsdNanoPerMTok": "1000000000",
-      "outputUsdNanoPerMTok": "4000000000",
-      "cacheReadUsdNanoPerMTok": "200000000",
-      "cacheWriteUsdNanoPerMTok": "1000000000",
-      "reserveInputTokens": 128000,
-      "defaultMaxOutputTokens": 32768
-    },
-    {
-      "provider": "cloudflare",
-      "modelId": "@cf/zai-org/glm-5.2",
-      "priceBookId": "educateos-demo-conservative-2026-10",
-      "inputUsdNanoPerMTok": "1000000000",
-      "outputUsdNanoPerMTok": "4000000000",
-      "cacheReadUsdNanoPerMTok": "200000000",
-      "cacheWriteUsdNanoPerMTok": "1000000000",
-      "reserveInputTokens": 128000,
-      "defaultMaxOutputTokens": 32768
-    },
     {
       "provider": "cloudflare",
       "modelId": "@cf/cloudflare/clef",
