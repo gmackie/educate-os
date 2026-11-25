@@ -19,7 +19,17 @@ if (fromUrl !== null) {
 }
 const token = sessionStorage.getItem(TOKEN_KEY) ?? undefined;
 
-const client = createDistrictApiClient({ baseUrl: window.location.origin, ...(token === undefined ? {} : { token }) });
+// An Access operator's requests must also cross the path where Cloudflare adds the signed assertion.
+const accessApi = document.querySelector('meta[name="educateos-access-api"]')?.getAttribute("content") === "/admin";
+const client = createDistrictApiClient({
+  baseUrl: window.location.origin,
+  ...(token === undefined ? {} : { token }),
+  ...(accessApi ? { fetch: (request: Request) => {
+    const target = new URL(request.url);
+    target.pathname = "/admin" + target.pathname;
+    return fetch(new Request(target, request));
+  } } : {}),
+});
 // Product analytics (SCHO-350): asked through the same client, so it signs in as every call does.
 const analytics = productAnalyticsSourceFrom({ productAnalytics: () => client.call("me.productAnalytics"), me: () => client.call("me.get") });
 

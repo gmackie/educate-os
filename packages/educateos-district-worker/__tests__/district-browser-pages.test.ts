@@ -7,6 +7,7 @@ function pageRequest(path: string, method: string, headers?: HeadersInit) {
   const district = {
     hasBrowserSession: async (req: Request) => req.headers.has("cookie"),
     authenticate: async (req: Request) => req.headers.has("cf-access-jwt-assertion") ? { principalId: "prn_operator" } : null,
+    fetch: async (req: Request) => Response.json({ path: new URL(req.url).pathname, query: new URL(req.url).search, method: req.method }),
   };
   const asset = new Response(method === "HEAD" ? null : "<html><head></head><body></body></html>", {
     headers: { "content-type": "text/html", etag: "old" },
@@ -23,7 +24,19 @@ describe("district browser pages", () => {
     expect(new URL(anonymous.headers.get("location")!).searchParams.get("next")).toBe("/teach/");
     const admin = await pageRequest("/admin/", "GET", { "cf-access-jwt-assertion": "verified-by-district" });
     expect(admin.status).toBe(200);
-    expect(await admin.text()).not.toContain("educateos-logout");
+    const html = await admin.text();
+    expect(html).toContain('name="educateos-access-api"');
+    expect(html).not.toContain("educateos-logout");
+  });
+  it("uses the operator's Access-protected path for API calls from the console", async () => {
+    const path = "/admin/api/me?view=summary";
+    const assertion = { "cf-access-jwt-assertion": "verified-by-district" };
+    const get = await pageRequest(path, "GET", assertion);
+    expect(await get.json()).toEqual({ path: "/api/me", query: "?view=summary", method: "GET" });
+    expect((await pageRequest(path, "GET")).status).toBe(401);
+    expect((await pageRequest(path, "POST", { ...assertion, origin: "https://elsewhere.example" })).status).toBe(403);
+    const post = await pageRequest("/admin/api/admin/config/plan", "POST", { ...assertion, origin });
+    expect(await post.json()).toEqual({ path: "/api/admin/config/plan", query: "", method: "POST" });
   });
   it("serves GET and bodyless HEAD privately for a verified district session", async () => {
     const headers = { cookie: "__Host-educateos-session=" + "x".repeat(43) };

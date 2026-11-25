@@ -35,8 +35,10 @@ confidential client is `educateos-web-staging`. Register the exact product-origi
    directory, and preserves the original class enrollment. A later unlink stays effective.
 4. Open public access to the exact sign-in and OIDC paths on the district. Check the authorization
    redirect, callback failure handling and the anonymous district API under the existing Access
-   policy. Then admit normal district browser traffic to the Worker. Keep the administrative
-   Access login available for the existing district operator during enrollment.
+   policy. Then narrow the existing district Access application to `staging.educateos.io/admin`
+   (including its descendants) for the enrolled operator. Its console sends requests under
+   `/admin/api/` so Cloudflare attaches the same assertion. Teacher Studio uses the district
+   sign-in and its session on `/api/`. The separate management Access application stays on the whole identity hostname.
 5. Sign in from a fresh browser as the enrolled teacher using the delivered code. Verify Teacher
    Studio opens the assigned class and refuses district administration. Sign out from the account
    menu. Verify the old session loses API access and repeat with the emailed link in its initiating
