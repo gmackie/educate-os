@@ -10,7 +10,44 @@
   district Worker (`educateos-staging-district`) with one hostname and a `NATHAN` binding pinned to
   the staging Nathan application `educateos-staging`.
 - Data: synthetic only. One school, term, course and class; an administrator signed in through
-  Access; a test teacher known only by their staging Nathan user id; two synthetic students.
+  Access, a teacher with an existing shared Nathan MCP identity, and two synthetic students.
+
+## District browser sign-in
+
+EducateOS serves sign-in, email verification, consent, callback and logout on `https://staging.educateos.io`.
+The dedicated Worker `nathan-educateos-stg-auth` owns its private D1 identity store. The public
+OIDC issuer is `https://staging.educateos.io/api/auth`. Its application is `educateos` and its
+confidential client is `educateos-web-staging`. Register the exact product-origin paths
+`/auth/callback`, `/sign-in` (logout return), and `/auth/backchannel-logout` (signed receiver).
+
+1. In the Nathan repository deploy the `educateos-id` staging target `auth` using
+   `deploy/educateos-id/`. Verify the install receipt, confidential client and API resource.
+   Protect every path of `id-stg.educateos.io` with the owner-only Access policy before attaching
+   the management domain. Enroll the management owner through Access and Nathan’s own setup.
+2. Give the district stage its own `NATHAN_CLIENT_SECRET`. The generated Worker config pins
+   `NATHAN_AUTH`, `NATHAN_ACCESS` and `NATHAN_PROVISION` to the dedicated Worker and application.
+   The separate `NATHAN` binding still pins the shared staging MCP application.
+3. For an installed district, add the public browser issuer to `DISTRICT_CONFIG.additionalTrustedIssuers`
+   and set `browserAdmissions` to the operator-approved local principal ID and teacher mailbox.
+   For this fixture, use `prn_staging-teacher`. The seed generator also accepts `--teacher-email`.
+   Store the updated JSON through ForgeGraph stdin. Preserve the existing directory and MCP settings.
+   The district provisions by local principal ID, records Nathan’s returned subject in the live
+   directory, and preserves the original class enrollment. A later unlink stays effective.
+4. Open public access to the exact sign-in and OIDC paths on the district. Check the authorization
+   redirect, callback failure handling and the anonymous district API under the existing Access
+   policy. Then narrow the existing district Access application to `staging.educateos.io/admin`
+   (including its descendants) for the enrolled operator. Its console sends requests under
+   `/admin/api/` so Cloudflare attaches the same assertion. Teacher Studio uses the district
+   sign-in and its session on `/api/`. The separate management Access application stays on the whole identity hostname.
+5. Sign in from a fresh browser as the enrolled teacher using the delivered code. Verify Teacher
+   Studio opens the assigned class and refuses district administration. Sign out from the account
+   menu. Verify the old session loses API access and repeat with the emailed link in its initiating
+   browser. Anonymous requests to the identity management host must still redirect to Access.
+
+The district keeps a digest of its eight-hour session cookie. Every request checks Nathan’s
+current app grant and resolves the verified subject to its original, active district principal.
+For rollback restore the district’s whole-host Access policy first, then redeploy the preceding
+district Worker. Retain the dedicated D1, district directory and signing credentials.
 
 ## Staging Nathan (Identity Studio, administrator with passkey step-up)
 
@@ -25,12 +62,17 @@ answers `{ "active": false }` for every token, which the district treats as revo
 
 ## Access
 
-Application `EducateOS staging district (staging.educateos.io)` covers the hostname with the owner's
-policy; its audience is the Worker's `CF_ACCESS_AUD`. A bypass application covers
-`staging.educateos.io/mcp`, `/.well-known/oauth-protected-resource`,
-`/.well-known/oauth-protected-resource/mcp` and `/healthz`, so MCP clients reach the district's own
-401 challenge instead of an Access redirect. Both must exist before the first deploy attaches the
-custom domain.
+The district Access application protects `staging.educateos.io/admin` and its descendants,
+including the console's `/admin/api/` requests. Its audience is the district Worker's
+`CF_ACCESS_AUD`. An anonymous `/admin/api/me` request redirects to Cloudflare Access.
+Teacher Studio at `/teach/` redirects to the district's `/auth/login`, and its classroom API
+returns 401 until the teacher has a district session. The separate owner-only management
+application covers every path on `id-stg.educateos.io`.
+
+For a fresh install, protect the whole district hostname until the browser Worker is ready.
+The public protocol application covers `/mcp`, both protected-resource discovery paths,
+`/.well-known/educateos.json` and `/healthz`. After the browser checks above pass, narrow
+the district Access application to `/admin` and keep its audience and policies.
 
 ## Secrets (app `educateos-staging`, stage `staging`)
 
@@ -39,8 +81,10 @@ custom domain.
 | `DISTRICT_CONFIG` | `node packages/educateos-district-worker/scripts/staging-district-config.ts --admin-subject <Access user_uuid> --teacher-subject <staging Nathan user id>`, piped into `FG_APP=educateos-staging forge secret set DISTRICT_CONFIG --stage staging --stdin` |
 | `CF_ACCESS_AUD` | the district application's audience |
 | `CF_ACCESS_ISS` | `https://gmacko.cloudflareaccess.com` |
+| `NATHAN_CLIENT_SECRET` | the dedicated identity Worker's registered confidential client secret for `educateos-web-staging` |
 
-The directory is read on the Durable Object's first start only; `mcp` on every start.
+The Durable Object seeds the directory on its first start. Later starts load `mcp`, apply
+`additionalTrustedIssuers` and process configured `browserAdmissions` against existing principals.
 
 ## ForgeGraph
 

@@ -159,15 +159,19 @@ function decisionWithin<T>(
   });
 }
 
+function isGuardText(value: unknown): value is string {
+  return typeof value === "string" && value.length <= MAX_AI_CALL_INSTRUCTIONS_LENGTH;
+}
+
 // The notices of `decision`'s withheld tool results by message id, or undefined when one names no
-// tool result among `newMessages` or its notice is too long.
+// tool result among `newMessages` or has an invalid notice.
 function withheldNotices(
     decision: Extract<AiCallDecision, { action: "proceed" }>,
     newMessages: AiCallMessage[]): Map<string, string> | undefined {
   let notices = new Map<string, string>();
   for (let { id, notice } of decision.withheldToolResults ?? []) {
     if (!newMessages.some(message => message.id === id && message.role === "toolResult")
-        || notice.length > MAX_AI_CALL_INSTRUCTIONS_LENGTH) return undefined;
+        || !isGuardText(notice)) return undefined;
     notices.set(id, notice);
   }
   return notices;
@@ -207,7 +211,8 @@ async function admit(
   }
   let notices = decision.action === "proceed" ? withheldNotices(decision, newMessages) : undefined;
   if (decision.action !== "proceed" || notices === undefined
-      || (decision.instructions?.length ?? 0) > MAX_AI_CALL_INSTRUCTIONS_LENGTH) {
+      || [decision.instructions, decision.instructionsWhenToolResultsWithheld]
+          .some(text => text !== undefined && !isGuardText(text))) {
     let reason = decision.action === "deny" ? decision.reason : "invalid_decision";
     logger.info("AI call guard denied a model call", {
       event: "ai_call_guard.denied", callId, callSite: scope.callSite, reason,
@@ -223,8 +228,10 @@ async function admit(
     if (notice !== undefined) withheld.set(message.id, notice);
   }
   remember(passed, newMessages.map(message => message.id), notices);
+  const instructions = [decision.instructions, withheld.size > 0 ? decision.instructionsWhenToolResultsWithheld : undefined]
+      .filter(Boolean).join("\n\n");
   return { callId, screenOutput: decision.screenOutput === true, withheld,
-           ...(decision.instructions ? { instructions: decision.instructions } : {}) };
+           ...(instructions ? { instructions } : {}) };
 }
 
 // `context` with each tool result whose id `withheld` names reduced to its notice, for one request.

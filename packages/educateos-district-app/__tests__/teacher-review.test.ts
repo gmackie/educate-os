@@ -30,6 +30,7 @@ describe("teacher.getRubric", () => {
     const loose = await district.ok(rivera, "teacher.signRubric", { params: { offeringId: NF.eng9 }, body: { rubric: { ...ESSAY_RUBRIC, rubricId: "rbr_unused" as typeof ESSAY_RUBRIC.rubricId } } });
     expectError(await district.call(rivera, "teacher.getRubric", { params: { ...params, rubricId: loose.rubricId } }), 404, "not-found");
     expectError(await district.call(rivera, "teacher.getRubric", { params: { ...params, version: "2" } }), 404, "not-found");
+    expectError(await district.call(rivera, "teacher.getRubric", { params: { ...params, version: "9007199254740993" } }), 400, "validation-failed");
   });
 });
 

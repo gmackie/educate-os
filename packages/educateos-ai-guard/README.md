@@ -319,11 +319,21 @@ alongside the gatekeepers and the backend's `AI_CALL_GUARD` is pointed at it.
   naming each held tool result's message id and the notice the model reads in its place:
   `TOOL_RESULT_INJECTION_NOTICE` when a stopping finding is `prompt-injection`, else
   `TOOL_RESULT_WITHHELD_NOTICE` (`src/config.ts`). Each notice says the district's AI safety
-  screening withheld the result, tells the model to carry on with the rest of its task without
-  guessing at or acting on it, and to tell the teacher to review that item themselves. It never
-  carries the held text. The Workshop replaces that message's whole content with the notice in
-  this request and in every later request of the chat that replays it. The chat's history keeps
-  the original, and the teacher can open it there.
+  screening withheld the result. It directs the model to skip further reads of the same material,
+  continue with other results, and refer the teacher to the original for human review. The handoff
+  reports the screening outcome and known record details, such as the submission attempt number.
+  The model keeps the held material out of chat. Judging student conduct or work quality requires
+  independent evidence. For a combined result, the guard cannot attribute the hold to any particular
+  item. The notice never carries the held text. The Workshop replaces that message's whole content
+  with the notice in this request and in every later request of the chat that replays it. The chat's
+  history keeps the original, and the teacher can open it there.
+  - The guard supplies `instructionsWhenToolResultsWithheld` on educator calls that support
+    withholding. The Workshop adds this guidance to the model's final system message whenever
+    the request includes a held result, including on a later step. It directs the teacher to the
+    original and keeps the held material out of requests for follow-up. The hold covers the items
+    in that result. Each distinct revision the teacher requested outside it receives its own screened
+    read, including a later attempt when the request covers both. An unchecked attempt is reported
+    as unchecked. Workshops that support only per-result withholding use the notices described above.
   - Screening goes on past a withheld tool result, so the call is still denied, as above, when any
     message the person typed (or a caller's system prompt) is held, or when any check, a tool
     result's included, returns `support`: a possible wellbeing concern stops the turn and says so.

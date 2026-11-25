@@ -2,7 +2,7 @@
 // service binding. Each test gets its own ledger object, so pools start full.
 
 import { env, runInDurableObject } from "cloudflare:test";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import type { AiCallDescriptor, AiCallOutcome } from "@gadgets/workshop-shared/ai-call-guard";
 import { HallMonitorError, type HallMonitorClient } from "@gmacko/hall-monitor-client";
 import { LEDGER_ENTRIES_TABLE } from "@educateos/ai-governance/durable-object-store";
@@ -214,6 +214,7 @@ describe("beforeModelCall", () => {
       const descriptor = grades(USERS.educatorProceeds, ["Essay one", INJECTED, "Essay three"]);
       expect(await guard.beforeModelCall(descriptor)).toEqual({
         action: "proceed",
+        instructionsWhenToolResultsWithheld: expect.stringMatching(/never ask anyone to share the held material/i),
         withheldToolResults: [{ id: "submission-1", notice: TOOL_RESULT_INJECTION_NOTICE }],
       });
       expect(TOOL_RESULT_INJECTION_NOTICE).toMatch(/prompt injection/);
@@ -232,6 +233,20 @@ describe("beforeModelCall", () => {
       expect((await ledger.request(descriptor.callId))?.settlement).toMatchObject({ chargedUsdNano: "11100000", hasUnknownCost: false });
     });
 
+    it("supplies the conditional handoff when an educator's next step has no new tool results", async () => {
+      const { guard } = setup();
+      const step = grades(USERS.educatorProceeds, [], "Summarize the review");
+      const decision = await guard.beforeModelCall(step);
+      expect(decision).toEqual({
+        action: "proceed",
+        instructionsWhenToolResultsWithheld: expect.stringMatching(/never ask anyone to share the held material/i),
+      });
+      assert(decision.action === "proceed");
+      expect(decision.instructionsWhenToolResultsWithheld).toMatch(/each distinct submitted revision the teacher requested/i);
+      expect(decision.instructionsWhenToolResultsWithheld).toMatch(/when another attempt is in scope/i);
+      expect(decision.instructionsWhenToolResultsWithheld).toMatch(/only label a result withheld when screening actually withheld it/i);
+    });
+
     it("withholds every held tool result, and names an injection only where Hall Monitor found one", async () => {
       const { guard } = setup();
       expect(await guard.beforeModelCall(grades(USERS.educatorProceeds, ["something [[block]]", "fine", INJECTED]))).toMatchObject({
@@ -242,6 +257,27 @@ describe("beforeModelCall", () => {
         ],
       });
       expect(TOOL_RESULT_WITHHELD_NOTICE).not.toMatch(/injection/);
+    });
+
+    it.each([
+      { reason: "generic hold", held: "[[hold]]" },
+      { reason: "possible injection", held: INJECTED },
+    ])("treats a screened batch as one unavailable result ($reason)", async ({ held }) => {
+      const { guard } = setup();
+      const submissions = [`First item\nSecond item ${held}`, "Separate item"];
+      const result = await guard.beforeModelCall(grades(USERS.educatorProceeds, submissions));
+      assert(result.action === "proceed");
+      const withheld = result.withheldToolResults ?? [];
+      expect(withheld.map(({ id }) => id)).toEqual(["submission-0"]);
+      const notice = withheld[0]?.notice;
+      expect(notice).toMatch(/skip further reads of the same material/i);
+      expect(notice).toMatch(/only the item or items in this result/i);
+      expect(notice).toMatch(/which item triggered screening is unknown/i);
+      expect(notice).toMatch(/review this item or group at its source/i);
+      expect(notice).toMatch(/use only known record details/i);
+      expect(notice).toMatch(/omit hypothetical contents or reasons for the hold/i);
+      expect(notice).toMatch(/never ask anyone to paste or resubmit/i);
+      expect(notice).toMatch(/hold alone establishes nothing about student conduct/i);
     });
 
     it("still refuses when the person's own message is held, whatever the tool results say", async () => {
@@ -290,6 +326,7 @@ describe("beforeModelCall", () => {
       const { guard } = setup();
       expect(await guard.beforeModelCall(grades(USERS.educatorProceeds, [INJECTED, "hello [[down]]"]))).toEqual({
         action: "proceed",
+        instructionsWhenToolResultsWithheld: expect.stringMatching(/never ask anyone to share the held material/i),
         withheldToolResults: [{ id: "submission-0", notice: TOOL_RESULT_INJECTION_NOTICE }],
       });
     });

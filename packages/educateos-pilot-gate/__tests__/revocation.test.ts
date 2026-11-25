@@ -6,7 +6,7 @@ import { criterion } from "./gate.ts";
 import {
   applyNorthfieldRoster,
   bootDistrictFor,
-  bootPilot,
+  bootNorthfield,
   expectDenied,
   NF,
   settleAiRequest,
@@ -69,7 +69,7 @@ criterion("h01.revocation", {
   },
 
   "policy-floor": async () => {
-    const { northfield } = await bootPilot();
+    const northfield = await bootNorthfield();
     const admin = await northfield.as(NF.admin);
     const capped = await admin.call("admin.applyConfig", { body: { document: aiSpending("capped"), acknowledgeApprovals: true } });
     expect((await settleAiRequest(northfield, NF.amara, NF.eng9, 1)).effect).toBe("allow");

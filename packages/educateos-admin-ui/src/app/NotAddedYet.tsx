@@ -1,3 +1,4 @@
+import { districtLogoutPath } from "@educateos/shell";
 import { ClipboardText, Link, Text } from "@cloudflare/kumo";
 import { SignOut } from "@phosphor-icons/react";
 import type { UnlinkedSignIn } from "@educateos/api-client";
@@ -22,7 +23,7 @@ export const NotAddedYet = ({ signIn }: { signIn: UnlinkedSignIn }) => {
         <Text variant="secondary" size="sm">Signed in through {new URL(signIn.issuer).host}</Text>
       </div>
       <Text>Send this ID to your school's administrator. They add you, then reload this page.</Text>
-      <Link href="/cdn-cgi/access/logout" className="flex items-center gap-2 self-start py-2">
+      <Link href={districtLogoutPath()} className="flex items-center gap-2 self-start py-2">
         <SignOut aria-hidden size={20} />
         Sign out
       </Link>

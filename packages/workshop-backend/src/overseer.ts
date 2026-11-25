@@ -1,6 +1,7 @@
 import {
   hasCapabilityPolicy, STANDING_RECHECK_MS, STANDING_REVOKED_MESSAGE, type ExecutionAction,
 } from "./capability-policy.js";
+import { isPrincipalResolverUnavailable } from "./auth/principal-sign-in.js";
 import { RpcCompatible, RpcStub, RpcTarget } from "capnweb";
 import type { ChatTimelineHead } from "@gadgets/workshop-shared/api";
 import { validateRpc } from "capnweb-validate";
@@ -849,9 +850,14 @@ class OverseerImpl implements AgentHooks {
   // whole instance restarts (scheduleAccessRestart), disposing every session, facet, dynamic
   // worker, callback, gatekeeper session and turn it hosts -- revocation by restart, never by a
   // membrane. Clients reconnect, and open() admits them again or refuses them. An instance that
-  // falls idle with principals admitted restarts too, rather than rechecking forever.
+  // falls idle with principals admitted restarts too, rather than rechecking forever. A district
+  // that cannot answer (isPrincipalResolverUnavailable) refuses what was asked, but restarts the
+  // instance only if it still cannot answer a full recheck period later (#standingUnavailableSince).
   #standing = new Map<string, Set<ExecutionAction>>();
   #standingRecheckAt: number | undefined;
+  // When rechecks first found the district unable to answer, with no refusal since; undefined while
+  // it answers.
+  #standingUnavailableSince: number | undefined;
   #revokingStanding = false;
 
   addChatSubscriber(subscriber: RpcStub<AiChatSubscriber>) {
@@ -6852,7 +6858,10 @@ class OverseerImpl implements AgentHooks {
       await this.users.get(this.users.idFromString(userId))
           .assertWorkshopStanding(this.ctx.id.toString(), action ? [action] : []);
     } catch (error) {
-      if (held && (action === undefined || held.has(action))) {
+      if (isLoopLimitError(error)) await this.#restartForLoopLimit(error);
+      // No answer is never standing, so this call is refused either way; but only a refusal proves
+      // the principal lost what they hold here. An unanswered check leaves that to the recheck.
+      if (held && (action === undefined || held.has(action)) && !isPrincipalResolverUnavailable(error)) {
         this.#revokeStanding("a principal's Workshop access changed");
       }
       throw error;
@@ -6911,17 +6920,37 @@ class OverseerImpl implements AgentHooks {
     this.#standingRecheckAt = Date.now() + STANDING_RECHECK_MS;
     let workspaceId = this.ctx.id.toString();
     let refused = false;
+    let unanswered = false;
     try {
       let results = await Promise.allSettled(Array.from(this.#standing, ([userId, actions]) =>
           this.users.get(this.users.idFromString(userId))
               .assertWorkshopStanding(workspaceId, [...actions])));
-      refused = results.some(result => result.status === "rejected");
+      for (let result of results) {
+        if (result.status === "fulfilled") continue;
+        if (isLoopLimitError(result.reason)) {
+          // This instance's channels are exhausted, which says nothing of anyone's standing. The
+          // restart clears them, and its admissions are checked afresh in the next instance.
+          this.restartIfLoopLimited(result.reason);
+          return;
+        }
+        if (isPrincipalResolverUnavailable(result.reason)) unanswered = true;
+        else refused = true;
+      }
     } catch {
       refused = true;
     }
+    // A district that cannot answer gets one more recheck period before it counts as a refusal, so
+    // a brief outage does not end every session and turn here. A refusal still restarts at once.
+    let now = Date.now();
+    if (!refused && unanswered) {
+      this.#standingUnavailableSince ??= now;
+      refused = now - this.#standingUnavailableSince >= STANDING_RECHECK_MS;
+    } else {
+      this.#standingUnavailableSince = undefined;
+    }
     if (refused) {
       this.#revokeStanding("a principal's Workshop access changed");
-    } else if (this.#liveSessions.size === 0 && this.#ownerSessions === 0 &&
+    } else if (!unanswered && this.#liveSessions.size === 0 && this.#ownerSessions === 0 &&
         this.#runningAgents.size === 0 && this.#pendingCallDrains.size === 0 &&
         Array.from(this.storage.pendingAgentCalls.list({ limit: 1 })).length === 0) {
       this.#revokeStanding(STANDING_IDLE_REASON);
@@ -6983,6 +7012,22 @@ class OverseerImpl implements AgentHooks {
       event: "workspace.loop.limit.restart", error: err,
     });
     this.scheduleAccessRestart("Gadget restarted because its subrequest depth was exhausted.");
+  }
+
+  // A standing check refused by the runtime's loop limit (isLoopLimitError) is no refusal of the
+  // principal: this instance's outgoing channels are out of subrequest depth. That happens with
+  // nothing recursing: workerd sends an actor's calls on the channels of its newest request, so
+  // each code-mode run's tail and loopback callbacks leave the next step's calls deeper than the
+  // last (workerd d0be81eb, whose IO_CHANNELS_FROM_RUNNING_REQUEST autogate fixes it). Restart
+  // to clear it, once the instance is old enough for restartIfLoopLimited, and never settle: the
+  // caller waits for the abort, so an agent turn is resumed by the next instance
+  // (#resumeInterruptedAgents) from its last committed step instead of failing, and a client
+  // reconnects.
+  async #restartForLoopLimit(error: unknown): Promise<never> {
+    let age = Date.now() - this.streamGeneration;
+    if (age < LOOP_LIMIT_RESTART_MIN_AGE_MS) await scheduler.wait(LOOP_LIMIT_RESTART_MIN_AGE_MS - age);
+    this.restartIfLoopLimited(error);
+    return new Promise<never>(() => {});
   }
 
   // Wraps a user DO stub for reset telemetry (see wrapDoStubForTelemetry) and so that a loop-limit

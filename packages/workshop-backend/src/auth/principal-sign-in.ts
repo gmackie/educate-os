@@ -17,6 +17,14 @@ export const PRINCIPAL_RESOLVER_UNAVAILABLE_MESSAGE =
     "Your school's directory can't be reached to sign you in right now. Try again in a few minutes.";
 
 /**
+ * Whether `error` says the resolver could not answer (PRINCIPAL_RESOLVER_UNAVAILABLE_MESSAGE),
+ * rather than that the principal lost standing. Read by message, which survives Durable Object RPC.
+ */
+export function isPrincipalResolverUnavailable(error: unknown): boolean {
+  return error instanceof Error && error.message === PRINCIPAL_RESOLVER_UNAVAILABLE_MESSAGE;
+}
+
+/**
  * What execution and sessions are refused with once the district says their principal is no longer
  * in standing (SCHO-309); see UserDurableObject.assertWorkshopStanding().
  */

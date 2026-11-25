@@ -495,6 +495,36 @@ export function lmsSchoolToolDescriptors(
         return offeringId ? offeringTarget(store, offeringId, "activity", "course", String(i.assignmentId)) : undefined;
       },
     }),
+    {
+      domain: "Assignments & Gradebook",
+      tool: defineSchoolTool({
+        name: "get_assignment_rubric",
+        description: "Read the criteria, performance levels and points from the rubric version pinned to this assignment. Returns null if no rubric is assigned.",
+        inputSchema: ROUTES["teacher.getAssignment"].params,
+        action: "read",
+        effect: "read",
+        annotations: READ_ANNOTATIONS,
+        resource: async ({ assignmentId }) => {
+          const offeringId = await assignmentOfferingId(app, assignmentId);
+          return offeringId ? offeringTarget(store, offeringId, "rubric", "teacher-only", assignmentId) : undefined;
+        },
+        handler: async ({ assignmentId }, context) => {
+          const { assignment } = await app.callForTool("teacher.getAssignment", { params: { assignmentId } }, context);
+          if (!assignment.rubric) return null;
+          const { rubricId, version } = assignment.rubric;
+          const release = await app.callForTool("teacher.getRubric", {
+            params: { offeringId: assignment.offeringId, rubricId, version: String(version) },
+          }, context);
+          // Evaluator configs can contain answer keys. Only the grading criteria belong in a review.
+          return {
+            rubricId, version, title: release.title,
+            criteria: release.criteria.map(({ id, title, description, levels }) => ({
+              id, title, ...(description === undefined ? {} : { description }), levels,
+            })),
+          };
+        },
+      }),
+    },
     routeTool(app, {
       name: "update_assignment",
       domain: "Assignments & Gradebook",
@@ -510,7 +540,7 @@ export function lmsSchoolToolDescriptors(
     routeTool(app, {
       name: "list_submissions",
       domain: "Assignments & Gradebook",
-      description: "List student submissions for an assignment.",
+      description: "List submitted attempts for an assignment. For a class review, compare with get_roster. If no attempt is visible, report “no submission on record”. Draft progress is unknown. Through the due time, label it “not yet due” and exclude it from missing-work lists. Report it as past due only after the deadline that applies to the student. Report an official missing or excused mark only if the gradebook records it.",
       route: "teacher.listSubmissions",
       action: "list",
       effect: "read",
@@ -534,7 +564,7 @@ export function lmsSchoolToolDescriptors(
     routeTool(app, {
       name: "get_submitted_work",
       domain: "Assignments & Gradebook",
-      description: "Read the content a student submitted for one item of a submission (its text or file), as the teacher sees it. Find the submission and artifact IDs with list_submissions.",
+      description: "Read one submitted text or file at its submitted revision. Find the submission and artifact IDs with list_submissions. Return each item in a separate tool result so other work stays available if one result is withheld.",
       route: "teacher.submittedContent",
       action: "read",
       effect: "read",

@@ -3,15 +3,18 @@
 # do not run here; GitHub (gmackie/educate-os) only mirrors commits.
 #
 # The required gate is the repository's own `pnpm lint` (oxlint, script types, generated configs and
-# the full workspace build) plus every EducateOS package's tests. The upstream Workshop suites are
-# kept in a separate job so a kernel regression is still visible.
+# the full workspace build) plus every EducateOS package's tests. Mobile and the upstream Workshop
+# suites are separate workflows (SCHO-449), each with its own concurrency group, so a lane can start
+# while the others are still queued.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
-  # Nightly full run, including the upstream Workshop suites (FORGE-279).
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+  # Nightly gate. Mobile and Workshop use the same cron in their own workflows (FORGE-279, SCHO-449).
   schedule:
     - cron: "17 7 * * *"
 
@@ -39,20 +42,30 @@ env:
 
 jobs:
   ci:
-    runs-on: ubuntu-latest
+    # `apps`: the fleet's app-CI label (container runners with the /pnpm-store
+    # and other fleet cache mounts).
+    runs-on: apps
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      # Push to main: when main already has a newer commit, skip the heavy steps
+      # and stay green; the newer run verifies it. Pull requests and the nightly
+      # run always run. Mobile and Workshop do this check in their own workflows.
+      - name: Superseded?
+        id: superseded
+        uses: https://git.forgegraf.com/gmackie/ci-actions/fleet/superseded@ddd693744c0254b1cb078eec0e4d5a1bc38f57eb
 
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+        if: steps.superseded.outputs.skip != 'true'
+
+      # Node, pnpm from `packageManager` (version and integrity hash), the runner's
+      # /pnpm-store mount, and `pnpm install --frozen-lockfile` with retries.
+      # registry: default keeps .npmrc's public registry (this repo is public).
+      - name: Set up toolchain and install
+        if: steps.superseded.outputs.skip != 'true'
+        uses: https://git.forgegraf.com/gmackie/ci-actions/fleet/setup@ddd693744c0254b1cb078eec0e4d5a1bc38f57eb
         with:
           node-version: ${{ env.NODE_VERSION }}
-
-      # pnpm's version and integrity hash come from `packageManager` in package.json.
-      - name: Enable Corepack
-        run: corepack enable
-
-      - run: pnpm install --frozen-lockfile
+          registry: default
 
       # Vite Task's cache (FORGE-279, SCHO-312). The build and test steps below already run with
       # `--cache`, but every job starts in a fresh container, so without this nothing replays.
@@ -64,6 +77,7 @@ jobs:
       # falls back from its own latest cache to main's, and main restores only its own. Each runner
       # keeps its own cache store, so the cache warms per runner.
       - name: Restore Vite Task cache
+        if: steps.superseded.outputs.skip != 'true'
         id: vite-task-cache
         continue-on-error: true
         uses: actions/cache/restore@v4
@@ -75,6 +89,7 @@ jobs:
             vite-task-v1-${{ runner.os }}-${{ runner.arch }}-main:
 
       - name: Lint and build
+        if: steps.superseded.outputs.skip != 'true'
         run: pnpm lint
 
       # The educateos.io site (SCHO-229): shared header, footer and statuses are stamped, every
@@ -83,9 +98,11 @@ jobs:
       # verifies against the release keys the site pins, and its index is current (SCHO-209). The
       # course catalog lists every course under curriculum/ and never shows teacher-only text (SCHO-333).
       - name: Check the educateos.io site
+        if: steps.superseded.outputs.skip != 'true'
         run: node sites/educateos-io/build.mjs --check && node --test sites/educateos-io/links.test.mjs sites/educateos-io/site-config.test.mjs sites/educateos-io/marketplace.test.mjs sites/educateos-io/catalog.test.mjs sites/educateos-io/pricing.test.mjs sites/educateos-io/journey.test.mjs sites/educateos-io/analytics.test.mjs
 
       - name: Test EducateOS packages
+        if: steps.superseded.outputs.skip != 'true'
         run: node scripts/vp/run.ts --cache --fail-if-no-match --filter='@educateos/*' test
 
       # Saved after a failed step too: Vite Task stores only the tasks that passed, so the fix push
@@ -93,7 +110,7 @@ jobs:
       # mid-write. The cache holds about one entry per task, replaced when the task re-runs, so it
       # stays near its first size (~65 MB on disk, ~14 MB compressed) rather than adding a copy per run.
       - name: Save Vite Task cache
-        if: ${{ !cancelled() }}
+        if: steps.superseded.outputs.skip != 'true' && (!cancelled())
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
@@ -106,6 +123,7 @@ jobs:
       # It renders the per-district gate report (MET / NOT MET / NOT YET APPLICABLE), fails the gate
       # on NOT MET, and keeps the report as an artifact. It takes about two minutes.
       - name: District validation report
+        if: steps.superseded.outputs.skip != 'true'
         run: node packages/educateos-pilot-gate/src/validate.ts --out district-report --revision "${{ github.event.pull_request.head.sha || github.sha }}"
 
       # Dependency vulnerability audit (SCHO-375, docs/educateos/security/dependency-scanning.md).
@@ -116,14 +134,14 @@ jobs:
       # outage is a warning, not a failure. Last of the gate's steps and run after a failed one too,
       # so a lint or test failure never hides its result and its failure never skips a test.
       - name: Dependency vulnerability audit
-        if: ${{ !cancelled() }}
+        if: steps.superseded.outputs.skip != 'true' && (!cancelled())
         env:
           BASE_REF: ${{ github.event_name == 'pull_request' && github.base_ref || '' }}
         run: node scripts/security/dependency-audit.ts ${BASE_REF:+--base-ref "$BASE_REF"}
 
       # This Forgejo accepts v3 artifacts, not v4.
       - name: Upload the district validation report
-        if: always()
+        if: steps.superseded.outputs.skip != 'true' && (always())
         continue-on-error: true
         uses: actions/upload-artifact@v3
         with:
@@ -133,125 +151,9 @@ jobs:
           retention-days: 14
 
       - name: Report CI result to ForgeGraph
-        if: always()
-        env:
-          FG_CI_TOKEN: ${{ secrets.FORGEGRAPH_TOKEN }}
-        run: |
-          case "${{ job.status }}" in
-            success) STATUS=success ;;
-            cancelled) STATUS=cancelled ;;
-            *) STATUS=failure ;;
-          esac
-          REPO_FULL="${{ github.repository }}"
-          curl -sf -X POST "https://forgegraf.com/api/fg/ci/report" \
-            -H "Authorization: Bearer ${FG_CI_TOKEN}" \
-            -H "Content-Type: application/json" \
-            -d "{
-              \"owner\": \"${REPO_FULL%%/*}\",
-              \"repo\": \"${REPO_FULL##*/}\",
-              \"sha\": \"${{ github.event.pull_request.head.sha || github.sha }}\",
-              \"branch\": \"${{ github.head_ref || github.ref_name }}\",
-              \"status\": \"${STATUS}\",
-              \"runId\": \"${{ github.run_id }}\",
-              \"runUrl\": \"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\",
-              \"workflowName\": \"CI\"
-            }" || echo "::warning::Failed to report CI result to ForgeGraph"
-
-  # The native app (apps/mobile, SCHO-262). It has its own pnpm workspace and lockfile, outside the
-  # root one, so it installs on its own. The mobile.educateos.io site's tests
-  # (@educateos/mobile-links, including its local workerd relay run) are already in the gate above
-  # through the `@educateos/*` filter. After the gate, like workshop-tests, so the Hermes bundling
-  # does not compete with the gate's workerd fleets; it does not feed the ForgeGraph report.
-  mobile:
-    needs: ci
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: apps/mobile
-    env:
-      # Expo's CLI is non-interactive and skips its telemetry prompt under CI.
-      CI: "1"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+        if: always() && steps.superseded.outputs.skip != 'true'
+        uses: https://git.forgegraf.com/gmackie/ci-actions/fleet/report@ddd693744c0254b1cb078eec0e4d5a1bc38f57eb
         with:
-          node-version: ${{ env.NODE_VERSION }}
-      # pnpm's version comes from `packageManager` in apps/mobile/package.json.
-      - run: corepack enable
-      - name: Install the app's isolated dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Typecheck
-        run: pnpm typecheck
-      - name: Unit tests
-        run: pnpm test
-      # Advisory: it compares against Expo's latest patch releases, so a release made today fails
-      # it on unchanged code, and pnpm's one-day minimumReleaseAge keeps us from taking that release
-      # until tomorrow (seen 2026-10-28). Its output still lists what to bump.
-      - name: Check Expo SDK dependency versions
-        continue-on-error: true
-        run: pnpm exec expo install --check
-      - name: Bundle iOS and Android
-        run: pnpm exec expo export --platform all --output-dir /tmp/mobile-export --max-workers 2
-
-  # Not part of the reported gate: upstream's own suites, which EducateOS changes should not break.
-  # Main pushes and the nightly run only (FORGE-279). On every PR push it held a shared runner
-  # slot for ~11 min and was ~40% of this repo's runner time, while every repo's required checks
-  # queued for the same five Linux slots. A Workshop regression still shows on main right after
-  # merge.
-  #
-  # Advisory, so continue-on-error sits on the steps that run upstream code, not on the job. Forgejo
-  # ignores a job-level continue-on-error: the job's failure still turned the whole run red, which
-  # is why 20 of 21 failed main runs between 2026-11-06 and 2026-11-13 had a green gate (SCHO-357).
-  # A failure here is reported by the last step as a warning, and the test log keeps the details.
-  workshop-tests:
-    # After the gate rather than beside it: both jobs start workerd test fleets, and running them at
-    # once on a shared runner host starved each other's tests into timeouts.
-    needs: ci
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - run: corepack enable
-      - run: pnpm install --frozen-lockfile
-      # The same Vite Task cache as the gate, under its own key: it holds these tasks, not the
-      # gate's, and only main and the nightly run reach this job. Upstream packages rarely change
-      # with an EducateOS merge, so most of their suites replay instead of taking ~15 minutes.
-      - name: Restore Vite Task cache
-        id: vite-task-cache
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          path: node_modules/.vite/task-cache
-          key: vite-task-workshop-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.ref_name }}:${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            vite-task-workshop-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.ref_name }}:
-      # The gatekeepers' configurator-frame suites launch headless Chromium through Playwright. The
-      # runner image has neither the browser the locked Playwright expects nor its system libraries.
-      - name: Install the headless Chromium Playwright launches
-        id: chromium
-        continue-on-error: true
-        run: pnpm --filter @gadgets/confluence-gatekeeper exec playwright install --with-deps chromium --only-shell
-      - name: Test Workshop packages (browser suites excluded)
-        id: workshop
-        continue-on-error: true
-        run: >-
-          node scripts/vp/run.ts --cache --fail-if-no-match
-          --filter=!cloudflare-os --filter='!@educateos/*'
-          --filter=!@gadgets/workshop-frontend --filter=!@gadgets/configurator-ui
-          test
-      - name: Save Vite Task cache
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: node_modules/.vite/task-cache
-          key: ${{ steps.vite-task-cache.outputs.cache-primary-key }}
-      - name: Report an upstream Workshop failure
-        if: ${{ steps.chromium.outcome == 'failure' || steps.workshop.outcome == 'failure' }}
-        run: |
-          echo "::warning title=Workshop suites failed::Upstream Workshop tests failed (Chromium install: ${{ steps.chromium.outcome }}, tests: ${{ steps.workshop.outcome }}). Advisory only; see the test step's log for the failing suites."
+          token: ${{ secrets.FORGEGRAPH_TOKEN }}
+          status: ${{ job.status }}
+          workflow-name: CI

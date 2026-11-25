@@ -258,6 +258,10 @@ export const DistrictWorkerConfig = z.strictObject({
    * directory this is ignored, apart from the district's ID, which must still match it.
    */
   directory: DistrictDirectorySnapshot,
+  /** One-time admissions for existing people using the dedicated browser issuer. The installer supplies the approved mailboxes. */
+  browserAdmissions: z.array(z.strictObject({ principalId: PrincipalId, email: z.email().max(254) })).max(20)
+    .refine(rows => new Set(rows.map(row => row.principalId)).size === rows.length, "duplicate browser principal")
+    .refine(rows => new Set(rows.map(row => row.email.toLowerCase())).size === rows.length, "duplicate browser mailbox").optional(),
   /** Optional guarded planner runtime. Default disabled; never browser-configurable. */
   plannerAi: PlannerRuntimePolicy.optional(),
   /** Explicit Workshop mint grants. Absent denies every capability request. */

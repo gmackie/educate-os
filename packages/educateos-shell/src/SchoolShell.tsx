@@ -13,7 +13,7 @@ import {
   ListIcon, SignOutIcon, XIcon,
 } from "@phosphor-icons/react";
 import { ThemeModeButton } from "@gadgets/ui/theme";
-import type { SchoolManifest } from "./manifest.ts";
+import { districtLogoutPath, type SchoolManifest } from "./manifest.ts";
 import { ROLE_LABELS, navigationFor, type NavGroup, type ShellFeatures, type ShellLocation, type ShellRole } from "./navigation.ts";
 import { SchoolNavigation, type ShellLinkProps } from "./SchoolNavigation.tsx";
 import { useBrandAccent } from "./theme.ts";
@@ -146,7 +146,7 @@ const AccountMenu = ({
   };
   const mobile = school.features.mobile;
   const signOut = account.signOut !== undefined ? account.signOut : (
-    <a href="/cdn-cgi/access/logout" className={ITEM_CLASS}>
+    <a href={districtLogoutPath()} className={ITEM_CLASS}>
       <SignOutIcon aria-hidden size={20} />
       Sign out
     </a>
