@@ -1660,6 +1660,13 @@ export function makeOverseerStorage(storage: DurableObjectStorage) {
         primaryKey: "chatId"
       }),
 
+      // An optional first-message title, deferred until the chat is idle. The original prompt
+      // and model credentials stay in their existing stores. A claim survives a reset so an
+      // interrupted title request cannot be billed twice.
+      pendingChatTitles: collection<{
+        chatId: number, promptSequence: number, initiatorUserId: string, claimed?: true,
+      }>()({ primaryKey: "chatId" }),
+
       // Compaction checkpoints, keyed by `chatId.compactedTo` so a chat's checkpoints sort by
       // boundary. A chat keeps every checkpoint it has published, not just the newest: history
       // pages back through them, and a revert across a boundary refolds from the one before it
