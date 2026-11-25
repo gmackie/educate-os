@@ -1,4 +1,5 @@
 import {
+  isRetiredModel,
   modelKind,
   type AdminModelView,
   type AiModelProvider,
@@ -86,8 +87,8 @@ export const allowedModelSuggestions = (
     if (names.prefix === undefined) continue
     for (const model of models) {
       const name = `${names.prefix}${model.id}`
-      if (model.provider !== provider || modelKind(provider, model.id) !== 'language' ||
-        !name.startsWith(names.starts)) continue
+      if (model.provider !== provider || isRetiredModel(provider, model.id) ||
+        modelKind(provider, model.id) !== 'language' || !name.startsWith(names.starts)) continue
       add({ name, description: model.name })
     }
   }

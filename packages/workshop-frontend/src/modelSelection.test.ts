@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { AiChatAuthorInfo } from "@gadgets/workshop-shared/api";
 import { afterEach, describe, expect, it } from "vitest";
-import { NO_AGENT_OPTION_VALUE, getStoredSelectedModel, persistSelectedModel } from "./modelSelection";
+import { NO_AGENT_OPTION_VALUE, getExistingChatModel, getStoredSelectedModel, persistSelectedModel } from "./modelSelection";
 
 const models: AiChatAuthorInfo[] = [
   { type: "agent", id: "sonnet", name: "Sonnet" },
@@ -9,6 +9,14 @@ const models: AiChatAuthorInfo[] = [
 ];
 
 afterEach(() => localStorage.clear());
+
+it("moves a retired model or alias to an offered model and preserves a runnable hidden model", () => {
+  const listed = [...models, { type: "agent" as const, id: "old-alias", name: "Old alias", retired: true as const }];
+  expect(getExistingChatModel("old-alias", listed, "opus")).toBe("opus");
+  expect(getExistingChatModel("hidden", listed, "opus")).toBe("hidden");
+  expect(getExistingChatModel(null, listed, "opus")).toBeNull();
+  expect(getExistingChatModel("old-alias", listed.slice(2), "opus")).toBeNull();
+});
 
 describe("getStoredSelectedModel", () => {
   it("starts on the user's onboarding choice when this browser has saved none", () => {

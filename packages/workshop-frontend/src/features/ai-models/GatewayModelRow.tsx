@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { Badge, Button, Collapsible, Input, Radio, Select } from '@cloudflare/kumo'
-import { COMPACTION_TRIGGER_RATIO, GATEWAY_MODEL_MODES, modelKind } from '@gadgets/workshop-shared/api'
+import { COMPACTION_TRIGGER_RATIO, GATEWAY_MODEL_MODES, isRetiredModel, modelKind } from '@gadgets/workshop-shared/api'
 import type {
   AdminModelView,
   AiModelProvider,
@@ -111,6 +111,7 @@ export const GatewayModelRow = ({
   const stated = statedFacts(model.capabilities)
   // A decision model runs no chat, so the chat-request test and the chat settings don't apply to it.
   const isDecision = modelKind(model.provider, model.id) === 'decision'
+  const retired = isRetiredModel(model.provider, model.id)
   const ownLevel = model.settings?.reasoning
   const levelInEffect = ownLevel ?? defaultReasoning
   const takesLevels = model.reasoningLevels.length > 0
@@ -201,29 +202,33 @@ export const GatewayModelRow = ({
         )}
       </div>
 
-      <Radio.Group<GatewayModelMode>
-        orientation="horizontal"
-        value={model.mode}
-        disabled={busy}
-        onValueChange={onModeChange}
-      >
-        <Radio.Legend className="sr-only">How {model.name} is offered</Radio.Legend>
-        {GATEWAY_MODEL_MODES.map((mode) => (
-          <Radio.Item<GatewayModelMode>
-            key={mode}
-            value={mode}
-            disabled={busy}
-            label={
-              <span title={MODES[mode].meaning}>
-                {MODES[mode].label}
-                {mode === model.defaultMode && <span className="text-kumo-subtle"> (default)</span>}
-              </span>
-            }
-          />
-        ))}
-      </Radio.Group>
+      {retired ? (
+        <p className="text-sm text-kumo-subtle">Retired by the provider</p>
+      ) : (
+        <Radio.Group<GatewayModelMode>
+          orientation="horizontal"
+          value={model.mode}
+          disabled={busy}
+          onValueChange={onModeChange}
+        >
+          <Radio.Legend className="sr-only">How {model.name} is offered</Radio.Legend>
+          {GATEWAY_MODEL_MODES.map((mode) => (
+            <Radio.Item<GatewayModelMode>
+              key={mode}
+              value={mode}
+              disabled={busy}
+              label={
+                <span title={MODES[mode].meaning}>
+                  {MODES[mode].label}
+                  {mode === model.defaultMode && <span className="text-kumo-subtle"> (default)</span>}
+                </span>
+              }
+            />
+          ))}
+        </Radio.Group>
+      )}
 
-      {!isDecision && (
+      {!isDecision && !retired && (
         <GatewayTestButton name={model.name} testing={test?.state === 'testing'} onTest={onTest} />
       )}
 
@@ -243,7 +248,7 @@ export const GatewayModelRow = ({
 
       {/* The test's result brings its own space above it, so this line takes margins in place of
           the row's gap: an empty status then takes no room above the Settings. */}
-      {!isDecision && <div className="-mt-2 min-w-0 basis-full">
+      {!isDecision && !retired && <div className="-mt-2 min-w-0 basis-full">
         <GatewayTestStatus test={test} subject="model" />
         <Collapsible.Root className="mt-2">
           <Collapsible.DefaultTrigger className="w-fit text-sm">

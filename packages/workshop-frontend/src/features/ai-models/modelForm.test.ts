@@ -4,6 +4,7 @@ import { allowedModelSuggestions } from './modelForm'
 describe('allowedModelSuggestions', () => {
   const MODELS = [
     { provider: 'cloudflare' as const, id: '@cf/zai-org/glm-5.2', name: 'GLM 5.2 (Workers AI)' },
+    { provider: 'cloudflare' as const, id: '@cf/zai-org/glm-5.3', name: 'GLM 5.3 (Workers AI)' },
     { provider: 'cloudflare' as const, id: '@cf/cloudflare/clef', name: 'Clef (Workers AI)' },
     { provider: 'cloudflare' as const, id: '@hf/acme/model', name: 'Acme (Workers AI)' },
     { provider: 'openai' as const, id: 'gpt-6-luna', name: 'GPT-6 Luna' },
@@ -17,7 +18,7 @@ describe('allowedModelSuggestions', () => {
         { name: '@cf/*/*', description: 'Every Cloudflare Workers AI model' },
         // Clef is a decision model, which the router never picks, and the router's pool holds
         // only @cf/ Workers AI models.
-        { name: '@cf/zai-org/glm-5.2', description: 'GLM 5.2 (Workers AI)' },
+        { name: '@cf/zai-org/glm-5.3', description: 'GLM 5.3 (Workers AI)' },
         { name: 'openai/*', description: 'Every OpenAI model' },
         { name: 'openai/gpt-6-luna', description: 'GPT-6 Luna' },
         // Anthropic's gateway names differ from its model IDs, and Google is not in the pool.

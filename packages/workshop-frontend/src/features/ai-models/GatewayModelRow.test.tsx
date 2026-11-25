@@ -210,6 +210,17 @@ describe('GatewayModelRow', () => {
     return { onModeChange, onSettingsChange, onTest, onRemove, show }
   }
 
+  it('explains a provider retirement in place of controls to re-enable the model', async () => {
+    await render({ model: {
+      ...SONNET, provider: 'cloudflare', id: '@cf/zai-org/glm-5.2', name: 'GLM 5.2',
+      mode: 'disabled', defaultMode: 'disabled',
+    } }, { collapsed: true })
+    expect(document.body.textContent).toContain('Retired by the provider')
+    expect(document.body.querySelectorAll('[role="radio"]')).toHaveLength(0)
+    expect(buttons()).not.toContain('Test GLM 5.2')
+    expect(buttons()).not.toContain('Settings for GLM 5.2')
+  })
+
   describe('the settings disclosure', () => {
     it('keeps the settings out of the row until it is opened, and puts them away again', async () => {
       await render({ model: SONNET }, { collapsed: true })

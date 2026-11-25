@@ -65,6 +65,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import styles from "./ChatInterface.module.css";
 import {
+  getExistingChatModel,
   getStoredSelectedModel,
   persistSelectedModel,
 } from "./modelSelection";
@@ -77,6 +78,7 @@ import {
   AiChatSubscriber,
   ActionLogEntry,
   AiChatAuthorInfo,
+  type ListedAiModel,
   CapsuleSpecifier,
   AiChatStreamEvent,
   AiToolCall,
@@ -2902,9 +2904,8 @@ function ChatInterface({
   const [processingConnections, setProcessingConnections] = useState<Set<string>>(
     new Set(),
   );
-  const [availableModels, setAvailableModels] = useState<AiChatAuthorInfo[]>(
-    [],
-  );
+  const [listedModels, setListedModels] = useState<ListedAiModel[]>([]);
+  const availableModels = useMemo(() => listedModels.filter(model => !model.retired), [listedModels]);
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
   const [sidebarActiveTab, setSidebarActiveTab] = useState<
     "chat" | "connections"
@@ -3533,9 +3534,9 @@ function ChatInterface({
       setSelectedModel(getStoredSelectedModel(availableModels, preferredModel));
     } else {
       // An existing thread takes its active agent's model, else the one that last spoke.
-      setSelectedModel(chatAgent?.id ?? null);
+      setSelectedModel(getExistingChatModel(chatAgent?.id ?? null, listedModels, preferredModel));
     }
-  }, [selectedChatId, availableModels, chatAgent?.id, preferredModel]);
+  }, [selectedChatId, availableModels, listedModels, chatAgent?.id, preferredModel]);
 
   // Keep the ref in sync with selectedChatId state
   useEffect(() => {
@@ -3995,7 +3996,7 @@ function ChatInterface({
           // This is safe because subscription will catch any new activity
           const [chats, models] = await Promise.all([
             overseer.listChats(),
-            overseer.listModels(),
+            overseer.listModels(true),
           ]);
 
           chats.forEach((chat) => {
@@ -4005,7 +4006,7 @@ function ChatInterface({
           setChatListReady(true);
 
           // The selection follows from the models (see the effect on availableModels).
-          setAvailableModels(models);
+          setListedModels(models);
 
           forceUpdate();
         }
