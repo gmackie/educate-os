@@ -62,12 +62,17 @@ answers `{ "active": false }` for every token, which the district treats as revo
 
 ## Access
 
-Application `EducateOS staging district (staging.educateos.io)` covers the hostname with the owner's
-policy; its audience is the Worker's `CF_ACCESS_AUD`. A bypass application covers
-`staging.educateos.io/mcp`, `/.well-known/oauth-protected-resource`,
-`/.well-known/oauth-protected-resource/mcp` and `/healthz`, so MCP clients reach the district's own
-401 challenge instead of an Access redirect. Both must exist before the first deploy attaches the
-custom domain.
+The district Access application protects `staging.educateos.io/admin` and its descendants,
+including the console's `/admin/api/` requests. Its audience is the district Worker's
+`CF_ACCESS_AUD`. An anonymous `/admin/api/me` request redirects to Cloudflare Access.
+Teacher Studio at `/teach/` redirects to the district's `/auth/login`, and its classroom API
+returns 401 until the teacher has a district session. The separate owner-only management
+application covers every path on `id-stg.educateos.io`.
+
+For a fresh install, protect the whole district hostname until the browser Worker is ready.
+The public protocol application covers `/mcp`, both protected-resource discovery paths,
+`/.well-known/educateos.json` and `/healthz`. After the browser checks above pass, narrow
+the district Access application to `/admin` and keep its audience and policies.
 
 ## Secrets (app `educateos-staging`, stage `staging`)
 
@@ -76,8 +81,10 @@ custom domain.
 | `DISTRICT_CONFIG` | `node packages/educateos-district-worker/scripts/staging-district-config.ts --admin-subject <Access user_uuid> --teacher-subject <staging Nathan user id>`, piped into `FG_APP=educateos-staging forge secret set DISTRICT_CONFIG --stage staging --stdin` |
 | `CF_ACCESS_AUD` | the district application's audience |
 | `CF_ACCESS_ISS` | `https://gmacko.cloudflareaccess.com` |
+| `NATHAN_CLIENT_SECRET` | the dedicated identity Worker's registered confidential client secret for `educateos-web-staging` |
 
-The directory is read on the Durable Object's first start only; `mcp` on every start.
+The Durable Object seeds the directory on its first start. Later starts load `mcp`, apply
+`additionalTrustedIssuers` and process configured `browserAdmissions` against existing principals.
 
 ## ForgeGraph
 
