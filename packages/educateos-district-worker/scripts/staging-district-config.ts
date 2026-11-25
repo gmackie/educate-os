@@ -34,11 +34,13 @@ export interface StagingDistrictConfigInput {
   adminSubject: string;
   /** The test teacher's staging Nathan user id. */
   teacherSubject: string;
+  /** Optional operator-approved mailbox of the existing synthetic teacher. */
+  teacherEmail?: string;
 }
 
 /** The staging district's `DISTRICT_CONFIG`, as a `DistrictWorkerConfig` document. */
 export function stagingDistrictConfig(input: StagingDistrictConfigInput): Record<string, unknown> {
-  for (const [name, value] of Object.entries(input)) {
+  for (const [name, value] of Object.entries({ adminSubject: input.adminSubject, teacherSubject: input.teacherSubject })) {
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(value)) throw new Error(`${name} is not a subject`);
   }
   const districtId = "dst_staging";
@@ -77,17 +79,19 @@ export function stagingDistrictConfig(input: StagingDistrictConfigInput): Record
         { principalId: teacher, role: "teacher", scope: { level: "offering", districtId, schoolId, offeringId }, source: "local-grant" },
       ],
     },
+    additionalTrustedIssuers: [STAGING_ORIGIN + "/api/auth"],
+    ...(input.teacherEmail ? { browserAdmissions: [{ principalId: teacher, email: input.teacherEmail }] } : {}),
     authority: "local",
     mcp: { mode: "nathan", origin: STAGING_ORIGIN, nathanOrigin: STAGING_NATHAN_ORIGIN, allowDrafts: true },
   };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { values } = parseArgs({ options: { "admin-subject": { type: "string" }, "teacher-subject": { type: "string" } } });
+  const { values } = parseArgs({ options: { "admin-subject": { type: "string" }, "teacher-subject": { type: "string" }, "teacher-email": { type: "string" } } });
   if (!values["admin-subject"] || !values["teacher-subject"]) {
     console.error("usage: staging-district-config.ts --admin-subject <Access user_uuid> --teacher-subject <staging Nathan user id>");
     process.exitCode = 2;
   } else {
-    process.stdout.write(JSON.stringify(stagingDistrictConfig({ adminSubject: values["admin-subject"], teacherSubject: values["teacher-subject"] })));
+    process.stdout.write(JSON.stringify(stagingDistrictConfig({ adminSubject: values["admin-subject"], teacherSubject: values["teacher-subject"], ...(values["teacher-email"] ? { teacherEmail: values["teacher-email"] } : {}) })));
   }
 }

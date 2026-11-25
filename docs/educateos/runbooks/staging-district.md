@@ -10,7 +10,42 @@
   district Worker (`educateos-staging-district`) with one hostname and a `NATHAN` binding pinned to
   the staging Nathan application `educateos-staging`.
 - Data: synthetic only. One school, term, course and class; an administrator signed in through
-  Access; a test teacher known only by their staging Nathan user id; two synthetic students.
+  Access, a teacher with an existing shared Nathan MCP identity, and two synthetic students.
+
+## District browser sign-in
+
+EducateOS serves sign-in, email verification, consent, callback and logout on `https://staging.educateos.io`.
+The dedicated Worker `nathan-educateos-stg-auth` owns its private D1 identity store. The public
+OIDC issuer is `https://staging.educateos.io/api/auth`. Its application is `educateos` and its
+confidential client is `educateos-web-staging`. Register the exact product-origin paths
+`/auth/callback`, `/sign-in` (logout return), and `/auth/backchannel-logout` (signed receiver).
+
+1. In the Nathan repository deploy the `educateos-id` staging target `auth` using
+   `deploy/educateos-id/`. Verify the install receipt, confidential client and API resource.
+   Protect every path of `id-stg.educateos.io` with the owner-only Access policy before attaching
+   the management domain. Enroll the management owner through Access and Nathan’s own setup.
+2. Give the district stage its own `NATHAN_CLIENT_SECRET`. The generated Worker config pins
+   `NATHAN_AUTH`, `NATHAN_ACCESS` and `NATHAN_PROVISION` to the dedicated Worker and application.
+   The separate `NATHAN` binding still pins the shared staging MCP application.
+3. For an installed district, add the public browser issuer to `DISTRICT_CONFIG.additionalTrustedIssuers`
+   and set `browserAdmissions` to the operator-approved local principal ID and teacher mailbox.
+   For this fixture, use `prn_staging-teacher`. The seed generator also accepts `--teacher-email`.
+   Store the updated JSON through ForgeGraph stdin. Preserve the existing directory and MCP settings.
+   The district provisions by local principal ID, records Nathan’s returned subject in the live
+   directory, and preserves the original class enrollment. A later unlink stays effective.
+4. Open public access to the exact sign-in and OIDC paths on the district. Check the authorization
+   redirect, callback failure handling and the anonymous district API under the existing Access
+   policy. Then admit normal district browser traffic to the Worker. Keep the administrative
+   Access login available for the existing district operator during enrollment.
+5. Sign in from a fresh browser as the enrolled teacher using the delivered code. Verify Teacher
+   Studio opens the assigned class and refuses district administration. Sign out from the account
+   menu. Verify the old session loses API access and repeat with the emailed link in its initiating
+   browser. Anonymous requests to the identity management host must still redirect to Access.
+
+The district keeps a digest of its eight-hour session cookie. Every request checks Nathan’s
+current app grant and resolves the verified subject to its original, active district principal.
+For rollback restore the district’s whole-host Access policy first, then redeploy the preceding
+district Worker. Retain the dedicated D1, district directory and signing credentials.
 
 ## Staging Nathan (Identity Studio, administrator with passkey step-up)
 

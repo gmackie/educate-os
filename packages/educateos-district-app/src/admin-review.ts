@@ -248,6 +248,8 @@ export const SignInDeployment = z.discriminatedUnion("verifier", [
     /** The Clever district whose Instant Login is accepted behind Access, when there is one. */
     cleverDistrictId: z.string().min(1).max(64).optional(),
   }),
+  /** A product-owned district browser session backed by its dedicated Nathan issuer. */
+  z.strictObject({ verifier: z.literal("nathan-browser"), issuer: z.url() }),
   /** Synthetic sign-ins, as the demo districts have. */
   z.strictObject({ verifier: z.literal("demo") }),
 ]);

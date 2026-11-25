@@ -1,3 +1,4 @@
+import { districtLogoutPath } from "@educateos/shell";
 // Development sign-in: `?token=<a token the harness printed>` signs this tab in. The token moves
 // into sessionStorage and out of the address bar at once, so it never sits in history, a bookmark
 // or a screenshot. Behind Cloudflare Access (main.tsx) no token is taken: Access attaches the
@@ -20,8 +21,8 @@ export const takeSignIn = (location: Location, history: History): string | undef
   return sessionStorage.getItem(TOKEN_KEY) ?? undefined;
 };
 
-/** Where signing out goes behind Access: its logout page, which the app does not serve. Absolute, so the router leaves it to the browser. */
-export const accessLogoutHref = (): string => new URL("/cdn-cgi/access/logout", window.location.origin).href;
+/** The current district's browser sign-out route. Absolute, so the router leaves it to the browser. */
+export const accessLogoutHref = (): string => new URL(districtLogoutPath(), window.location.origin).href;
 
 /** Ends a development sign-in: this tab forgets its token. */
 export const forgetSignIn = (): void => sessionStorage.removeItem(TOKEN_KEY);

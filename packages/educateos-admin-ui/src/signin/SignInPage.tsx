@@ -26,6 +26,12 @@ const deploymentFacts = (deployment: Settings["deployment"]) => {
   if (deployment === undefined) {
     return <Fact term="Verified by">This deployment did not say how it verifies sign-ins.</Fact>;
   }
+  if (deployment.verifier === "nathan-browser") {
+    return <>
+      <Fact term="Verified by">EducateOS verifies the sign-in with Nathan, then checks the district account and current grant on each request.</Fact>
+      <Fact term="Browser issuer"><span className="font-mono">{deployment.issuer}</span></Fact>
+    </>;
+  }
   if (deployment.verifier === "demo") {
     return <Fact term="Verified by">Synthetic sign-ins: this is a demo district, and nobody signs in with a real account.</Fact>;
   }
@@ -52,8 +58,8 @@ export const SignInPage = () => {
       <div className="flex flex-col gap-1">
         <Text as="h2" variant="heading" size="lg">Sign-in</Text>
         <Text variant="secondary">
-          How people sign in to this district, as the district knows it. Read-only: sign-in is set in the district's configuration and its Cloudflare Access application.
-          Multi-factor authentication, session length and which accounts may sign in at all are set in your identity provider and Access, not here.
+          How people sign in to this district, as the district knows it. Sign-in is set in the district’s deployment configuration.
+          Your identity provider manages authentication factors and account eligibility.
         </Text>
       </div>
       <LoadState loaded={settings} what="the sign-in settings" onRetry={settings.reload}>

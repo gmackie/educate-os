@@ -134,6 +134,14 @@ declare namespace Cloudflare {
      * off; set, a district administrator must still turn it on.
      */
     PRODUCT_ANALYTICS?: string;
+    /** The canonical product origin and confidential client for this district's dedicated browser issuer. */
+    DISTRICT_BROWSER_ORIGIN?: string;
+    NATHAN_CLIENT_ID?: string;
+    NATHAN_CLIENT_SECRET?: string;
+    NATHAN_AUTH?: import("./district-browser.ts").DistrictBrowserOptions["auth"];
+    NATHAN_ACCESS?: import("./district-browser.ts").DistrictBrowserOptions["access"];
+    NATHAN_PROVISION?: import("./district-browser.ts").DistrictBrowserOptions["provision"];
+    ASSETS?: Fetcher;
     /** Optional same-account service binding to Nathan's `NathanVerifier` entrypoint (NATH-14, ADR-0017). */
     NATHAN?: import("@educateos/external-mcp/nathan-auth").NathanMcpBinding;
     /**

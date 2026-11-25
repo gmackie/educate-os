@@ -391,6 +391,8 @@ export interface DemoDistrictDeployment {
    * live grants over the binding rather than `POST /mcp-oauth/grant`. Absent, no binding.
    */
   nathanBinding?: { service: string; applicationId: string };
+  /** Dedicated customer authentication, provisioning and live grants for the browser client. */
+  browserNathan?: { service: string; applicationId: string; clientId: string };
   /**
    * `LTI_PLATFORM=on` (SCHO-179, ADR-0018 phase 3): the district also runs the LTI Platform, hosting
    * third-party tools at `/lti/platform/`, with its issuer the district's own origin
@@ -458,7 +460,7 @@ export function buildDemoDistrictConfigs({
       // No router in front: the district answers /ai itself, so the Worker runs first for it.
       asDistrict(config, [district.hostname], {
         AI_DEMO_URL: district.oneOrigin.aiDemoUrl,
-        SCHOOL_MANIFEST: schoolManifestVar(`https://${district.hostname}`, false),
+        SCHOOL_MANIFEST: schoolManifestVar(`https://${district.hostname}`, false, district.browserNathan ? [{ id: "email", label: "Email" }] : undefined),
         ...marketplace,
       }, { extraRoutes: AI_DISABLED_ROUTES });
     } else {
@@ -469,6 +471,15 @@ export function buildDemoDistrictConfigs({
         binding: "NATHAN", service: district.nathanBinding.service, entrypoint: "NathanVerifier",
         props: { applicationId: district.nathanBinding.applicationId },
       }];
+    }
+    if (district.browserNathan) {
+      const { applicationId, service, clientId } = district.browserNathan;
+      if (!config.assets) throw new Error("Browser sign-in needs a district with UI assets");
+      config.assets = { ...config.assets, binding: "ASSETS", run_worker_first: true };
+      config.vars = { ...config.vars, DISTRICT_BROWSER_ORIGIN: `https://${district.hostname}`, NATHAN_CLIENT_ID: clientId };
+      const entrypoints = { NATHAN_AUTH: "NathanAppAuth", NATHAN_ACCESS: "NathanVerifier", NATHAN_PROVISION: "NathanAppProvisioner" };
+      config.services = [...config.services ?? [], ...Object.entries(entrypoints).map(([binding, entrypoint]) =>
+        ({ binding, service, entrypoint, props: { applicationId } }))];
     }
     configs.set(district.slug, config);
   }

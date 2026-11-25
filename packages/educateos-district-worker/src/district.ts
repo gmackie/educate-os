@@ -46,6 +46,8 @@ import { clever, googleclassroom } from "@educateos/integrations";
 import { durableDistrictStores, type DistrictSqlStorage } from "@educateos/district-app/durable-stores";
 import { createSchoolToolService, type SchoolToolService } from "@educateos/gatekeeper";
 import { accessAudiences, accessRequestVerifier } from "./access.ts";
+import { browserSessionToken } from "./browser-auth.ts";
+import { districtBrowser, type DistrictBrowserOptions } from "./district-browser.ts";
 import { composeRequestVerifiers, nathanRequestVerifier } from "./nathan.ts";
 import { readDistrictWorkerConfig, type DistrictWorkerConfig } from "./config.ts";
 import { ReleaseTrust } from "@educateos/releases";
@@ -77,6 +79,8 @@ export interface District {
   lti: DistrictLti | undefined;
   /** Who a Workshop sign-in is, for the Workshop's `PRINCIPAL_RESOLVER` (SCHO-259). */
   principals: DistrictPrincipals;
+  /** The product-owned browser sign-in and its active district sessions, on opted-in installations. */
+  browser?: ReturnType<typeof districtBrowser>;
   /** The organization MCP endpoint and its RFC 9728 metadata, when `DISTRICT_CONFIG.mcp` turns it on (SCHO-174). */
   mcp: { fetch(request: Request): Promise<Response> } | undefined;
   /** The demo showcase's administrators' routes, on a demo district only (SCHO-326, see showcase.ts). */
@@ -184,6 +188,8 @@ export interface DistrictSettings {
 
 /** What a district reaches outside its storage. */
 export interface DistrictSeams {
+  /** Dedicated Nathan bindings for a product-owned browser session. */
+  browser?: DistrictBrowserOptions;
   /** Installer-owned model and mandatory screening bindings. */
   plannerRuntime?: (policy: () => DistrictWorkerConfig["plannerAi"], table: DurableObjectRecordTable, subject: { districtId: DistrictWorkerConfig["directory"]["district"]["id"]; lifecycle: ReturnType<typeof durableDistrictStores>["studentLearningLifecycle"] }) => DistrictAppOptions["plannerAi"];
   /** Installer-provided release verification binding; no caller-supplied URL or publisher. */
@@ -460,10 +466,13 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
       ...(seams.nathanKeys === undefined ? {} : { keys: seams.nathanKeys }),
       onVerified: bootstrapSignIn,
     });
-  if (accessVerifier === undefined && nathanVerifier === undefined) {
+  const browser = seams.browser && districtBrowser(seams.browser, stores.directory, storage, config.browserAdmissions ?? []);
+  if (accessVerifier === undefined && nathanVerifier === undefined && browser === undefined) {
     throw new Error("Cloudflare Access issuer and audience must both be configured (or configure DISTRICT_CONFIG.nathanAuth).");
   }
-  const verifyRequest = composeRequestVerifiers(accessVerifier, nathanVerifier);
+  const verifyAssertion = composeRequestVerifiers(accessVerifier, nathanVerifier);
+  const verifyRequest = (request: Request) => browser && browserSessionToken(request)
+    ? browser.verify(request) : verifyAssertion(request);
   const authority = authorityFor(config.authority);
   const marketplaceTrust = readMarketplaceTrust(settings.marketplaceTrust);
   const courseLibraryTrust = readCourseLibraryTrust(settings.courseLibraryTrust);
@@ -494,7 +503,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     plannerAi: seams.plannerRuntime?.(() => readDistrictWorkerConfig(settings.config).plannerAi, runtimeTable, { districtId: config.directory.district.id, lifecycle: stores.studentLearningLifecycle }),
     // IT review (SCHO-376): how sign-ins are verified, for the console's read-only settings. The
     // audience tags themselves are not passed, only how many there are.
-    signIn: {
+    signIn: seams.browser ? { verifier: "nathan-browser", issuer: seams.browser.origin + "/api/auth" } : {
       verifier: "cloudflare-access",
       teamDomain: settings.accessIssuer ?? config.nathanAuth?.issuer ?? config.nathanAuth?.nathanOrigin ?? "",
       applications: audiences.length,
@@ -664,6 +673,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
   return {
     app,
     tools,
+    ...(browser ? { browser } : {}),
     lti,
     principals,
     decisionLedger: config.decisionLedger === undefined || stores.decisionLedger === undefined ? undefined : districtDecisionLedger(stores.decisionLedger, config.decisionLedger, {
