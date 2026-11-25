@@ -29,6 +29,7 @@ import type { SchoolToolListing, SchoolToolOutcome, ToolDecisionOutcome } from "
 import { configuredDistrictId, MCP_PATHS } from "./district.ts";
 import { readDistrictWorkerConfig } from "./config.ts";
 import { browserSessionToken, isBrowserAuthPath } from "./browser-auth.ts";
+import { ACCESS_ASSERTION_HEADER } from "./access.ts";
 import { SCHOOL_MANIFEST_PATH, serveSchoolManifest } from "./school-manifest.ts";
 import { aiDisabledResponse, isAiPath } from "./ai-disabled.ts";
 import { inJurisdiction, readDataJurisdiction } from "./jurisdiction.ts";
@@ -233,7 +234,19 @@ export default {
    * static assets in front of this handler.
    */
   async fetch(request, env, ctx): Promise<Response> {
-    const { pathname } = new URL(request.url);
+    const url = new URL(request.url);
+    const { pathname } = url;
+    if (env.DISTRICT_BROWSER_ORIGIN && pathname.startsWith("/admin/api/")) {
+      if (url.origin !== env.DISTRICT_BROWSER_ORIGIN) return new Response(null, { status: 404 });
+      if (request.method !== "GET" && request.method !== "HEAD" && request.headers.get("origin") !== url.origin) {
+        return new Response(null, { status: 403 });
+      }
+      const district = districtObject(env, ctx.exports);
+      if (!request.headers.has(ACCESS_ASSERTION_HEADER) || !await district.authenticate(request)) return new Response(null, { status: 401 });
+      url.pathname = pathname.slice("/admin".length);
+      if (isBrowserAuthPath(url.pathname)) return new Response(null, { status: 404 });
+      return district.fetch(new Request(url, request));
+    }
     if (env.DISTRICT_BROWSER_ORIGIN && isBrowserAuthPath(pathname)) {
       if (new URL(request.url).origin !== env.DISTRICT_BROWSER_ORIGIN) return new Response(null, { status: 404 });
       return districtObject(env, ctx.exports).fetch(request);
@@ -272,20 +285,17 @@ export default {
     const session = browserSessionToken(request);
     // Keep the enrolled administrator's existing Access login during staging enrollment.
     // A teacher carrying a district session is always resolved as that teacher.
-    if (!session && (pathname === "/admin" || pathname.startsWith("/admin/")) &&
-        request.headers.has("cf-access-jwt-assertion") && await district.authenticate(request)) {
-      const page = new Response(asset.body, asset);
-      page.headers.set("cache-control", "private, no-store");
-      return page;
-    }
-    if (!session || !await district.hasBrowserSession(request)) {
+    const accessAdmin = !session && (pathname === "/admin" || pathname.startsWith("/admin/")) &&
+      request.headers.has(ACCESS_ASSERTION_HEADER) && await district.authenticate(request);
+    if (!accessAdmin && (!session || !await district.hasBrowserSession(request))) {
       await asset.body?.cancel();
       const login = new URL("/auth/login", env.DISTRICT_BROWSER_ORIGIN);
       login.searchParams.set("next", pathname + new URL(request.url).search);
       return new Response(null, { status: 303, headers: { location: login.href, "cache-control": "private, no-store" } });
     }
     const transformed = new HTMLRewriter().on("head", { element(head) {
-      head.append('<meta name="educateos-logout" content="/auth/logout">', { html: true });
+      head.append(accessAdmin ? '<meta name="educateos-access-api" content="/admin">' :
+        '<meta name="educateos-logout" content="/auth/logout">', { html: true });
     } }).transform(asset);
     const page = new Response(transformed.body, transformed);
     page.headers.set("cache-control", "private, no-store");
