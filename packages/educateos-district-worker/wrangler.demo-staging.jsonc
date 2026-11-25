@@ -20,7 +20,9 @@
     "DATA_JURISDICTIONS_SUPPORTED": "us",
     "LTI_TOOL_ORIGIN": "https://staging.educateos.io",
     "AI_DEMO_URL": "https://northfield.educateos.io/ai/",
-    "SCHOOL_MANIFEST": "{\"origin\":\"https://staging.educateos.io\",\"features\":{\"ai\":false}}"
+    "SCHOOL_MANIFEST": "{\"origin\":\"https://staging.educateos.io\",\"signIn\":[{\"id\":\"email\",\"label\":\"Email\"}],\"features\":{\"ai\":false}}",
+    "DISTRICT_BROWSER_ORIGIN": "https://staging.educateos.io",
+    "NATHAN_CLIENT_ID": "educateos-web-staging"
   },
   "triggers": {
     "crons": [
@@ -52,21 +54,8 @@
   "assets": {
     "directory": "./dist/ui",
     "not_found_handling": "single-page-application",
-    "run_worker_first": [
-      "/api/*",
-      "/healthz",
-      "/lti/*",
-      "/.well-known/educateos.json",
-      "/connect-phone",
-      "/mcp",
-      "/.well-known/oauth-protected-resource",
-      "/.well-known/oauth-protected-resource/mcp",
-      "/.well-known/oauth-authorization-server",
-      "/.well-known/jwks.json",
-      "/oauth/*",
-      "/ai",
-      "/ai/*"
-    ]
+    "run_worker_first": true,
+    "binding": "ASSETS"
   },
   "services": [
     {
@@ -75,6 +64,30 @@
       "entrypoint": "NathanVerifier",
       "props": {
         "applicationId": "educateos-staging"
+      }
+    },
+    {
+      "binding": "NATHAN_AUTH",
+      "service": "nathan-educateos-stg-auth",
+      "entrypoint": "NathanAppAuth",
+      "props": {
+        "applicationId": "educateos"
+      }
+    },
+    {
+      "binding": "NATHAN_ACCESS",
+      "service": "nathan-educateos-stg-auth",
+      "entrypoint": "NathanVerifier",
+      "props": {
+        "applicationId": "educateos"
+      }
+    },
+    {
+      "binding": "NATHAN_PROVISION",
+      "service": "nathan-educateos-stg-auth",
+      "entrypoint": "NathanAppProvisioner",
+      "props": {
+        "applicationId": "educateos"
       }
     }
   ]

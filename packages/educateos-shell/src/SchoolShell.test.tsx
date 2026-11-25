@@ -119,6 +119,18 @@ describe("SchoolShell on a wide screen", () => {
     expect(document.activeElement).toBe(account);
   });
 
+  it("uses the dedicated sign-out when the district serves a Nathan session", async () => {
+    const mode = document.createElement("meta");
+    mode.name = "educateos-logout";
+    mode.content = "/auth/logout";
+    document.head.append(mode);
+    try {
+      const { user } = render();
+      await user.click(screen.getByRole("button", { name: /Ava Chen/ }));
+      expect(screen.getByRole("link", { name: "Sign out" }).getAttribute("href")).toBe("/auth/logout");
+    } finally { mode.remove(); }
+  });
+
   it("offers phone pairing only where the district has the mobile app", async () => {
     const { user } = render({ school: { ...NORTHFIELD, features: { ...NORTHFIELD.features, mobile: false } } });
     await user.click(screen.getByRole("button", { name: /Ava Chen/ }));

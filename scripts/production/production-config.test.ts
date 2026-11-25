@@ -209,6 +209,7 @@ test("the district Worker has its own custom domains, serves the UIs as assets a
   // It is Northfield's demo district, so it may seed the showcase (SCHO-326), and its course
   // library imports the educateos.io reference courses (SCHO-331), and it may count visits (SCHO-350).
   assert.deepEqual(district.vars, {
+    DATA_JURISDICTIONS_SUPPORTED: "us",
     HALL_MONITOR_ISSUER: "educateos", HALL_MONITOR_AUDIENCE: "hall-monitor", DEMO_SHOWCASE: "northfield", COURSE_LIBRARY_TRUST: EDUCATEOS_COURSE_LIBRARY_TRUST, LTI_TOOL_ORIGIN: "https://district.schoolos.gmac.io",
     // The analytics service an administrator may turn on (SCHO-350); off until one does.
     PRODUCT_ANALYTICS: DEMO_PRODUCT_ANALYTICS,
@@ -388,6 +389,7 @@ test("deploys five demo districts beside northfield, each its own Worker at its 
     // On one origin (DEMO_DISTRICTS_ONE_ORIGIN): its manifest, without AI, and Northfield's /ai to
     // link to; and the demo release keys it verifies marketplace listings against (SCHO-209).
     assert.deepEqual(config.vars, {
+      DATA_JURISDICTIONS_SUPPORTED: "us",
       LTI_TOOL_ORIGIN: `https://${slug}.educateos.io`,
       AI_DEMO_URL: AI_DEMO_URL,
       SCHOOL_MANIFEST: JSON.stringify({ origin: `https://${slug}.educateos.io`, features: { ai: false } }),
@@ -511,6 +513,7 @@ test("one origin: the district Worker gives up its hostnames, keeps its name, LT
   assert.equal(district.workers_dev, false);
   assert.deepEqual(district.assets, configFor(build(), DISTRICT_PACKAGE).assets);
   assert.deepEqual(district.vars, {
+    DATA_JURISDICTIONS_SUPPORTED: "us",
     HALL_MONITOR_ISSUER: "educateos",
     HALL_MONITOR_AUDIENCE: "hall-monitor",
     DEMO_SHOWCASE: "northfield",
@@ -558,6 +561,7 @@ test("one origin: a demo district answers /ai itself, linking to Northfield, and
     assert.deepEqual(config.assets?.run_worker_first,
         ["/api/*", "/healthz", "/lti/*", "/.well-known/educateos.json", "/connect-phone", "/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server", "/.well-known/jwks.json", "/oauth/*", "/ai", "/ai/*"]);
     assert.deepEqual(config.vars, {
+      DATA_JURISDICTIONS_SUPPORTED: "us",
       LTI_TOOL_ORIGIN: `https://${slug}.educateos.io`,
       AI_DEMO_URL,
       SCHOOL_MANIFEST: JSON.stringify({ origin: `https://${slug}.educateos.io`, features: { ai: false } }),
@@ -568,6 +572,7 @@ test("one origin: a demo district answers /ai itself, linking to Northfield, and
       DEMO_SHOWCASE: "northfield",
       // The analytics service an administrator may turn on (SCHO-350); off until one does.
       PRODUCT_ANALYTICS: DEMO_PRODUCT_ANALYTICS,
+      ...slug === "riverbend" ? { LTI_PLATFORM: "on" } : {},
     });
     const { assets: _a, vars: _v, ...rest } = config;
     const { assets: _b, vars: _w, ...restBefore } = before;
@@ -653,6 +658,13 @@ test("deploys the staging district with a NATHAN binding pinned to its Nathan ap
   assert.deepEqual(config.services?.filter((s) => s.binding === "NATHAN"), [{
     binding: "NATHAN", service: STAGING_NATHAN_SERVICE, entrypoint: "NathanVerifier", props: { applicationId: STAGING_NATHAN_APPLICATION },
   }]);
+  const webBindings = config.services?.filter(s => s.binding !== "NATHAN");
+  assert.deepEqual(webBindings?.map(s => [s.binding, s.entrypoint]), [
+    ["NATHAN_AUTH", "NathanAppAuth"], ["NATHAN_ACCESS", "NathanVerifier"], ["NATHAN_PROVISION", "NathanAppProvisioner"],
+  ]);
+  assert.ok(webBindings?.every(s => s.service === "nathan-educateos-stg-auth" && s.props?.applicationId === "educateos"));
+  assert.equal(config.assets?.binding, "ASSETS");
+  assert.equal(config.assets?.run_worker_first, true);
   for (const name of ["DEMO_SHOWCASE", "PRODUCT_ANALYTICS", "MARKETPLACE_TRUST", "COURSE_LIBRARY_TRUST"]) {
     assert.equal((config.vars as Record<string, unknown> | undefined)?.[name], undefined, `staging sets ${name}`);
   }

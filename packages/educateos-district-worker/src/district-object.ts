@@ -1,3 +1,4 @@
+import { isBrowserAuthPath } from "./browser-auth.ts";
 import type { AccountOwnerTicket } from "./account-owner.ts";
 import { districtPlannerRuntime } from "./planner-runtime.ts";
 import type { GadgetAssessmentResponse } from "@educateos/district-app";
@@ -233,8 +234,11 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
     // Point-in-time recovery (SCHO-373) runs before the application starts, so a district that no
     // longer starts can still be restored. 404 unless the Worker has a RECOVERY_TOKEN.
     if (new URL(request.url).pathname.startsWith(RECOVERY_PREFIX)) return this.#serveRecovery(request);
-    const { app, lti, mcp, showcase, demoOperator, clr } = await this.#boot();
+    const { app, lti, mcp, showcase, demoOperator, clr, browser } = await this.#boot();
     const { pathname } = new URL(request.url);
+    if (this.env.DISTRICT_BROWSER_ORIGIN && isBrowserAuthPath(pathname)) {
+      return (await browser?.fetch(request)) ?? new Response(null, { status: 503, headers: { "cache-control": "no-store" } });
+    }
     // The CLR issuer's public verification documents (ADR-0009): 404 unless the district has an issuer.
     if (CLR_PATHS.includes(pathname)) {
       const served = await clr?.serve(request);
@@ -289,6 +293,11 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
   /** The profile-free directory the AI call guard's ledger resolves funding against. */
   async ledgerDirectory(): Promise<DistrictDirectorySnapshot> {
     return (await this.#boot()).app.guardDirectory.ledgerDirectory();
+  }
+
+  /** Verifies only the dedicated session before serving a district app page. */
+  async hasBrowserSession(request: Request): Promise<boolean> {
+    return !!(await (await this.#boot()).browser?.verify(request));
   }
 
   /** The principal a browser request is signed in as, for the EducateOS gatekeeper. */
@@ -388,7 +397,7 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
    * schedule runs nothing.
    */
   async runScheduled(cron: string): Promise<void> {
-    const { app, decisionLedger } = await this.#boot();
+    const { app, decisionLedger, browser } = await this.#boot();
     const log = logger.with({ districtId: app.districtId });
     const job = jobForCron(cron);
     if (job === undefined) {
@@ -399,6 +408,7 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
       log.info("a scheduled district job ran", { event: "district.cron.digest", ...await app.communication.runWeeklyDigest() });
       return;
     }
+    if (browser) await browser.admit();
     // The roster sync runs whether or not the notification sweep did: neither failure costs the other.
     try {
       log.info("a scheduled district job ran", { event: "district.cron.notifications", ...await app.communication.runNotificationJob() });
@@ -559,11 +569,17 @@ export class DistrictObject extends DurableObject<Cloudflare.Env> {
         ...(keys === undefined ? {} : { accessKeys: keys }),
         ...(mcpKeys === undefined ? {} : { mcpKeys }),
         ...(sendEmail === undefined ? {} : { sendEmail }),
+        ...(this.env.DISTRICT_BROWSER_ORIGIN && this.env.NATHAN_CLIENT_ID && this.env.NATHAN_CLIENT_SECRET &&
+            this.env.NATHAN_AUTH && this.env.NATHAN_ACCESS && this.env.NATHAN_PROVISION ? { browser: {
+          origin: this.env.DISTRICT_BROWSER_ORIGIN, clientId: this.env.NATHAN_CLIENT_ID, clientSecret: this.env.NATHAN_CLIENT_SECRET,
+          auth: this.env.NATHAN_AUTH, access: this.env.NATHAN_ACCESS, provision: this.env.NATHAN_PROVISION,
+        } } : {}),
         ...(this.env.NATHAN === undefined ? {} : { nathanBinding: this.env.NATHAN }),
         ...(this.env.GATEKEEPER === undefined ? {} : { gatekeeperFetch: (input: RequestInfo | URL, init?: RequestInit) => this.env.GATEKEEPER!.fetch(new Request(input, init)) }),
         ...(this.env.DECISION_ANCHOR === undefined ? {} : { decisionAnchorFetch: (input: RequestInfo | URL, init?: RequestInit) => this.env.DECISION_ANCHOR!.fetch(new Request(input, init)) }),
       },
     );
+    if (district.browser) this.ctx.waitUntil(district.browser.admit());
     logger.with({ districtId: district.app.districtId }).info("the district started", { event: "district.started" });
     return district;
   }

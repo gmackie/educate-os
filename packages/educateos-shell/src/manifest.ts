@@ -220,3 +220,9 @@ export const useSchoolManifest = (options: { url?: string; fetch?: FetchLike } =
     () => entry.state,
   );
 };
+
+/** The district Worker marks HTML served to dedicated browser sessions with its local sign-out route. */
+export function districtLogoutPath(): string {
+  return typeof document !== "undefined" && document.querySelector('meta[name="educateos-logout"]')?.getAttribute("content") === "/auth/logout"
+    ? "/auth/logout" : "/cdn-cgi/access/logout";
+}

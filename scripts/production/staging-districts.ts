@@ -24,5 +24,6 @@ export const STAGING_DISTRICT_DEPLOYMENTS: readonly DemoDistrictDeployment[] = [
   accountId: OWNER_ACCOUNT,
   hostname: "staging.educateos.io",
   oneOrigin: { enabled: true, aiDemoUrl: AI_DEMO_URL },
+  browserNathan: { service: "nathan-educateos-stg-auth", applicationId: "educateos", clientId: "educateos-web-staging" },
   nathanBinding: { service: STAGING_NATHAN_SERVICE, applicationId: STAGING_NATHAN_APPLICATION },
 }];
