@@ -38,6 +38,11 @@ describe("AiGatewayConfig quick model", () => {
     expect(new AiGatewayConfig(env({ ...base, CF_AI_GATEWAY_QUICK_MODEL: "  " })).getQuickModelConfig()?.model)
       .toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
   });
+
+  it("falls back if the configured quick model is retired", () => {
+    const config = new AiGatewayConfig(env({ ...base, CF_AI_GATEWAY_QUICK_MODEL: "@cf/zai-org/glm-5.2" }));
+    expect(config.getQuickModelConfig()?.model).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+  });
 });
 
 describe("AiGatewayConfig transport selection", () => {
@@ -427,7 +432,9 @@ describe("GatewayModels", () => {
 
       // The list is kept as stored, but the pool keeps only the enabled providers' models: openai
       // was turned off since the list named it, and Workers AI models carry their own prefix.
-      const settings = { allowedModels: ["anthropic/*", "openai/gpt-6-luna", "@cf/*/*"] };
+      const settings = {
+        allowedModels: ["anthropic/*", "openai/gpt-6-luna", "@cf/*/*", "@cf/zai-org/glm-5.2"],
+      };
       const listed = gatewayModels({ modelSettings: { "cloudflare/auto": settings } },
           "anthropic,cloudflare,cloudflare-auto-router");
       expect(listed.get("cloudflare/auto")?.settings).toStrictEqual(settings);

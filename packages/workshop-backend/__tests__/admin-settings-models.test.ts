@@ -69,6 +69,23 @@ function adminSettings(vars: object = GATEWAY, name = `admin-settings-models-${+
 }
 
 describe("AdminSettings gateway model modes", () => {
+  it("shows a previously enabled retired model as disabled and refuses to reactivate it", async () => {
+    const { inDo, stored, put } = adminSettings();
+    const id = "@cf/zai-org/glm-5.2";
+    await inDo(admin => admin.updateAdminConfig({ modelModes: { [id]: "enabled" } }, ACTOR));
+    const view = await inDo(admin => admin.getSettings("admin"));
+    expect(view.gatewayModels!.models.find(model => model.id === id)).toMatchObject({
+      mode: "disabled", defaultMode: "disabled",
+    });
+    put.mockClear();
+    for (const mode of ["enabled", "hidden"] as const) {
+      await expect(inDo(admin => admin.setGatewayModelMode(id, mode, ACTOR))).rejects.toThrow(/retired/i);
+    }
+    expect(put).not.toHaveBeenCalled();
+    await inDo(admin => admin.setGatewayModelMode(id, "disabled", ACTOR));
+    expect((await stored()).modelModes).toEqual({});
+  });
+
   it("stores an override, and mirrors it to KV", async () => {
     const { inDo, stored, put, mirror } = adminSettings();
     await inDo(admin => admin.setGatewayModelMode("claude-fable-5-1", "disabled", ACTOR));
@@ -1442,8 +1459,7 @@ const asked = ({ body }: { body: Record<string, unknown> }) => {
 };
 
 describe("AdminSettings.testGatewayModel", () => {
-  const GLM = "@cf/zai-org/glm-5.2";
-  const KIMI = "@cf/moonshotai/kimi-k2.7-code";
+  const GLM = "@cf/zai-org/glm-5.3";
   const OPUS = "claude-opus-5-5";
   const SONNET_5 = "claude-sonnet-5";
   const EVERY_PROVIDER = { CF_AI_GATEWAY_PROVIDERS: "anthropic,openai,cloudflare" };
@@ -1484,6 +1500,15 @@ describe("AdminSettings.testGatewayModel", () => {
     expect(entries).toEqual([{ ...LOGGED, modelId: GLM, outcome: "ok" }]);
     expect(await inDo(admin => admin.getAdminConfig())).toStrictEqual(before);
     expect(put).not.toHaveBeenCalled();
+  });
+
+  it("reports a retired provider model without spending a test request", async () => {
+    const { testModel, requests } = tested(answered);
+    const id = "@cf/zai-org/glm-5.2";
+    const { result, entries } = await testModel(id);
+    expect(result).toMatchObject({ model: id, ok: false, message: expect.stringMatching(/retired/i) });
+    expect(requests).toHaveLength(0);
+    expect(entries).toEqual([{ ...LOGGED, modelId: id, outcome: "error" }]);
   });
 
   // The settings are read from the object's own storage: the KV mirror of these tests is empty.
@@ -1557,17 +1582,17 @@ describe("AdminSettings.testGatewayModel", () => {
     }, ACTOR));
     expect(await sent("@cf/test/short")).toEqual({ cap: 1000 });
     // Workers AI's own models answer with up to 32,768 tokens.
-    expect(await sent(KIMI)).toEqual({ cap: 2048 });
+    expect(await sent(GLM)).toEqual({ cap: 2048 });
   });
 
   it("tests a model that is hidden or disabled, and leaves it so", async () => {
     const { sent, inDo, stored, put } = answering();
     await inDo(admin => admin.setGatewayModelMode(GLM, "disabled", ACTOR));
-    await inDo(admin => admin.setGatewayModelMode(KIMI, "hidden", ACTOR));
+    await inDo(admin => admin.setGatewayModelMode(DEEPSEEK_FLASH, "hidden", ACTOR));
     put.mockClear();
     expect(await sent(GLM)).toEqual({ cap: 2048 });
-    expect(await sent(KIMI)).toEqual({ cap: 2048 });
-    expect((await stored()).modelModes).toEqual({ [GLM]: "disabled", [KIMI]: "hidden" });
+    expect(await sent(DEEPSEEK_FLASH)).toEqual({ cap: 2048, thinking: "disabled" });
+    expect((await stored()).modelModes).toEqual({ [GLM]: "disabled", [DEEPSEEK_FLASH]: "hidden" });
     expect(put).not.toHaveBeenCalled();
   });
 

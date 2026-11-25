@@ -4,7 +4,7 @@ import {
 import type { WorkshopCapabilityScope, WorkshopAuthoringTarget, WorkshopAuthoringCapability } from "@gadgets/workshop-shared/capability-policy";
 import { RpcStub } from "capnweb";
 import type { ChatReadState, ChatTimelineHead, UnreadStateScope, UnreadStateSubscriber, UserUnreadState, UnreadThread, UserUnreadSummary, WorkspaceUnreadSummary } from "@gadgets/workshop-shared/api";
-import { WorkspaceMetadataWithTimestamps, AiChatAuthorInfo, AiModelConfig, RedactedAiModelConfig, ModelKind, modelKind, CollaboratorRole, ConnectedAccountsSubscriber, ConnectedAccountsFilter, GatekeeperVendorFilter, WorkspaceMetadata, BlueprintMetadata, BlueprintLibrarySummary, BlueprintSource, BlueprintUserSummary, BLUEPRINT_SCREENSHOT_R2_PREFIX, GatekeeperVendorInfo, OutputSummary, ListOutputsResult, AUTH_ERROR_CODES, createAuthError, ConnectFlowStart, validateCommitEmail, NotificationSubscriber, NotificationMute, UserNotification, type DeviceSessionHandoffStart, type WebPushSubscription, type ExternalWorkspaceRequest } from '@gadgets/workshop-shared/api';
+import { WorkspaceMetadataWithTimestamps, AiChatAuthorInfo, type ListedAiModel, AiModelConfig, RedactedAiModelConfig, ModelKind, isRetiredModel, modelKind, CollaboratorRole, ConnectedAccountsSubscriber, ConnectedAccountsFilter, GatekeeperVendorFilter, WorkspaceMetadata, BlueprintMetadata, BlueprintLibrarySummary, BlueprintSource, BlueprintUserSummary, BLUEPRINT_SCREENSHOT_R2_PREFIX, GatekeeperVendorInfo, OutputSummary, ListOutputsResult, AUTH_ERROR_CODES, createAuthError, ConnectFlowStart, validateCommitEmail, NotificationSubscriber, NotificationMute, UserNotification, type DeviceSessionHandoffStart, type WebPushSubscription, type ExternalWorkspaceRequest } from '@gadgets/workshop-shared/api';
 import { ActionDescription, Gatekeeper, GatekeeperUser, GatekeeperUserVerifier, GatekeeperVendor, AccountDescription, VendorDescription, GatekeeperConnectCallback, ConnectHandoff, SupportedResource, ResourceConfiguratorFrame, AppUiContext, GatekeeperAppNavEntry, GatekeeperUiFrame, GatekeeperUserSelection, GatekeeperUserSelectionExchange, RedeemedGatekeeperUserSelection, sanitizeGatekeeperAppNav } from "@gadgets/workshop-shared/gatekeeper";
 import {
   shouldAutoProvisionAccount, ambientGatekeeperMode, offeredDescription, provisionsAccounts,
@@ -28,7 +28,7 @@ import {
 } from "./auth/principal-sign-in.js";
 import { createWorkshopLogger } from "./observability";
 import { isLoopLimitError } from "./do-retry";
-import { getGatewayModels, type GatewayModels } from "./ai-gateway.js";
+import { getGatewayModels, refuseRetiredModel, type GatewayModels } from "./ai-gateway.js";
 import { utcDayKey, nextUtcMidnightIso, DailyQuotaResult } from "./ai-gateway-billing/limits/config.js";
 import { isCloudflareLimitsEnabled } from "./ai-gateway-billing/config.js";
 import type { AdminSettings } from "./admin-settings.js";
@@ -1544,26 +1544,25 @@ export class UserDurableObject extends DurableObject<Cloudflare.Env> {
     this.storage.profile.put(profile);
   }
 
-  async listModels(kind: ModelKind = "language"): Promise<AiChatAuthorInfo[]> {
-    return this.#listModels(await getGatewayModels(this.env), kind);
+  async listModels(kind: ModelKind = "language", includeRetired = false): Promise<ListedAiModel[]> {
+    return this.#listModels(await getGatewayModels(this.env), kind, includeRetired);
   }
 
-  #listModels(models: GatewayModels | null, kind: ModelKind): AiChatAuthorInfo[] {
-    let result: AiChatAuthorInfo[] = [];
+  #listModels(models: GatewayModels | null, kind: ModelKind, includeRetired = false): ListedAiModel[] {
+    let result: ListedAiModel[] = [];
 
     // When AI Gateway mode is active, include the gateway models the deployment offers.
     if (models) {
-      result.push(...models.list(kind));
+      result.push(...models.list(kind, includeRetired));
     }
 
     // Also include user-configured models, where users may add their own, skipping any that a
     // gateway model shadows, whatever its mode (see #resolveModel()).
     if (models && !models.userModels) return result;
     for (let model of this.storage.aiModels.list()) {
-      if (!models?.get(model.profile.id) &&
-          modelKind(model.config.provider, model.config.model) === kind) {
-        result.push(model.profile);
-      }
+      if (models?.get(model.profile.id) || modelKind(model.config.provider, model.config.model) !== kind) continue;
+      if (!isRetiredModel(model.config.provider, model.config.model)) result.push(model.profile);
+      else if (includeRetired) result.push({ ...model.profile, retired: true });
     }
     return result;
   }
@@ -1611,6 +1610,7 @@ export class UserDurableObject extends DurableObject<Cloudflare.Env> {
   }
 
   #putModel(profile: AiChatAuthorInfo, config: AiModelConfig, models: GatewayModels | null) {
+    refuseRetiredModel(config.provider, config.model);
     if (models && !models.addableProviders.includes(config.provider)) {
       throw new Error(`Provider "${config.provider}" is not available in AI Gateway mode.`);
     }
@@ -1782,7 +1782,10 @@ export class UserDurableObject extends DurableObject<Cloudflare.Env> {
         // No gateway model has the ID, so a stored model with it is one the deployment keeps
         // users from running.
         let stored = this.storage.aiModels.get(modelId);
-        if (stored) models?.refuseUserModel(stored.profile.name);
+        if (stored) {
+          models?.refuseUserModel(stored.profile.name);
+          refuseRetiredModel(stored.config.provider, stored.config.model);
+        }
         throw new Error(`No such model: ${modelId}`);
       }
     }
@@ -1817,7 +1820,9 @@ export class UserDurableObject extends DurableObject<Cloudflare.Env> {
    */
   #resolveModel(id: string, models: GatewayModels | null): UserAiModelRecord | undefined {
     if (models?.get(id)) return models.resolve(id);
-    return models && !models.userModels ? undefined : this.storage.aiModels.get(id);
+    if (models && !models.userModels) return undefined;
+    const stored = this.storage.aiModels.get(id);
+    if (stored && !isRetiredModel(stored.config.provider, stored.config.model)) return stored;
   }
 
   async listWorkspaces(): Promise<WorkspaceMetadataWithTimestamps[]> {

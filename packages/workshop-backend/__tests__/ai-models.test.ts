@@ -835,10 +835,16 @@ describe("gateway model reasoning levels", () => {
   const HAIKU: GatewayConfig = { provider: "anthropic", model: "claude-haiku-4-5" };
   const GPT: GatewayConfig = { provider: "openai", model: "gpt-6.1-sol" };
   const GPT_6_SOL: GatewayConfig = { provider: "openai", model: "gpt-6-sol" };
-  const GLM: GatewayConfig = { provider: "cloudflare", model: "@cf/zai-org/glm-5.2" };
+  // Added models can still use a retired model's request format.
+  const GLM_FORMAT = "@cf/zai-org/glm-5.2";
+  const GLM: GatewayConfig = {
+    provider: "cloudflare", model: "@cf/test/glm-compatible", behavesLike: GLM_FORMAT,
+  };
   const GLM_FLASH: GatewayConfig = { provider: "cloudflare", model: "@cf/zai-org/glm-5.3-flash" };
   const GLM_5_3: GatewayConfig = { provider: "cloudflare", model: "@cf/zai-org/glm-5.3" };
-  const KIMI: GatewayConfig = { provider: "cloudflare", model: "@cf/moonshotai/kimi-k2.7-code" };
+  const KIMI: GatewayConfig = {
+    provider: "cloudflare", model: "@cf/test/kimi-compatible", behavesLike: "@cf/moonshotai/kimi-k2.7-code",
+  };
   const DEEPSEEK: GatewayConfig =
       { provider: "cloudflare", model: "@cf/deepseek-ai/deepseek-v4-pro-0813" };
   const DEEPSEEK_FLASH: GatewayConfig =
@@ -893,7 +899,7 @@ describe("gateway model reasoning levels", () => {
     ["an adaptive Claude", OPUS, opusBody("high")],
     ["Haiku", HAIKU, claudeBody(HAIKU, 64000)],
     ["an OpenAI model", GPT, gptUpdateBody(GPT, "medium")],
-    ["GLM 5.2", GLM, completionsBody(GLM)],
+    ["a GLM 5.2-compatible model", GLM, completionsBody(GLM)],
     // pi's DeepSeek format turns thinking off whenever it is given no effort.
     ["DeepSeek V4 Pro", DEEPSEEK, completionsBody(DEEPSEEK, { thinking: { type: "disabled" } })],
     ["DeepSeek V4.1 Flash", DEEPSEEK_FLASH,
@@ -962,10 +968,10 @@ describe("gateway model reasoning levels", () => {
   // them is the next one up. These go to the gateway's HTTPS host, where pi would send no effort
   // at all without the compat flag the descriptor sets.
   it.each([
-    ["GLM 5.2", GLM, "off", { reasoning_effort: "none" }],
-    ["GLM 5.2", GLM, "low", { reasoning_effort: "high" }],
-    ["GLM 5.2", GLM, "high", { reasoning_effort: "high" }],
-    ["GLM 5.2", GLM, "xhigh", { reasoning_effort: "max" }],
+    ["a GLM 5.2-compatible model", GLM, "off", { reasoning_effort: "none" }],
+    ["a GLM 5.2-compatible model", GLM, "low", { reasoning_effort: "high" }],
+    ["a GLM 5.2-compatible model", GLM, "high", { reasoning_effort: "high" }],
+    ["a GLM 5.2-compatible model", GLM, "xhigh", { reasoning_effort: "max" }],
     // It can't stop reasoning.
     ["GLM 5.3 Flash", GLM_FLASH, "off", { reasoning_effort: "low" }],
     ["GLM 5.3 Flash", GLM_FLASH, "medium", { reasoning_effort: "high" }],
@@ -974,9 +980,9 @@ describe("gateway model reasoning levels", () => {
     ["GLM 5.3", GLM_5_3, "medium", { reasoning_effort: "high" }],
     ["GLM 5.3", GLM_5_3, "max", { reasoning_effort: "max" }],
     // Its "off" is to send no effort.
-    ["Kimi K2.7", KIMI, "off", {}],
-    ["Kimi K2.7", KIMI, "minimal", { reasoning_effort: "minimal" }],
-    ["Kimi K2.7", KIMI, "max", { reasoning_effort: "high" }],
+    ["a Kimi-compatible model", KIMI, "off", {}],
+    ["a Kimi-compatible model", KIMI, "minimal", { reasoning_effort: "minimal" }],
+    ["a Kimi-compatible model", KIMI, "max", { reasoning_effort: "high" }],
     ["DeepSeek V4 Pro", DEEPSEEK, "off", { thinking: { type: "disabled" } }],
     ["DeepSeek V4 Pro", DEEPSEEK, "low",
       { thinking: { type: "enabled" }, reasoning_effort: "high" }],
@@ -1047,7 +1053,7 @@ describe("gateway model reasoning levels", () => {
 
   it.each([
     ["an adaptive Claude", OPUS, "max_tokens"], ["Haiku", HAIKU, "max_tokens"],
-    ["an OpenAI model", GPT, "max_output_tokens"], ["GLM 5.2", GLM, "max_tokens"],
+    ["an OpenAI model", GPT, "max_output_tokens"], ["a GLM 5.2-compatible model", GLM, "max_tokens"],
   ] as const)("sends %s the caller's response cap with a level as without",
       async (_, config, cap) => {
     expect((await parsed(config, { maxTokens: 32768 }))[cap]).toBe(32768);
@@ -1060,7 +1066,7 @@ describe("gateway model reasoning levels", () => {
   it.each([
     ["an adaptive Claude", OPUS], ["an adaptive Claude that can stop thinking", SONNET_5],
     ["Haiku", HAIKU], ["an OpenAI model", GPT], ["an OpenAI model that can stop", GPT_6_SOL],
-    ["GLM 5.3 Flash", GLM_FLASH], ["Kimi K2.7", KIMI], ["DeepSeek V4 Pro", DEEPSEEK],
+    ["GLM 5.3 Flash", GLM_FLASH], ["a Kimi-compatible model", KIMI], ["DeepSeek V4 Pro", DEEPSEEK],
     ["DeepSeek V4.1 Flash", DEEPSEEK_FLASH],
   ])("sends %s the same quick request whatever level is set", async (_, config) => {
     const quick = await requestBody(config, { thinking: false });
@@ -1071,7 +1077,7 @@ describe("gateway model reasoning levels", () => {
 
   // The one exception: with a level set, GLM 5.2's descriptor has pi's level map, whose "off"
   // pi sends whenever it is given no effort.
-  it("sends GLM 5.2 its off effort on a quick request once a level is set", async () => {
+  it("sends the GLM 5.2 off effort on a compatible model’s quick request once a level is set", async () => {
     expect(await parsed(GLM, { thinking: false })).toEqual(completionsBody(GLM));
     expect(await parsed({ ...GLM, reasoning: "high" }, { thinking: false }))
         .toEqual(completionsBody(GLM, { reasoning_effort: "none" }));
@@ -1214,7 +1220,7 @@ describe("gateway model reasoning levels", () => {
     ["an OpenAI model", GPT, "medium"],
     ["an OpenAI model pi does not know", { provider: "openai", model: "gpt-next" }, "medium"],
     ["an OpenAI model that does no reasoning", { provider: "openai", model: "gpt-4o" }, null],
-    ["GLM 5.2", GLM, null],
+    ["a GLM 5.2-compatible model", GLM, null],
     ["a Workers AI model that does no reasoning", LLAMA, null],
   ])("sends %s what its built-in reasoning says, on every route", async (_, config, builtIn) => {
     expect(gatewayBuiltInReasoning(config.provider, config.model, config.behavesLike))
@@ -1305,9 +1311,9 @@ describe("gateway model reasoning levels", () => {
     it("borrows whether the model reasons at all", async () => {
       const next: GatewayConfig = { provider: "cloudflare", model: "@cf/test/next" };
       expect(await parsed({ ...next, reasoning: "high" })).toEqual(completionsBody(next));
-      expect(await parsed({ ...next, behavesLike: GLM.model, reasoning: "high" }))
+      expect(await parsed({ ...next, behavesLike: GLM_FORMAT, reasoning: "high" }))
           .toEqual(completionsBody(next, { reasoning_effort: "high" }));
-      expect(gatewayReasoningLevels("cloudflare", next.model, GLM.model))
+      expect(gatewayReasoningLevels("cloudflare", next.model, GLM_FORMAT))
           .toEqual(["off", "high", "max"]);
     });
 
@@ -1331,7 +1337,7 @@ describe("gateway model reasoning levels", () => {
 
     it("is as good as absent when pi does not know the other model either", async () => {
       // A Workers AI model's ID is no Anthropic model's.
-      for (const behavesLike of ["claude-nope", GLM.model, "constructor"]) {
+      for (const behavesLike of ["claude-nope", GLM_FORMAT, "constructor"]) {
         expect(await parsed({ ...NEXT, behavesLike, reasoning: "medium" }))
             .toEqual(budgetBody(NEXT, 4096, 3072));
         expect(gatewayReasoningLevels("anthropic", "claude-next", behavesLike))
@@ -1373,7 +1379,7 @@ describe("gateway model reasoning levels", () => {
         expect(await parsed(gpt)).toEqual(gptBody(GPT_NEXT, {}));
         expect(await parsed({ ...gpt, reasoning: "high" })).toEqual(gptBody(GPT_NEXT, {}));
         // The statement comes ahead of the reasoning GLM 5.2 would lend.
-        const glmLike = stating({ ...KIMI_K3, behavesLike: GLM.model }, ...stated);
+        const glmLike = stating({ ...KIMI_K3, behavesLike: GLM_FORMAT }, ...stated);
         expect(levels(glmLike)).toEqual([]);
         expect(await parsed({ ...glmLike, reasoning: "high" })).toEqual(completionsBody(KIMI_K3));
       }
@@ -1493,7 +1499,7 @@ describe("gateway model reasoning levels", () => {
 
     it("comes ahead of what the model it behaves like lends", async () => {
       // GLM 5.2 takes "off", "high" and "max", and no images.
-      const glmLike: GatewayConfig = { ...KIMI_K3, behavesLike: GLM.model };
+      const glmLike: GatewayConfig = { ...KIMI_K3, behavesLike: GLM_FORMAT };
       const stated = stating(glmLike, "off", "low");
       expect(levels(glmLike)).toEqual(["off", "high", "max"]);
       expect(levels(stated)).toEqual(["off", "low"]);
@@ -1568,6 +1574,14 @@ describe("LanguageModelGatekeeper.startSession", () => {
         new Error(DISABLED_MESSAGE));
   });
 
+  it("refuses an existing binding to a retired Workers AI model even with a saved enable", async () => {
+    const model = "@cf/zai-org/glm-5.2";
+    const config = { provider: "cloudflare" as const, model, apiToken: "" };
+    const saved: Partial<AdminConfig> = { modelModes: { [model]: "enabled" } };
+    await expect(startSession(config, saved, { CF_AI_GATEWAY_PROVIDERS: "cloudflare" }).session)
+        .rejects.toThrow(/retired.*choose/i);
+  });
+
   it.each([
     ["an enabled model", "anthropic", {}],
     ["a hidden model", "anthropic", { modelModes: { [MODEL_ID]: "hidden" } }],
@@ -1579,14 +1593,16 @@ describe("LanguageModelGatekeeper.startSession", () => {
     expect(binding.run).toBeTypeOf("function");
   });
 
-  // A binding keeps the config its model resolved to when it was minted. GLM 5.2 is the model
-  // whose one-shot request differs once it has a level.
+  // This added model borrows GLM 5.2's format, whose one-shot request differs once it has a level.
   it("asks for no reasoning level, whatever its model had when it was minted", async () => {
-    const glm = { provider: "cloudflare" as const, model: "@cf/zai-org/glm-5.2", apiToken: "" };
+    const glm = { provider: "cloudflare" as const, model: "@cf/test/glm-compatible", apiToken: "",
+      behavesLike: "@cf/zai-org/glm-5.2" };
+    const added = { provider: glm.provider, id: glm.model, name: "GLM compatible",
+      contextWindow: 262144, behavesLike: glm.behavesLike };
     const sent = async (config: AiModelConfig) => {
       capturedRequests.length = 0;
-      const binding = await startSession(
-          config, {}, { CF_AI_GATEWAY_PROVIDERS: "cloudflare" }).session;
+      const binding = await startSession(config, { addedModels: [added] },
+          { CF_AI_GATEWAY_PROVIDERS: "cloudflare" }).session;
       await expect(binding.run({ prompt: "hello" })).rejects.toThrow();
       return capturedRequests[0].body;
     };

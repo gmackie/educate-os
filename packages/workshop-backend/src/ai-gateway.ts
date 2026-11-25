@@ -1,7 +1,7 @@
 import {
-  AdminGatewayProvider, AdminModel, AiChatAuthorInfo, AiModelConfig, AiModelProvider,
+  AdminGatewayProvider, AdminModel, AiModelConfig, AiModelProvider, ListedAiModel,
   AutoRouterPool, GatewayModel, GatewayModelMode, HTTPS_ONLY_PROVIDERS, ModelKind, ReasoningLevel,
-  SUGGESTED_MODELS, modelKind,
+  SUGGESTED_MODELS, isRetiredModel, modelKind,
 } from "@gadgets/workshop-shared/api";
 import { readAdminConfig } from "./admin-config.js";
 import type { AdminConfig } from "./storage-schema/admin-settings-storage.js";
@@ -36,6 +36,14 @@ export function assertGatewayProvider(provider: string): void {
 /** Whether SUGGESTED_MODELS lists `modelId`, under any provider. */
 export function isCatalogModel(modelId: string): boolean {
   return Object.values(SUGGESTED_MODELS).some(models => Object.hasOwn(models, modelId));
+}
+
+/** Refuses a model its provider no longer serves, including saved references under another name. */
+export function refuseRetiredModel(provider: AiModelProvider, id: string): void {
+  if (isRetiredModel(provider, id)) {
+    const name = SUGGESTED_MODELS[provider][id].name;
+    throw new Error(`The provider retired the "${name}" model. Choose another model.`);
+  }
 }
 
 function tokenLimits({ contextWindow, outputLimit }
@@ -130,7 +138,8 @@ export class AiGatewayConfig {
           "with --use-workers-ai-binding) or set CF_AI_GATEWAY_API_TOKEN (a Run + Read token).");
     }
     this.sameAccountGateway = this.binding ? this.gateway : undefined;
-    this.quickModelId = env.CF_AI_GATEWAY_QUICK_MODEL?.trim() || QUICK_MODEL_ID;
+    const quick = env.CF_AI_GATEWAY_QUICK_MODEL?.trim();
+    this.quickModelId = quick && !isRetiredModel("cloudflare", quick) ? quick : QUICK_MODEL_ID;
     this.providers = new Set(
       (env.CF_AI_GATEWAY_PROVIDERS || "").split(",").map(s => s.trim()).filter(s => s !== "")
     );
@@ -246,7 +255,8 @@ export class GatewayModels {
     let add = (model: GatewayModel, defaultMode: GatewayModelMode, added: boolean) => {
       if (this.#byId.has(model.id)) return;
       // Object.hasOwn, so that an ID like "constructor" does not find an inherited mode.
-      let mode = Object.hasOwn(config.modelModes, model.id)
+      // A provider retirement takes precedence over modes saved while the model still ran.
+      let mode = !isRetiredModel(model.provider, model.id) && Object.hasOwn(config.modelModes, model.id)
           ? config.modelModes[model.id] : defaultMode;
       let settings = Object.hasOwn(config.modelSettings, model.id)
           ? config.modelSettings[model.id] : undefined;
@@ -261,9 +271,10 @@ export class GatewayModels {
       if (!this.providers.has(provider)) continue;
       if (provider === "cloudflare-auto-router" && !routable) continue;
       for (let [id, model] of Object.entries(SUGGESTED_MODELS[provider])) {
+        const mode = model.retired ? "disabled" : model.hidden ? "hidden" : "enabled";
         add({ provider, id, name: model.name,
               ...(model.description && { description: model.description }), ...tokenLimits(model) },
-            model.hidden ? "hidden" : "enabled", false);
+            mode, false);
       }
       if (!ADDABLE_PROVIDERS.has(provider)) continue;
       this.addableProviders.push(provider);
@@ -304,14 +315,16 @@ export class GatewayModels {
   }
 
   /**
-   * The models of one kind offered in pickers, i.e. the enabled ones, as AiChatAuthorInfo
-   * entries.
+   * The models of one kind offered in pickers, optionally including retired models for management.
    */
-  list(kind: ModelKind): AiChatAuthorInfo[] {
+  list(kind: ModelKind, includeRetired = false): ListedAiModel[] {
     return this.all.filter(model =>
-            model.mode === "enabled" && modelKind(model.provider, model.id) === kind)
-        .map(({ id, name, description }) =>
-            ({ type: "agent", id, name, ...(description && { description }) }));
+            modelKind(model.provider, model.id) === kind && (model.mode === "enabled" ||
+                includeRetired && isRetiredModel(model.provider, model.id)))
+        .map(({ id, name, mode, description }) => ({
+          type: "agent", id, name, ...(description && { description }),
+          ...(mode === "disabled" && { retired: true as const }),
+        }));
   }
 
   /**
@@ -350,7 +363,9 @@ export class GatewayModels {
    */
   autoRouterPool(listed: string[] | undefined): AutoRouterPool {
     if (listed === undefined) return { providers: this.addableProviders };
-    return { models: listed.filter(name => this.enablesProviderOf(name)) };
+    // Workers AI uses its canonical IDs in the router pool.
+    return { models: listed.filter(name =>
+      this.enablesProviderOf(name) && !isRetiredModel("cloudflare", name)) };
   }
 
   /** Whether a gateway model name belongs to a provider the deployment enables. */
@@ -359,10 +374,11 @@ export class GatewayModels {
     return provider !== undefined && this.addableProviders.includes(provider);
   }
 
-  /** Throws if `id` names a gateway model that an admin disabled. */
+  /** Throws if `id` names a disabled gateway model. */
   refuseDisabled(id: string): void {
     let model = this.#byId.get(id);
     if (model?.mode === "disabled") {
+      refuseRetiredModel(model.provider, id);
       throw new Error(
           `The "${model.name}" model is disabled on this deployment by an administrator.`);
     }

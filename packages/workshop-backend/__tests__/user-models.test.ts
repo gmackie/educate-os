@@ -4,7 +4,7 @@ import { runInDurableObject } from "cloudflare:test";
 import type { AiModelConfig } from "@gadgets/workshop-shared/api";
 import { serializeAdminConfig } from "../src/admin-config.js";
 import { DEFAULT_ADMIN_CONFIG, type AdminConfig } from "../src/storage-schema/admin-settings-storage.js";
-import type { UserAiModelRecord } from "../src/storage-schema/user-storage.js";
+import type { UserAiModelRecord, UserStorage } from "../src/storage-schema/user-storage.js";
 import type { UserDurableObject } from "../src/user.js";
 
 declare module "cloudflare:workers" {
@@ -271,6 +271,47 @@ describe("UserDurableObject gateway model modes", () => {
     expect((await user.getChatContext(null)).quickModel?.provider).toBe("cloudflare");
   }, DISABLED));
 
+  it.each([
+    ["@cf/zai-org/glm-5.2", "enabled"],
+    ["@cf/moonshotai/kimi-k2.7-code", "hidden"],
+  ] as const)("moves saved choices off the retired Workers AI model %s previously %s", (retired, mode) => {
+    const active = "@cf/zai-org/glm-5.3";
+    const admin: Partial<AdminConfig> = {
+      addedProviders: ["cloudflare"], providerOrder: ["cloudflare"],
+      modelOrder: { cloudflare: [retired, active] },
+      modelModes: { [retired]: mode },
+    };
+    return inGatewayUser(async user => {
+      // Both the deployment and the user saved these choices before Cloudflare retired the ID.
+      const { storage } = user as unknown as { storage: UserStorage };
+      storage.preferredModel.put(retired);
+      storage.quickModel.put(retired);
+
+      expect(await listedIds(user)).not.toContain(retired);
+      expect((await user.getExternalMessageChatContext(retired)).aiModel?.profile.id).toBe(active);
+      expect((await user.getExternalMessageChatContext(null)).aiModel?.profile.id).toBe(active);
+      expect(await user.getQuickModel()).toBeNull();
+      expect((await user.getChatContext(null)).quickModel?.model)
+          .toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+      await expect(user.getChatContext(retired)).rejects.toThrow(/retired.*choose/i);
+      const alias = { ...PROFILE, id: "old-workers-ai" };
+      const oldConfig = { provider: "cloudflare" as const, model: retired, apiToken: "" };
+      storage.aiModels.put({ profile: alias, config: oldConfig });
+      expect(await listedIds(user)).not.toContain(alias.id);
+      const management = await user.listModels("language", true);
+      expect(management).toContainEqual({ ...alias, retired: true });
+      expect(management.find(model => model.id === retired)).toMatchObject({ retired: true });
+      await expect(user.getChatContext(alias.id)).rejects.toThrow(/retired.*choose/i);
+      await expect(user.addModel({ ...alias, id: "another-name" }, oldConfig))
+          .rejects.toThrow(/retired.*choose/i);
+      const own = { ...CONFIG, provider: "anthropic" as const, model: retired };
+      await user.addModel(PROFILE, own);
+      expect((await user.getChatContext(PROFILE.id)).aiModel?.config).toEqual(own);
+      await user.deleteModel(alias.id);
+      expect((await user.listModels("language", true)).map(model => model.id)).not.toContain(alias.id);
+    }, admin);
+  });
+
   it("starts a new conversation on the first offered model when the preference is hidden",
       () => inGatewayUser(async user => {
     await user.setPreferredModel(HIDDEN_ID);
@@ -515,7 +556,7 @@ describe("UserDurableObject gateway model modes", () => {
     const decisionIds = ["@cf/cloudflare/clef", "@cf/cloudflare/clef-flash", "my-clef"];
     expect((await user.listModels("decision")).map(model => model.id)).toEqual(decisionIds);
     const languageIds = await listedIds(user);
-    expect(languageIds).toContain("@cf/zai-org/glm-5.2");
+    expect(languageIds).toContain("@cf/zai-org/glm-5.3");
     expect(languageIds.filter(id => decisionIds.includes(id))).toEqual([]);
   }, { addedProviders: ["cloudflare"] }));
 });
