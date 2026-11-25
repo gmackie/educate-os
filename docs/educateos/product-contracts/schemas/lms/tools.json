@@ -1,6 +1,6 @@
 {
   "contract": "lms-mcp",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "product": "lms",
   "transportScope": "mcp:tools",
   "probes": {
@@ -146,7 +146,7 @@
     },
     {
       "name": "get_gradebook",
-      "description": "Read a class offering's computed gradebook grid (official grades and assignment columns).",
+      "description": "Read official scores and teacher marks. For named assignments, pass their IDs in assignmentIds. Omit assignmentIds for the full class grid and totals. A column's pointsPossible is the largest maximum recorded on its official grades. Null means no official grade exists yet. Recording the first grade fills it automatically. Read the assigned scoring scale with EducateOS's get_assignment_rubric.",
       "scope": "lms:read",
       "action": "read",
       "effect": "read",
@@ -350,7 +350,7 @@
     },
     {
       "name": "list_submissions",
-      "description": "List submitted attempts for an assignment. For a class review, compare with get_roster. If no attempt is visible, report “no submission on record”. Draft progress is unknown. Through the due time, label it “not yet due” and exclude it from missing-work lists. Report it as past due only after the deadline that applies to the student. Report an official missing or excused mark only if the gradebook records it.",
+      "description": "List submitted attempts once per requested assignment. Compare with get_roster when accounting for every student. If no attempt is visible, report “no submission on record”. Draft progress is unknown. Through the due time, label it “not yet due” and exclude it from missing-work lists. Report it as past due only after the deadline that applies to the student. Report an official missing or excused mark only if the gradebook records it.",
       "scope": "lms:read",
       "action": "list",
       "effect": "read",
@@ -402,7 +402,7 @@
     },
     {
       "name": "update_assignment",
-      "description": "Update an assignment's title, instructions, due date, points, or late policy (requires confirmation).",
+      "description": "Update an assignment's title, due date, late policy, attempt limit or feedback visibility (requires confirmation).",
       "scope": "lms:write",
       "action": "update",
       "effect": "write",

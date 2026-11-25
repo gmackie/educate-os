@@ -29,7 +29,7 @@ const BUNDLE = join(REPO, "packages/educateos-product-conformance/src/contracts.
 const JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema";
 
 /** The contract version every v1 document carries; bump per README's semver rules. */
-const LMS_CONTRACT_VERSION = "1.0.2";
+const LMS_CONTRACT_VERSION = "1.1.0";
 
 /**
  * What the route catalog does not say about each baseLMS tool: the ADR-0005 resource it touches,
@@ -118,8 +118,9 @@ async function lmsFiles(): Promise<Map<string, string>> {
     files.set(`lms/${tool.name}.output.json`, json({
       $schema: JSON_SCHEMA_DIALECT,
       title: `${tool.name} output`,
-      description:
-        "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this.",
+      description: tool.name === "get_gradebook"
+        ? "An offering's full gradebook when assignmentIds is omitted. With assignmentIds, returns offeringId, selected columns and student rows containing only those assignments' official scores, versions and markers."
+        : "The `value` of an `ok` outcome: the LMS-lite route's response. Deliberately unconstrained in v1: the route responses are large and still moving, so only the input is pinned. A later minor version may narrow this.",
     }));
     manifest.push({
       name: tool.name,

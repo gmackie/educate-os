@@ -19,7 +19,7 @@ acts for, which tools each product offers to agents, and the shape of the events
 | --- | --- | --- |
 | [identity.md](identity.md) | 1.0.0 | The delegated identity profile: how an EducateOS principal's call reaches a product, the token's claims, sender binding, revocation, and the refusal of service accounts on student data |
 | [scopes.md](scopes.md) | 1.0.0 | The scope vocabulary of each product, mapped to ADR-0005 actions, kinds and classifications |
-| [lms-mcp.md](lms-mcp.md) | 1.0.2 | baseLMS's MCP tools: the 28 `lms` tools of LMS-lite, names kept |
+| [lms-mcp.md](lms-mcp.md) | 1.1.0 | baseLMS's MCP tools: the 28 `lms` tools of LMS-lite, names kept |
 | [attendance-mcp.md](attendance-mcp.md) | 1.0.0 | ClassCheck's MCP tools |
 | [play-mcp.md](play-mcp.md) | 1.0.0 | PlayTrek's MCP tools |
 | [events.md](events.md) | 1.0.0 | xAPI profiles for attendance marks and play evidence |

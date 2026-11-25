@@ -1,6 +1,6 @@
 # baseLMS MCP contract (`lms-mcp`)
 
-- Version: 1.0.2
+- Version: 1.1.0
 - Product: baseLMS (placeholder name), and until the spin-out, the built-in LMS-lite
 - Manifest: [`schemas/lms/tools.json`](schemas/lms/tools.json) (authoritative; this table is a copy)
 - Identity: [identity.md](identity.md). Scopes: [scopes.md](scopes.md). Common rules:
@@ -37,7 +37,7 @@ it). *(publishes)* marks a write that passes a governance gate. *Teacher approva
 | `create_quiz` | Create a draft quiz (multiple choice, multiple select, true/false, numeric, short answer, essay). | `lms:draft` | `create` | draft | Only if the district disallows drafts | true | No | `quiz` / `teacher-only` | [in](schemas/lms/create_quiz.input.json) / [out](schemas/lms/create_quiz.output.json) |
 | `get_assignment` | Get one assignment's full settings, due date, late policy, and starter materials. | `lms:read` | `read` | read | No | n/a (read) | No | `activity` / `course` | [in](schemas/lms/get_assignment.input.json) / [out](schemas/lms/get_assignment.output.json) |
 | `get_discussion_thread` | Read a discussion topic and its threaded posts. | `lms:read` | `read` | read | No | n/a (read) | Yes | `discussion-post` / `course` | [in](schemas/lms/get_discussion_thread.input.json) / [out](schemas/lms/get_discussion_thread.output.json) |
-| `get_gradebook` | Read a class offering's computed gradebook grid (official grades and assignment columns). | `lms:read` | `read` | read | No | n/a (read) | Yes | `gradebook` / `teacher-only` | [in](schemas/lms/get_gradebook.input.json) / [out](schemas/lms/get_gradebook.output.json) |
+| `get_gradebook` | Read official scores and teacher marks. For named assignments, pass their IDs in `assignmentIds`. Omit `assignmentIds` for the full class grid and totals. A column's `pointsPossible` is the largest maximum recorded on its official grades. Null means no official grade exists yet. Recording the first grade fills it automatically. Read the assigned scoring scale with EducateOS's `get_assignment_rubric`. | `lms:read` | `read` | read | No | n/a (read) | Yes | `gradebook` / `teacher-only` | [in](schemas/lms/get_gradebook.input.json) / [out](schemas/lms/get_gradebook.output.json) |
 | `get_my_calendar` | Get upcoming class deadlines, quiz windows, and schedule events. | `lms:read` | `invoke-tool` | read | No | n/a (read) | No | `district` / `district-internal` | [in](schemas/lms/get_my_calendar.input.json) / [out](schemas/lms/get_my_calendar.output.json) |
 | `get_quiz` | Get one quiz's full definition and questions (staff view). | `lms:read` | `read` | read | No | n/a (read) | No | `quiz` / `teacher-only` | [in](schemas/lms/get_quiz.input.json) / [out](schemas/lms/get_quiz.output.json) |
 | `get_quiz_attempt` | Inspect one student's quiz attempt answers and item scores. | `lms:read` | `read` | read | No | n/a (read) | Yes | `quiz-attempt` / `course` | [in](schemas/lms/get_quiz_attempt.input.json) / [out](schemas/lms/get_quiz_attempt.output.json) |
@@ -49,10 +49,10 @@ it). *(publishes)* marks a write that passes a governance gate. *Teacher approva
 | `list_discussions` | List discussion topics in a class offering. | `lms:read` | `list` | read | No | n/a (read) | No | `discussion-topic` / `course` | [in](schemas/lms/list_discussions.input.json) / [out](schemas/lms/list_discussions.output.json) |
 | `list_modules` | List a class offering's course outline: modules, pages, and placed activities. | `lms:read` | `list` | read | No | n/a (read) | No | `course-content` / `teacher-only` | [in](schemas/lms/list_modules.input.json) / [out](schemas/lms/list_modules.output.json) |
 | `list_quizzes` | List quizzes in a class offering. | `lms:read` | `list` | read | No | n/a (read) | No | `quiz` / `teacher-only` | [in](schemas/lms/list_quizzes.input.json) / [out](schemas/lms/list_quizzes.output.json) |
-| `list_submissions` | List submitted attempts for an assignment. For a class review, compare with `get_roster`. If no attempt is visible, report “no submission on record”. Draft progress is unknown. Through the due time, label it “not yet due” and exclude it from missing-work lists. Report it as past due only after the deadline that applies to the student. Report an official missing or excused mark only if the gradebook records it. | `lms:read` | `list` | read | No | n/a (read) | Yes | `submission` / `course` | [in](schemas/lms/list_submissions.input.json) / [out](schemas/lms/list_submissions.output.json) |
+| `list_submissions` | List submitted attempts once per requested assignment. Compare with `get_roster` when accounting for every student. If no attempt is visible, report “no submission on record”. Draft progress is unknown. Through the due time, label it “not yet due” and exclude it from missing-work lists. Report it as past due only after the deadline that applies to the student. Report an official missing or excused mark only if the gradebook records it. | `lms:read` | `list` | read | No | n/a (read) | Yes | `submission` / `course` | [in](schemas/lms/list_submissions.input.json) / [out](schemas/lms/list_submissions.output.json) |
 | `place_module_activity` | Place an installed class activity inside a course module. | `lms:write` | `update` | write | Yes | true | No | `course-content` / `course` | [in](schemas/lms/place_module_activity.input.json) / [out](schemas/lms/place_module_activity.output.json) |
 | `publish_quiz` | Publish or unpublish a quiz for students (requires confirmation). | `lms:write` | `update` | write (publishes) | Yes | false | No | `quiz` / `course` | [in](schemas/lms/publish_quiz.input.json) / [out](schemas/lms/publish_quiz.output.json) |
-| `update_assignment` | Update an assignment's title, instructions, due date, points, or late policy (requires confirmation). | `lms:write` | `update` | write | Yes | true | No | `activity` / `course` | [in](schemas/lms/update_assignment.input.json) / [out](schemas/lms/update_assignment.output.json) |
+| `update_assignment` | Update an assignment's title, due date, late policy, attempt limit or feedback visibility (requires confirmation). | `lms:write` | `update` | write | Yes | true | No | `activity` / `course` | [in](schemas/lms/update_assignment.input.json) / [out](schemas/lms/update_assignment.output.json) |
 | `update_course_page` | Update the title or markdown body of a course page. | `lms:write` | `update` | write | Yes | true | No | `course-content` / `teacher-only` | [in](schemas/lms/update_course_page.input.json) / [out](schemas/lms/update_course_page.output.json) |
 | `update_discussion_topic` | Edit, lock, unlock, pin, or unpin a discussion topic (requires confirmation). | `lms:write` | `update` | write | Yes | true | No | `discussion-topic` / `course` | [in](schemas/lms/update_discussion_topic.input.json) / [out](schemas/lms/update_discussion_topic.output.json) |
 | `update_module` | Rename, publish, or unpublish a module in a class offering. | `lms:write` | `update` | write | Yes | false | No | `course-content` / `course` | [in](schemas/lms/update_module.input.json) / [out](schemas/lms/update_module.output.json) |
@@ -68,7 +68,10 @@ it). *(publishes)* marks a write that passes a governance gate. *Teacher approva
   The kit's default probes are `list_assignments` (read) and `get_gradebook` (student data).
 - **Effects.** LMS-lite records `publish_quiz`'s effect as `publish`. The contract has three
   effects, so it is a `write` with `publishes: true`.
-- **Outputs.** v1 pins inputs only. Each output schema is empty with a description. The value is
-  LMS-lite's route response today.
+- **Outputs.** v1 pins inputs only. Each output schema is empty with a description. In a scoped
+  `get_gradebook` response, each column gives its assignment ID, title, due date and
+  `pointsPossible`. Each student row gives their ID, display name and selected cells in column
+  order. A cell has its assignment ID and any official score, version or teacher mark. If any
+  selected ID is unavailable in the offering, the call returns `not-found`.
 - **IDs.** Offering, assignment, module, quiz, topic and attempt IDs keep LMS-lite's prefixed forms
   (`off_`, `asg_`, `cmod_`, `qz_`, ...). The input schemas carry the patterns.
