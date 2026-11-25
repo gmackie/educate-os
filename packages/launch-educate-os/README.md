@@ -24,10 +24,9 @@ You need:
   added. Everyone signs in through Cloudflare Access.
 - **A Cloudflare API token** with the permissions below. The wizard prints a link to Cloudflare's
   token editor with them prefilled.
-- **District and MCP configuration JSON files** for a school release (`DISTRICT_CONFIG` and
-  `MCP_CONFIG`). The wizard enables both required services and asks for each file; it does not
-  offer Workshop-only installation for a school release. Configuration formats are documented in
-  the district Worker and external MCP package READMEs. Keep the files and saved answers private.
+- **The district's name, time zone and administrator names and emails.** The school wizard uses
+  these answers to generate `DISTRICT_CONFIG` and `MCP_CONFIG`. If you already maintain those
+  files, you can supply them in the wizard.
 
 The installer checks all of this before it changes anything (preflight), and tells you what to do
 about anything missing.
@@ -81,8 +80,8 @@ The plan the installer shows ends with every billable resource it will create.
    (it lists the ones the token can see), the hostname (it lists the account's zones), a short name
    for the installation, the Zero Trust team (found in the account; with only Cloudflare-account
    login or one-time codes, it offers to add Google Workspace or Microsoft Entra ID sign-in), which email domains and
-   addresses may sign in, the administrators, and whether to install the district LMS and the
-   open-source admin.
+   addresses may sign in, and the administrators. A school release includes the district LMS and
+   MCP. The AI Gateway and the separate open-source admin are optional.
 3. **Preflight.** Checks the plan, products, quotas, DNS, Zero Trust and the token's permissions.
    It changes nothing.
 4. **Plan.** Lists every resource it will create or update, and what each costs.
@@ -98,11 +97,11 @@ from there when you run it again.
 
 All in your account, all named `educateos-<name>-*`:
 
-- **Workers**: the router (your public hostname), the Workshop backend, the preinstalled
-  gatekeepers (Context Library, Scheduled Tasks, Web Search), and, if you choose them, the district
-  LMS Worker and the open-source admin.
-- **Storage**: KV namespaces, an R2 bucket and, for the district LMS and the admin, D1 databases
-  (with their migrations).
+- **Workers** include the router at your public hostname, the Workshop backend and preinstalled
+  gatekeepers. School releases also include the district LMS and district MCP services. You can
+  add the separate open-source admin.
+- **Storage** includes KV namespaces and an R2 bucket. The optional open-source admin adds D1
+  databases and their migrations.
 - **Cloudflare Access**: an application in front of your hostname, and a policy admitting the
   email domains and addresses you named.
 - **A custom domain** for the hostname (Cloudflare creates its DNS record and certificate), and the
@@ -248,7 +247,9 @@ are two separate things:
 
 - **Your district's own MCP endpoint**, `https://<your hostname>/mcp`, which outside AI clients
   (Claude, ChatGPT, Claude Code, VS Code, Cursor) call to reach school tools under district policy.
-  It is off by default; `DISTRICT_CONFIG.mcp` turns it on.
+  The current school wizard enables built-in OAuth for this endpoint. Choose **No** at the AI
+  Gateway prompt for an LMS and MCP install. Sign in at `/admin/#/mcp` to manage delegations,
+  scoped tokens and approval requests. Teachers manage their own connections at `/teach/#/mcp`.
 - **The AI Workshop's MCP connectors**, which let Workshop agents call outside MCP servers: the
   **MCP Server** connector (`gatekeeper-mcp`, for any server an administrator pastes the address
   of) and the **MCP Server Portal** connector (`gatekeeper-mcp-portal`, for one portal).
@@ -294,18 +295,11 @@ Every MCP command reads and changes only the answers file and never Cloudflare. 
 no token or cookie. `--offline` skips them; `--json` prints `mcp`, `mcp-client` and `mcp-change`
 events.
 
-What isn't ready yet:
-
-- **The district endpoint has no live sign-in yet.** It is built and tested with the official MCP
-  client against a simulated authorization server, but the district's authorization server (Nathan)
-  doesn't issue tokens for it yet, and no outside client has connected. (Applying answers that turn
-  it on exempts `/mcp` and its OAuth metadata from Cloudflare Access.) Each person's delegation to a
-  client is issued through the district API; there is no page for it yet.
-- **No portal has been connected through the MCP Server Portal connector** in an EducateOS district.
-- **Not run against a live district.** The commands are tested against simulated endpoints and the
-  installer's simulated Cloudflare.
-
-The full guide is `docs/educateos/mcp-setup.md` in the EducateOS repository.
+For an existing school install, `mcp enable` configures built-in OAuth in the answers file.
+Run `npx launch-educate-os --config educateos-install.json` to apply it with a school release
+that supports built-in OAuth. The official MCP client SDK has completed OAuth sign-in on the
+Northfield demo district. [Setup and client guide](../../docs/educateos/mcp-setup.md) ·
+[Production verification](../../docs/educateos/mcp-validation/README.md)
 
 ## Security
 

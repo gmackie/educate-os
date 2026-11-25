@@ -116,9 +116,9 @@ Make these before you run the installer. The wizard asks for each.
    from a few answers (the district's name, time zone and administrators' names; SCHO-441). Each
    administrator is a `bootstrapAdmins` entry, created as the district's administrator on their
    first sign-in with that email, so no Access subject is needed in advance, and the default Workshop
-   policy lets staff create workspaces and chat (SCHO-442). `MCP_CONFIG` names
-   the district's authorization server (`packages/educateos-external-mcp/README.md`); until one
-   exists, the Zero Trust team's URLs satisfy the schema, and the MCP tools stay unusable.
+   policy lets staff create workspaces and chat (SCHO-442). On a school release with built-in
+   OAuth, the generated `DISTRICT_CONFIG.mcp` enables `/mcp` and owners manage access at
+   `/admin/#/mcp`. The separate MCP service receives its issuer configuration in `MCP_CONFIG`.
    **Published 0.3.0 does not ask for `MCP_CONFIG` (SCHO-439)**: use
    [the answers file](#a-complete-answers-file) and `--config`. 0.4.0 writes both from the wizard's
    answers, or takes your own JSON files. Installing both services with an answers file was verified
@@ -289,7 +289,7 @@ partway: it deletes what exists and reports the rest as gone.
 | `access.idp-pin-only` (warning) | One-time PIN is the only login method a school can use. | The install proceeds. Before rollout, add the district's SSO under Zero Trust, Settings, Authentication. |
 | `createAccessPolicy` refused, HTTP 403 code **1010** `auth.forbidden`, after preflight passed | The token has the **zone-level** "Access: Apps and Policies" permission, not the account-level one ([The API token](#the-api-token)). | Edit the token: replace it with the account-level permission. Then run `uninstall --confirm` to clear the partial run, or just run the install again. |
 | `uploadWorkerScript` refused, HTTP 403 code **10063** | The account has no workers.dev subdomain yet (`GET /workers/subdomain` answers code 10007). Also seen on an account without Workers Paid. | Open Workers & Pages in the dashboard once, which creates the subdomain; check Workers Paid. Run the install again. |
-| `validation-failed`: "school release requires enabled service educateos-district-worker" (or `educateos-external-mcp`) | The answers don't enable both district services, which a school release requires. The wizard can't add the MCP one yet (SCHO-439). | Use [the answers file](#a-complete-answers-file) with `--config`. |
+| `validation-failed`: "school release requires enabled service educateos-district-worker" (or `educateos-external-mcp`) | The answers omit one of the two required school services. The 0.3.0 wizard omits the MCP service (SCHO-439). | Supply both through [the answers file](#a-complete-answers-file) with `--config`, or generate them with the school wizard in 0.4.0. |
 | `access.organization-missing` or `access.team-mismatch` | No Zero Trust team, or the answers name another one. | Create the team, or fix `access.teamName` in `educateos-install.json`. |
 | `dns.zone-missing` / `dns.zone-pending` | The domain isn't an active zone in this account. | Add it and delegate its nameservers; wait for "Active". |
 | `dns.record-conflict` | A DNS record already exists at the hostname. | Remove it, or choose another subdomain. |
