@@ -32,6 +32,12 @@ connectors' Workers in your account.
 
 ## Minimal setup: School LMS Lite + MCP Server on Cloudflare
 
+These steps require both a launcher with the school configuration wizard and a signed school
+release with built-in OAuth. On 2026-11-25 the public npm package was 0.3.0 and the release mirror
+served `r000005-836bb3f`. That pair predates built-in OAuth. An operator testing a newer signed
+release can supply its directory to the matching launcher with `--release-dir <directory>`.
+See the [district install runbook](runbooks/district-install.md) for the published pair.
+
 A school or district owner can deploy the entire LMS-lite + full MCP server + Management UI into their
 own Cloudflare account with one command and **no external identity server**:
 

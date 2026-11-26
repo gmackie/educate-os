@@ -9,7 +9,7 @@ import { ADMIN_CONFIG_KEY, FEATURED_BLUEPRINTS_KEY, isReservedBlueprintKey, pars
 import { MAX_AGENT_HINT, MAX_ALLOWED_MODELS, adminConfigSeed, assertPermutation, changesModelSettings, defaultOutputFormatId, diffAdminConfig, effectiveAdminConfig, isAllowedModelName, isUpdateCheckInterval, isUpdateHours, listPromotedFormats, parseRestrictedWebFetchHosts, reorderFormats, sanitizeAddedModel, sanitizeModelSettings, sanitizeOutputOverrides, serializeAdminConfig } from './admin-config.js';
 import { makeAdminSettingsStorage, type AdminConfig, type AdminSettingsStorage, type FormatCuration } from './storage-schema/admin-settings-storage.js';
 import { getModelTokenLimits } from './agent-compaction.js';
-import { AUTO_ROUTER_PROVIDER_NAMES, AiGatewayConfig, GatewayModels, assertGatewayProvider, gatewayModelConfig, gatewayRunConfig, getAiGatewayConfig, isCatalogModel } from './ai-gateway.js';
+import { AUTO_ROUTER_PROVIDER_NAMES, AiGatewayConfig, GatewayModels, assertGatewayProvider, gatewayModelConfig, gatewayRunConfig, getAiGatewayConfig, isCatalogModel, refuseRetiredModel } from './ai-gateway.js';
 import { AgentTurnError, completeText } from './ai-invoke.js';
 import { gatewayBuiltInReasoning, gatewayReasoningLevels, getModel, isRuntimeModel } from './ai-models.js';
 import { SITE_LOGO_R2_KEY, siteLogoImage, validateSiteLogo } from './site-logo.js';
@@ -749,6 +749,7 @@ export class AdminSettings extends DurableObject<Cloudflare.Env> {
       // user-facing paths read can trail it.
       let model = new GatewayModels(this.#requireGateway(), config).get(modelId);
       if (!model) throw new Error(`No such model: ${modelId}`);
+      if (mode !== "disabled") refuseRetiredModel(model.provider, modelId);
       let modes = entriesWithout(config.modelModes, modelId);
       if (mode !== model.defaultMode) modes.push([modelId, mode]);
       return { ...config, modelModes: Object.fromEntries(modes) };
@@ -808,6 +809,10 @@ export class AdminSettings extends DurableObject<Cloudflare.Env> {
           let among = prefixes.map(prefix => `${prefix}…`).join(", ");
           throw new Error(`"${foreign}" names a provider this deployment hasn't turned on, and ` +
               `Auto Router picks only among those that are on${among && `: ${among}`}.`);
+        }
+        for (const value of allowed) {
+          const name = value.trim();
+          if (!stored.includes(name)) refuseRetiredModel("cloudflare", name);
         }
       }
       let entries = entriesWithout(config.modelSettings, modelId);

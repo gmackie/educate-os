@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useState, useEffect, useRef } from 'react'
 import { DropdownMenu, useKumoToastManager } from '@cloudflare/kumo'
 import { useAuthenticatedApi } from '../AuthContext'
-import { AiChatAuthorInfo, AiGatewayInfo } from '@gadgets/workshop-shared/api'
+import type { AiChatAuthorInfo, AiGatewayInfo, ListedAiModel } from '@gadgets/workshop-shared/api'
 import {
   Plus,
   Trash,
@@ -40,7 +40,7 @@ function ModelRow({
   onDelete,
   onSetQuick,
 }: {
-  model: AiChatAuthorInfo
+  model: ListedAiModel
   isQuick: boolean
   isBuiltIn: boolean
   /** Whether Edit and Clone are offered. Both save a model of the user's own. */
@@ -75,6 +75,7 @@ function ModelRow({
           <span className="truncate text-sm font-medium tracking-[-0.25px] text-kumo-default">
             {model.name}
           </span>
+          {model.retired && <span className="text-xs text-kumo-subtle">Retired by the provider</span>}
           {isBuiltIn && (
             <span className="shrink-0 rounded-full bg-kumo-tint px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.4px] text-kumo-subtle">
               built-in
@@ -114,10 +115,10 @@ function ModelRow({
             )}
             {!isBuiltIn && canEdit && (
               <>
-                <DropdownMenu.Item onClick={onEdit} className={MENU_ITEM}>
+                {!model.retired && <DropdownMenu.Item onClick={onEdit} className={MENU_ITEM}>
                   <PencilSimple size={13} />
                   Edit provider
-                </DropdownMenu.Item>
+                </DropdownMenu.Item>}
                 <DropdownMenu.Item onClick={onClone} className={MENU_ITEM}>
                   <Copy size={13} />
                   Clone provider
@@ -157,8 +158,8 @@ function ProvidersPage() {
   // A deployment that applies Cloudflare limits runs quick tasks on its own model, so the server
   // refuses a quick model of the user's there.
   const quickModelChoosable = !useCloudflareLimitsEnabled()
-  const [chatModels, setChatModels] = useState<AiChatAuthorInfo[]>([])
-  const [decisionModels, setDecisionModels] = useState<AiChatAuthorInfo[]>([])
+  const [chatModels, setChatModels] = useState<ListedAiModel[]>([])
+  const [decisionModels, setDecisionModels] = useState<ListedAiModel[]>([])
   const [quickModel, setQuickModel] = useState<string | null>(null)
   const [aiConfig, setAiConfig] = useState<AiGatewayInfo | null>(null)
   const [search, setSearch] = useState('')
@@ -173,8 +174,8 @@ function ProvidersPage() {
     setLoadError(false)
     try {
       const [chatList, decisionList, qm, cfg] = await Promise.all([
-        authenticatedApi.listModels(),
-        authenticatedApi.listModels('decision'),
+        authenticatedApi.listModels('language', true),
+        authenticatedApi.listModels('decision', true),
         authenticatedApi.getQuickModel(),
         authenticatedApi.getAiConfig(),
       ])
@@ -202,12 +203,12 @@ function ProvidersPage() {
   const gatewayMode = aiConfig?.enabled === true
   // False only on an AI Gateway deployment whose administrator turned adding models off.
   const canAddModels = aiConfig?.enabled !== true || aiConfig.userModelsEnabled
-  const models = [...chatModels, ...decisionModels]
-  // Only a chat model can be the quick model, so the quick-model notice needs one.
-  const hasChatModel = chatModels.length > 0
-
   const isBuiltIn = (modelId: string): boolean =>
     aiConfig?.enabled === true && aiConfig.builtInModelIds.includes(modelId)
+
+  // Personal configurations can still be cloned or removed after a provider retires the model.
+  const models = [...chatModels, ...decisionModels].filter(model => !model.retired || !isBuiltIn(model.id))
+  const hasChatModel = chatModels.some(model => !model.retired)
 
   // Bumped whenever the user opens a dialog, so a configuration that finishes loading after a later
   // click doesn't open its editor over the dialog the user chose.
@@ -393,7 +394,7 @@ function ProvidersPage() {
                 onEdit={() => openWithSource('edit', model)}
                 onClone={() => openWithSource('clone', model)}
                 onDelete={() => handleDelete(model)}
-                onSetQuick={!quickModelChoosable || decisionModels.includes(model)
+                onSetQuick={!quickModelChoosable || model.retired || decisionModels.includes(model)
                   ? undefined
                   : () => handleSetQuick(model.id)}
               />

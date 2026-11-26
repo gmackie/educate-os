@@ -801,12 +801,13 @@ export interface AuthenticatedApi extends RpcTarget {
 
   /**
    * List the user's configured AI models of one kind, by default the language models, which can
-   * chat.
+   * chat. Pass `includeRetired` to also identify earlier configurations whose provider retired
+   * the model, for example when managing credentials or reopening a chat.
    *
    * Note that the list returned here could be different from a particular gadget's Overseer,
    * especially if the gadget is owned by someone else.
    */
-  listModels(kind?: ModelKind): Promise<AiChatAuthorInfo[]>;
+  listModels(kind?: ModelKind, includeRetired?: boolean): Promise<ListedAiModel[]>;
 
   /**
    * Adds a new model to the user's configured set. The ID must not name a model the user already
@@ -1967,7 +1968,7 @@ export interface AdminApi {
   /**
    * Set how the deployment offers one of its gateway models (see GatewayModelMode). Setting the
    * model's default mode forgets the override, so the model follows its default from then on.
-   * Throws if `modelId` is not one of the deployment's gateway models.
+   * Throws for an unknown gateway model or an attempt to enable or hide a provider-retired model.
    *
    * 'disabled' revokes nothing that is stored: the chats, spawners, preferences and gadget model
    * bindings that name the model keep naming it, and stop resolving for as long as it is disabled.
@@ -2728,16 +2729,20 @@ type SuggestedModel = {
   compactionInputBudget?: number;
 
   /**
-   * Makes the model's default mode 'hidden' rather than 'enabled' (see GatewayModelMode): still
-   * resolvable for stored references, not offered in pickers. Set on models superseded by a newer
-   * one, which chats, spawners, and preferences created earlier may still name. A deployment's
-   * admin can override the default for its AI Gateway.
+   * Omits the model from suggestions. A superseded model defaults to 'hidden' on AI Gateway,
+   * so stored references can still use it. A deployment admin can override the default.
    */
   hidden?: true;
+
+  /** The provider retired this model. It can no longer be offered or run by this provider. */
+  retired?: true;
 
   /** The model's kind; absent means `"language"`. */
   kind?: ModelKind;
 };
+
+// Retain the IDs and their metadata for existing references.
+const RETIRED_MODEL = { hidden: true, retired: true } as const;
 
 // The literal is kept apart from the export so SuggestedModelId can derive the model ids from it.
 const SUGGESTED_MODEL_CATALOG = {
@@ -2761,13 +2766,14 @@ const SUGGESTED_MODEL_CATALOG = {
     },
     "@cf/moonshotai/kimi-k2.7-code": {
       name: "Kimi K2.7 Code (Workers AI)", contextWindow: 262144,
-      outputLimit: WORKERS_AI_OUTPUT_LIMIT,
+      outputLimit: WORKERS_AI_OUTPUT_LIMIT, ...RETIRED_MODEL,
     },
     "@cf/zai-org/glm-5.3": {
       name: "GLM 5.3 (Workers AI)", contextWindow: 1048576, outputLimit: WORKERS_AI_OUTPUT_LIMIT,
     },
     "@cf/zai-org/glm-5.2": {
       name: "GLM 5.2 (Workers AI)", contextWindow: 262144, outputLimit: WORKERS_AI_OUTPUT_LIMIT,
+      ...RETIRED_MODEL,
     },
     "@cf/zai-org/glm-5.3-flash": {
       name: "GLM 5.3 Flash (Workers AI)", contextWindow: 1048576,
@@ -2835,8 +2841,8 @@ const SUGGESTED_MODEL_CATALOG = {
 } satisfies Record<AiModelProvider, Record<string, SuggestedModel>>;
 
 /**
- * Models built into the Workshop, by provider and model id. Pickers skip the hidden ones, unless
- * the admin of an AI Gateway deployment enabled them there.
+ * Models built into the Workshop, by provider and model id. Pickers omit retired models. A gateway
+ * admin can enable a hidden model that its provider still serves.
  */
 export const SUGGESTED_MODELS: Record<AiModelProvider, Record<string, SuggestedModel>> =
     SUGGESTED_MODEL_CATALOG;
@@ -2848,6 +2854,11 @@ export type SuggestedModelId<P extends AiModelProvider = AiModelProvider> =
 /** The kind of a model, named by its provider and its ID on the provider's API. */
 export function modelKind(provider: string, model: string): ModelKind {
   return SUGGESTED_MODELS[provider as AiModelProvider]?.[model]?.kind ?? "language";
+}
+
+/** Whether this provider has retired its model. Other providers may serve the same model ID. */
+export function isRetiredModel(provider: AiModelProvider, model: string): boolean {
+  return SUGGESTED_MODELS[provider]?.[model]?.retired === true;
 }
 
 /**
@@ -3738,9 +3749,10 @@ export interface Overseer extends RpcTarget {
 
   /**
    * List available language models; decision models are left out. The first listed model should
-   * be the default, unless the user has chosen something else.
+   * be the default, unless the user has chosen something else. With `includeRetired`, a chat
+   * can also identify an old selection whose provider no longer serves it.
    */
-  listModels(): Promise<AiChatAuthorInfo[]>;
+  listModels(includeRetired?: boolean): Promise<ListedAiModel[]>;
 
   /**
    * Fetch one page of messages in the chat history for the given chat thread. If `beforeSequence`
@@ -4539,6 +4551,9 @@ export type ActionHistoryPage = {
    */
   nextBeforeId?: number;
 };
+
+/** A model profile returned by a model listing. A retired entry can no longer run. */
+export type ListedAiModel = AiChatAuthorInfo & { retired?: true };
 
 /** Who wrote a chat message, or is responding to a chat: a user, an agent's model, or a gadget. */
 export type AiChatAuthorInfo = {

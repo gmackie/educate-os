@@ -35,7 +35,7 @@ import {
 } from "@gadgets/workshop-shared/api";
 import { traceChat } from "./agent-tracing.js";
 import {
-  AUTO_ROUTER_PROVIDER_NAMES, AiGatewayConfig, getAiGatewayConfig, getGatewayModels,
+  AUTO_ROUTER_PROVIDER_NAMES, AiGatewayConfig, getAiGatewayConfig, getGatewayModels, refuseRetiredModel,
   type AiGatewayLogRoute,
 } from "./ai-gateway.js";
 import { completeText } from "./ai-invoke.js";
@@ -826,6 +826,7 @@ function toWellFormedJson(value: unknown): unknown {
 export function getModel(env: Cloudflare.Env, config: AiModelConfig,
                          initiator: AiChatAuthorInfo,
                          options: ModelRoutingOptions = {}): ModelHandle {
+  refuseRetiredModel(config.provider, config.model);
   let callSite = options.callSite ??
       (options.metadata ? CALL_SITES[options.metadata.source] : "unattributed");
   return guardModelHandle(aiCallGuardFor(env), routeModel(env, config, initiator, options),
@@ -1255,6 +1256,7 @@ export type AiModelGatekeeperProps = {
  */
 async function bindingConfig(
     env: Cloudflare.Env, props: AiModelGatekeeperProps): Promise<AiModelConfig> {
+  refuseRetiredModel(props.config.provider, props.config.model);
   let models = await getGatewayModels(env);
   let { autoRouterPool, ...config } = props.config;
   if (models?.get(config.model)?.provider !== config.provider) {

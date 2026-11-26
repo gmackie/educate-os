@@ -93,7 +93,9 @@ describe("completeText", () => {
   // A handle with a reasoning level names that level on the requests that ask for thinking. On
   // the others, pi names the effort GLM 5.2 calls no reasoning.
   it("asks for thinking only when told to", async () => {
-    const { handle, bodies } = answering({ model: "@cf/zai-org/glm-5.2", reasoning: "high" });
+    const { handle, bodies } = answering({
+      model: "@cf/test/glm-compatible", behavesLike: "@cf/zai-org/glm-5.2", reasoning: "high",
+    });
     expect(await completeText(handle, { prompt: "hello" })).toBe("OK");
     expect(await completeText(handle, { prompt: "hello", thinking: false })).toBe("OK");
     expect(await completeText(handle, { prompt: "hello", thinking: true })).toBe("OK");

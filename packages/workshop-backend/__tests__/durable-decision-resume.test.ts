@@ -176,6 +176,115 @@ function recordNotifications() {
   return notifications;
 }
 
+describe("new chat titles", () => {
+  it("generates the title after a reset during the first turn", async () => {
+    const s = await scenario(null), release = Promise.withResolvers<void>();
+    inference(release.promise);
+    await s.user.setQuickModel(MODEL.profile.id);
+    let chatId: number;
+    try {
+      await expect(s.visit(async impl => {
+        chatId = await impl.newChat(s.user, {profile: USER, aiModel: MODEL, quickModel: MODEL.config},
+            "Plan a lesson on equivalent fractions.");
+        await impl.ctx.storage.sync();
+        impl.ctx.abort("Injected reset while the first turn is running");
+      })).rejects.toThrow("Injected reset while the first turn is running");
+    } finally {
+      release.resolve();
+    }
+    await s.visit(async impl => {
+      await impl.waitForAllAgentsToComplete();
+      await eventually(() => expect(impl.storage.chatMeta.get(chatId)?.title).toBe("Done."));
+    });
+  });
+
+  it("does not repeat an interrupted title request", async () => {
+    const s = await scenario(null), release = Promise.withResolvers<void>();
+    const requests = inference(release.promise);
+    await s.user.setQuickModel(MODEL.profile.id);
+    let chatId: number;
+    try {
+      await expect(s.visit(async impl => {
+        chatId = await impl.newChat(s.user, {profile: USER, quickModel: MODEL.config}, "Decimals");
+        await eventually(() => expect(requests()).toBe(1));
+        await impl.ctx.storage.sync();
+        impl.ctx.abort("Injected reset during title inference");
+      })).rejects.toThrow("Injected reset during title inference");
+    } finally {
+      release.resolve();
+    }
+    await s.visit(impl => {
+      expect(impl.storage.pendingChatTitles.get(chatId)).toBeUndefined();
+      expect(impl.storage.chatMeta.get(chatId)?.title).toBe("New Chat");
+    });
+    expect(requests()).toBe(1);
+  });
+
+  it.each(["first turn", "title request"])("preserves a manual rename during the %s", async stage => {
+    const s = await scenario(null), release = Promise.withResolvers<void>();
+    const requests = inference(release.promise);
+    await s.user.setQuickModel(MODEL.profile.id);
+    await s.visit(async impl => {
+      const generating = vi.spyOn(impl, "generateThreadTitle");
+      const chatId = await impl.newChat(s.user, {profile: USER, quickModel: MODEL.config,
+        ...(stage === "first turn" ? {aiModel: MODEL} : {})}, "Decimals");
+      try {
+        await eventually(() => expect(requests()).toBe(1));
+        using client = await decisionClient(impl);
+        await client.setChatTitle(chatId, "My lesson plan");
+      } finally {
+        release.resolve();
+        await generating.mock.results[0].value;
+      }
+      expect(impl.storage.chatMeta.get(chatId)?.title).toBe("My lesson plan");
+      expect(requests()).toBe(1);
+    });
+  });
+
+  it.each(["execution access is revoked", "the quick model is cleared"])("skips a deferred title when %s", async change => {
+    const s = await scenario(null), release = Promise.withResolvers<void>();
+    const requests = inference(release.promise);
+    await s.user.setQuickModel(MODEL.profile.id);
+    await s.visit(async impl => {
+      const generating = vi.spyOn(impl, "generateThreadTitle");
+      const chatId = await impl.newChat(s.user, {profile: USER, aiModel: MODEL, quickModel: MODEL.config}, "Decimals");
+      try {
+        await eventually(() => expect(requests()).toBe(1));
+        if (change === "execution access is revoked") {
+          vi.spyOn(impl, "admitPrincipal").mockRejectedValue(new Error("Execution denied"));
+        } else {
+          await impl.users.get(impl.users.idFromString(s.user.id.toString())).setQuickModel(null);
+        }
+      } finally {
+        release.resolve();
+        await generating.mock.results[0].value;
+      }
+      expect(requests()).toBe(1);
+      expect(impl.storage.chatMeta.get(chatId)?.title).toBe("New Chat");
+    });
+  });
+
+  it("skips a deferred title when workspace deletion has begun", async () => {
+    const s = await scenario(null), release = Promise.withResolvers<void>();
+    const removed = Promise.withResolvers<void>();
+    const requests = inference(release.promise);
+    vi.spyOn(UserDurableObject.prototype, "workspaceRemoved").mockImplementation(() => removed.promise);
+    await s.visit(async impl => {
+      const generating = vi.spyOn(impl, "generateThreadTitle");
+      await impl.newChat(s.user, {profile: USER, aiModel: MODEL, quickModel: MODEL.config}, "Decimals");
+      try {
+        await eventually(() => expect(requests()).toBe(1));
+        impl.beginDeletion(new Set([s.user.id.toString()]));
+      } finally {
+        release.resolve();
+        await generating.mock.results[0].value;
+        removed.resolve();
+      }
+      expect(requests()).toBe(1);
+    });
+  });
+});
+
 describe("decision handoff using the existing execution row", () => {
   it.each(["connection", "action"] as const)("recovers a committed %s decision, before or after teardown", async kind => {
     const requests = inference();

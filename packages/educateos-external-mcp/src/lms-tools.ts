@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ACADEMIC_OPERATIONS, type AcademicDirectory, type AcademicStore } from "@educateos/academics";
-import type { Action, ActivityDefinitionId, ActivityId, ApprovalPolicy, ContentItemId, OperationEffect, ResourceKind } from "@educateos/contracts";
+import { EducateOsError, type Action, type ActivityDefinitionId, type ActivityId, type ApprovalPolicy, type ContentItemId, type OperationEffect, type ResourceKind } from "@educateos/contracts";
 import type { DistrictApp, McpToolCatalogEntry } from "@educateos/district-app";
 import { ROUTES, type RouteName } from "@educateos/district-app/routes";
 import { academicSchoolTools, defineSchoolTool, type SchoolTool, type SchoolToolContext, type ToolTarget } from "@educateos/policy";
@@ -528,7 +528,7 @@ export function lmsSchoolToolDescriptors(
     routeTool(app, {
       name: "update_assignment",
       domain: "Assignments & Gradebook",
-      description: "Update an assignment's title, instructions, due date, points, or late policy (requires confirmation).",
+      description: "Update an assignment's title, due date, late policy, attempt limit or feedback visibility (requires confirmation).",
       route: "teacher.updateAssignment",
       action: "update",
       effect: "write",
@@ -540,7 +540,7 @@ export function lmsSchoolToolDescriptors(
     routeTool(app, {
       name: "list_submissions",
       domain: "Assignments & Gradebook",
-      description: "List submitted attempts for an assignment. For a class review, compare with get_roster. If no attempt is visible, report “no submission on record”. Draft progress is unknown. Through the due time, label it “not yet due” and exclude it from missing-work lists. Report it as past due only after the deadline that applies to the student. Report an official missing or excused mark only if the gradebook records it.",
+      description: "List submitted attempts once per requested assignment. Compare with get_roster when accounting for every student. If no attempt is visible, report “no submission on record”. Draft progress is unknown. Through the due time, label it “not yet due” and exclude it from missing-work lists. Report it as past due only after the deadline that applies to the student. Report an official missing or excused mark only if the gradebook records it.",
       route: "teacher.listSubmissions",
       action: "list",
       effect: "read",
@@ -625,7 +625,7 @@ export function lmsSchoolToolDescriptors(
     routeTool(app, {
       name: "list_pending_grades",
       domain: "Assignments & Gradebook",
-      description: "List pending grade proposals awaiting teacher approval for an assignment.",
+      description: "Check pending grade proposals once per requested assignment. The result covers all its students' proposals awaiting teacher approval.",
       route: "teacher.pendingGrades",
       action: "list",
       effect: "read",
@@ -634,15 +634,41 @@ export function lmsSchoolToolDescriptors(
         return offeringId ? offeringTarget(store, offeringId, "gradebook", "teacher-only") : undefined;
       },
     }),
-    routeTool(app, {
-      name: "get_gradebook",
+    {
       domain: "Assignments & Gradebook",
-      description: "Read a class offering's computed gradebook grid (official grades and assignment columns).",
-      route: "teacher.gradebook",
-      action: "read",
-      effect: "read",
-      resource: (i) => offeringTarget(store, String(i.offeringId), "gradebook", "teacher-only"),
-    }),
+      tool: defineSchoolTool({
+        name: "get_gradebook",
+        description: "Read official scores and teacher marks. For named assignments, pass their IDs in assignmentIds. Omit assignmentIds for the full class grid and totals. A column's pointsPossible is the largest maximum recorded on its official grades. Null means no official grade exists yet. Recording the first grade fills it automatically. Read the assigned scoring scale with EducateOS's get_assignment_rubric.",
+        inputSchema: ROUTES["teacher.gradebook"].params.extend({
+          assignmentIds: z.array(ROUTES["teacher.getAssignment"].params.shape.assignmentId).min(1).optional(),
+        }),
+        action: "read",
+        effect: "read",
+        annotations: READ_ANNOTATIONS,
+        resource: ({ offeringId }) => offeringTarget(store, offeringId, "gradebook", "teacher-only"),
+        handler: async ({ offeringId, assignmentIds }, context) => {
+          const grid = await app.callForTool("teacher.gradebook", { params: { offeringId } }, context);
+          if (assignmentIds === undefined) return grid;
+          const selected = new Set(assignmentIds);
+          // Groups, totals and drop flags can describe work outside the requested assignments.
+          const columns = grid.columns
+            .filter((column) => selected.has(column.assignmentId))
+            .map(({ assignmentId, title, dueAt, pointsPossible }) => ({ assignmentId, title, dueAt, pointsPossible }));
+          if (columns.length !== selected.size) throw new EducateOsError("not-found", "A requested assignment was not found in this class.");
+          return {
+            offeringId, columns,
+            rows: grid.rows.map(({ studentPrincipalId, displayName, cells }) => ({
+              studentPrincipalId, displayName,
+              cells: cells.filter((cell) => selected.has(cell.assignmentId)).map(({ assignmentId, score, version, marker }) => ({
+                assignmentId,
+                ...(score === undefined ? {} : { score, version }),
+                ...(marker === undefined ? {} : { marker }),
+              })),
+            })),
+          };
+        },
+      }),
+    },
     routeTool(app, {
       name: "get_classroom_grades",
       domain: "Google Classroom & Sync",

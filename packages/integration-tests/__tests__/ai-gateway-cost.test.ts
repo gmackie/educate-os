@@ -139,6 +139,11 @@ it("an admin's modes, added models and say over users' own decide which models r
   }
   const offered = languageIds(before.models);
   expect(ids(await api.listModels())).toEqual(offered);
+  const management = await api.listModels("language", true);
+  expect(management.filter(model => model.retired).map(model => model.id).toSorted()).toEqual([
+    "@cf/moonshotai/kimi-k2.7-code", "@cf/zai-org/glm-5.2",
+  ]);
+  expect(await ws.listModels(true)).toEqual(management);
   expect(ids(await api.listModels("decision")))
       .toEqual(["@cf/cloudflare/clef", "@cf/cloudflare/clef-flash"]);
 
@@ -306,7 +311,7 @@ it("an admin's reasoning levels reach a model's chat turns, its own ahead of the
 
   const before = await scripted();
   expect(before).toMatchObject(
-      { reasoningLevels: ["off", "high", "max"], runtimeKnown: true, defaultReasoning: null });
+      { reasoningLevels: ["low", "high", "max"], runtimeKnown: true, defaultReasoning: null });
   expect(before).not.toHaveProperty("settings");
   // With nothing set, the request names no effort at all.
   expect(await turnEffort()).toBeUndefined();

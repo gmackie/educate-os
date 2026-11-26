@@ -1,13 +1,32 @@
 import { describe, expect, it } from "vitest";
 import { NORTHFIELD } from "@educateos/fixtures";
 import { AcademicDirectory } from "@educateos/academics";
-import { authorityFor, createDistrictApp, inMemoryDistrictStores } from "@educateos/district-app";
+import { authorityFor, createDistrictApp, inMemoryDistrictStores, type DistrictApp } from "@educateos/district-app";
 import { DelegableKind, Delegations, SchoolToolRunner, type DelegationCeiling } from "@educateos/policy";
 import { describeMcpCatalog, lmsSchoolToolDescriptors, productOf, TOOL_PRODUCTS, type ToolProduct } from "../src/lms-tools.ts";
 
 const MORGAN = NORTHFIELD.principals.find((p) => p.id === "prn_nf-morgan-lee")!;
 const BIO = NORTHFIELD.offerings.find((o) => o.id === "off_nf-bio-fall-p2")!;
 const ORIGIN = "https://school.northfield.example";
+
+function caller(principalId: string) {
+  const principal = NORTHFIELD.principals.find((p) => p.id === principalId)!;
+  return { principal: { districtId: principal.districtId, principalId: principal.id }, channel: "http" as const, correlationId: "lms-fixture" };
+}
+
+async function installLab(app: DistrictApp, title: string, rubric?: { rubricId: string; version: number }) {
+  const teacher = caller(MORGAN.id);
+  const activity = await app.callForTool("teacher.createActivity", { params: { offeringId: BIO.id }, body: { activity: {
+    template: "writing-task", subject: "science", gradeBand: "9", title, overview: "Record lab findings.",
+    prompt: "Explain an observation.", genre: "informative", aiHelp: "none", due: { kind: "after-install", days: 7 }, minimumCitations: 0,
+  } } }, teacher);
+  const params = { definitionId: activity.id };
+  await app.callForTool("teacher.publishActivity", { params }, teacher);
+  const { assignment } = await app.callForTool("teacher.installActivity", {
+    params, body: { offeringId: BIO.id, assignment: { rubric } },
+  }, teacher);
+  return assignment;
+}
 
 async function setupLmsTools(actions: DelegationCeiling["actions"] = ["read", "list", "create", "update", "review", "invoke-tool"]) {
   const stores = inMemoryDistrictStores(NORTHFIELD);
@@ -116,9 +135,87 @@ describe("full LMS-lite MCP tool catalog", () => {
     expect(submitted?.description).toMatch(/each item in a separate tool result/i);
   });
 
+  it("guides named reviews to the requested assignments and the assigned scoring scale", async () => {
+    const { runner } = await setupLmsTools();
+    const tools = new Map(runner.list().map((tool) => [tool.name, tool]));
+    const gradebook = tools.get("get_gradebook")!;
+    expect(gradebook.inputSchema).toMatchObject({ properties: { assignmentIds: { type: "array", minItems: 1 } }, required: ["offeringId"] });
+    expect(gradebook.description).toMatch(/null.*no official grade/i);
+    expect(gradebook.description).toContain("get_assignment_rubric");
+    for (const name of ["list_pending_grades", "list_submissions"]) {
+      expect(tools.get(name)?.description).toMatch(/once per requested assignment/i);
+    }
+    expect(tools.get("update_assignment")?.description).not.toMatch(/points|instructions/i);
+  });
+
+  it("returns only the requested assignments' official scores and markers", async () => {
+    const { app, runner, mcpSession } = await setupLmsTools(["read", "invoke-tool"]);
+    const teacher = caller(MORGAN.id);
+    const student = caller("prn_nf-student-amara");
+    const studentPrincipalId = student.principal.principalId;
+    const params = { offeringId: BIO.id };
+    const rubric = await app.callForTool("teacher.signRubric", { params, body: { rubric: {
+      rubricId: "rbr_snapshot", version: 1, title: "Snapshot rubric", criteria: [{
+        id: "evidence", title: "Evidence", levels: [{ id: "clear", label: "Explains the evidence", points: 12 }], checks: [],
+      }],
+    } } }, teacher);
+    const snapshot = await installLab(app, "A. Snapshot", { rubricId: rubric.rubricId, version: rubric.version });
+    const model = await installLab(app, "B. Model");
+    const other = await installLab(app, "C. Unrelated");
+    const workspace = await app.callForTool("student.openCourseWorkspace", { params }, student);
+    const { artifact, head } = await app.callForTool("student.createArtifact", { body: {
+      workspaceId: workspace.id, type: "document", title: "Model observations",
+      content: { kind: "text", mediaType: "text/plain", text: "The cells divided." },
+    } }, student);
+    const { submissionId } = await app.callForTool("student.submit", {
+      params: { assignmentId: model.id }, body: { revisions: [{ artifactId: artifact.id, revisionId: head.id }] },
+    }, student);
+    const score = { points: 4, maxPoints: 5 };
+    await app.callForTool("teacher.recordGrade", { params: { submissionId }, body: { score } }, teacher);
+    await app.callForTool("teacher.setGradeMarker", { params, body: { assignmentId: snapshot.id, studentPrincipalId, marker: "excused" } }, teacher);
+    const full = await app.callForTool("teacher.updateGradebookSettings", { params, body: { revision: 0, settings: {
+      weighting: "group-weights", calculation: "points", missing: "zero", scale: [{ letter: "P", minPercent: 0 }],
+      groups: [{ id: "grp_lab", name: "Labs", weight: 100, dropLowest: 1, assignmentIds: [snapshot.id, model.id, other.id] }],
+    } } }, teacher);
+    const read = (args: object) => runner.invoke(mcpSession, "get_gradebook", args);
+    const scoped = await read({ ...params, assignmentIds: [model.id, snapshot.id] });
+    expect(scoped).toStrictEqual({
+      status: "ok", correlationId: expect.any(String), value: {
+        offeringId: BIO.id,
+        columns: [
+          { assignmentId: snapshot.id, title: snapshot.title, dueAt: snapshot.dueAt, pointsPossible: null },
+          { assignmentId: model.id, title: model.title, dueAt: model.dueAt, pointsPossible: 5 },
+        ],
+        rows: full.rows.map(({ studentPrincipalId: id, displayName }) => ({
+          studentPrincipalId: id, displayName,
+          cells: id === studentPrincipalId
+            ? [{ assignmentId: snapshot.id, marker: "excused" }, { assignmentId: model.id, score, version: 1 }]
+            : [{ assignmentId: snapshot.id }, { assignmentId: model.id }],
+        })),
+      },
+    });
+    expect(await read(params)).toStrictEqual({ status: "ok", correlationId: expect.any(String), value: full });
+  });
+
+  it("refuses invalid assignment selections and preserves the teacher's offering scope", async () => {
+    const { app, runner, mcpSession } = await setupLmsTools(["read", "invoke-tool"]);
+    const { id } = await installLab(app, "Observations");
+    const read = (assignmentIds: string[], session: Parameters<typeof runner.invoke>[0] = mcpSession, offeringId: string = BIO.id) =>
+      runner.invoke(session, "get_gradebook", { offeringId, assignmentIds });
+    expect(await read([id, "asg_unknown"])).toMatchObject({ status: "error", error: { code: "not-found" } });
+    for (const selection of [[], ["malformed"]]) {
+      expect(await read(selection)).toMatchObject({ status: "error", error: { code: "validation-failed" } });
+    }
+    const rivera = { principal: caller("prn_nf-teacher-rivera").principal, channel: "agent" as const };
+    const student = { principal: caller("prn_nf-student-amara").principal, channel: "agent" as const };
+    expect(await read([id], rivera, "off_nf-eng9-fall-p3")).toMatchObject({ status: "error", error: { code: "not-found" } });
+    expect(await read([id], rivera)).toMatchObject({ status: "error", error: { code: "not-found" } });
+    expect(await read([id], student)).toMatchObject({ status: "error", error: { code: "not-found" } });
+  });
+
   it("reads the assignment's pinned rubric under the teacher's class access", async () => {
     const { app, runner, descriptors, mcpSession } = await setupLmsTools(["read", "invoke-tool"]);
-    const teacher = { principal: { districtId: MORGAN.districtId, principalId: MORGAN.id }, channel: "http" as const, correlationId: "rubric-fixture" };
+    const teacher = caller(MORGAN.id);
     const params = { offeringId: BIO.id };
     const levels = [{ id: "clear", label: "Explains the evidence", points: 4 }];
     const criterion = { id: "evidence", title: "Evidence", description: "Explain one observation.", levels };
@@ -128,19 +225,7 @@ describe("full LMS-lite MCP tool catalog", () => {
     const pinnedVersion = Number.MAX_SAFE_INTEGER - 1;
     const release = await app.callForTool("teacher.signRubric", { params, body: { rubric: { ...draft, version: pinnedVersion } } }, teacher);
     await app.callForTool("teacher.signRubric", { params, body: { rubric: { ...draft, version: pinnedVersion + 1, title: "New rubric" } } }, teacher);
-    async function install(rubric?: { rubricId: string; version: number }) {
-      const activity = await app.callForTool("teacher.createActivity", { params, body: { activity: {
-        template: "writing-task", subject: "science", gradeBand: "9", title: "Observations", overview: "Record lab findings.",
-        prompt: "Explain an observation.", genre: "informative", aiHelp: "none", due: { kind: "after-install", days: 7 }, minimumCitations: 0,
-      } } }, teacher);
-      const definition = { definitionId: activity.id };
-      await app.callForTool("teacher.publishActivity", { params: definition }, teacher);
-      const { assignment } = await app.callForTool("teacher.installActivity", {
-        params: definition, body: { ...params, assignment: { rubric } },
-      }, teacher);
-      return assignment.id;
-    }
-    const assignmentId = await install({ rubricId: release.rubricId, version: pinnedVersion });
+    const { id: assignmentId } = await installLab(app, "Observations", { rubricId: release.rubricId, version: pinnedVersion });
     const call = (session: Parameters<typeof runner.invoke>[0], id = assignmentId) =>
       runner.invoke(session, "get_assignment_rubric", { assignmentId: id }, { confirmWrites: true });
 
@@ -157,9 +242,9 @@ describe("full LMS-lite MCP tool catalog", () => {
       expect(await call({ channel: "agent", principal: { districtId: BIO.districtId, principalId: NORTHFIELD.principals.find((p) => p.id === principalId)!.id } }))
         .toMatchObject({ status: "error", error: { code: "not-found" } });
     }
-    expect(await call(mcpSession, await install())).toMatchObject({ status: "ok", value: null });
-    const unavailable = await install({ rubricId: release.rubricId, version: 2 });
-    expect(await call(mcpSession, unavailable)).toMatchObject({ status: "error", error: { code: "not-found" } });
+    expect(await call(mcpSession, (await installLab(app, "Observations")).id)).toMatchObject({ status: "ok", value: null });
+    const unavailable = await installLab(app, "Observations", { rubricId: release.rubricId, version: 2 });
+    expect(await call(mcpSession, unavailable.id)).toMatchObject({ status: "error", error: { code: "not-found" } });
   });
 
   it("executes reads and low-risk drafts immediately under allowDrafts, queues consequential writes, and applies them only via HTTP approval", async () => {

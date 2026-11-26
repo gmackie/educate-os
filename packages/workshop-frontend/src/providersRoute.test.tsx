@@ -5,10 +5,10 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type * as Kumo from '@cloudflare/kumo'
-import type { AiChatAuthorInfo, AiGatewayInfo, ModelKind, ServerConfig } from '@gadgets/workshop-shared/api'
+import type { ListedAiModel, AiGatewayInfo, ModelKind, ServerConfig } from '@gadgets/workshop-shared/api'
 
 const api = vi.hoisted(() => ({
-  listModels: vi.fn<(kind?: ModelKind) => Promise<AiChatAuthorInfo[]>>(async (kind) => kind === 'decision'
+  listModels: vi.fn<(kind?: ModelKind, includeRetired?: boolean) => Promise<ListedAiModel[]>>(async (kind) => kind === 'decision'
     ? [{ type: 'agent', id: 'decision-model', name: 'Decision model' }]
     : [{ type: 'agent', id: 'chat-model', name: 'Chat model' }]),
   getQuickModel: async () => null,
@@ -66,6 +66,19 @@ describe('ProvidersPage quick model', () => {
       </ServerConfigContext.Provider>))
     await vi.waitFor(() => expect(document.body.textContent).toContain('Decision model'))
   }
+
+  it('keeps the clone and delete actions for a retired personal model', async () => {
+    api.listModels.mockImplementationOnce(async (_kind, includeRetired) => includeRetired
+      ? [{ type: 'agent', id: 'old', name: 'Old model', retired: true }] : [])
+    await renderPage()
+    const name = nameOf('Old model')
+    expect(name).toBeDefined()
+    expect(name.closest('[role="button"]')).toBeNull()
+    const row = name.closest('.group')!
+    expect(row.textContent).toContain('Retired by the provider')
+    expect(await menuItems(row.querySelector<HTMLElement>('[aria-label="Provider actions"]')!))
+      .toEqual(['Clone provider', 'Delete provider'])
+  })
 
   // A decision model as quick model would fail every title and binding-name request it was given.
   it('can be any language model but never a decision model', async () => {

@@ -47,11 +47,12 @@ const DENY: AiCallDecision =
     { action: "deny", reason: "test_denied", message: "Denied by the test guard." };
 
 // Records every call and denies it.
-function recordingGuard() {
+function recordingGuard(beforeDecision?: (call: AiCallDescriptor) => Promise<void> | undefined) {
   let calls: AiCallDescriptor[] = [];
   let guard = {
     async beforeModelCall(call: AiCallDescriptor) {
       calls.push(call);
+      await beforeDecision?.(call);
       return DENY;
     },
     async afterModelCall() {},
@@ -120,15 +121,22 @@ function seedChat(impl: any, messages: [AiChatAuthorInfo, string][] = []) {
 const CLIENT_USER = { id: { toString: () => OWNER_USER_ID } };
 
 describe("every ingress path that reaches a model asks the guard", () => {
-  it("new chat (row 1): the turn as chat.message, and the title as chat.title", async () => {
-    let { calls, guard } = recordingGuard();
+  it("new chat (row 1): the chat.message turn finishes before chat.title asks for budget", async () => {
+    let release = Promise.withResolvers<void>();
+    let { calls, guard } = recordingGuard(call =>
+      call.callSite === "chat.message" ? release.promise : undefined);
     await withOverseer(guard, async impl => {
       let text = "Plan a lesson on equivalent fractions.";
       await impl.newChat(CLIENT_USER, { profile: OWNER, aiModel: AI_MODEL, quickModel: CONFIG },
           text);
-      expectText((await callsFrom(calls, "chat.message"))[0], text);
+      try {
+        expectText((await callsFrom(calls, "chat.message"))[0], text);
+        expect(calls.map(call => call.callSite)).toEqual(["chat.message"]);
+      } finally {
+        release.resolve();
+        await impl.waitForAllAgentsToComplete();
+      }
       expectText((await callsFrom(calls, "chat.title"))[0], text);
-      await impl.waitForAllAgentsToComplete();
     });
   });
 

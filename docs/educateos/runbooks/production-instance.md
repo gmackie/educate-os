@@ -109,8 +109,8 @@ guard keeps refusing at its own cap. To raise a district's cap, also raise `poli
 the guard's `AI_GUARD_CONFIG` secret (`forge secret set AI_GUARD_CONFIG --stage production --stdin`
 for app `educateos-ai-guard`) and redeploy the guard. See the guard README's
 [configuration section](../../../packages/educateos-ai-guard/README.md#release-and-configuration).
-Every Workers AI model the Workshop suggests is priced. The four chat
-models use a deliberately high demo rate ($1 in and $4 out per million tokens). The Clef decision
+Every Workers AI model the Workshop suggests is priced. The two chat models, DeepSeek V4.1 Flash
+and GLM 5.3, use a deliberately high demo rate ($1 in and $4 out per million tokens). The Clef decision
 models use the shared Cloudflare price book.
 
 For the staged move from this operator-only guard to the district directory, see
@@ -123,8 +123,10 @@ The release bundles four tutor blueprints, one per grade band: `educateos.tutor-
 `educateos.tutor-3-5` (Homework Helper), `educateos.tutor-6-8` (Study Coach) and
 `educateos.tutor-9-12` (Research & Essay Coach). Each one's `LLM` binding declares its band, and
 the guard screens a tutor's calls at the younger of that band and the user's own (see the guard's
-README, "Declared grade bands"). They suggest Workers AI models the guard config prices:
-`@cf/zai-org/glm-5.3` for K-2 and 3-5, `@cf/zai-org/glm-5.2` for 6-8 and 9-12.
+README, "Declared grade bands"). All four suggest `@cf/zai-org/glm-5.3`, which the guard
+config prices and funds. Cloudflare retired GLM 5.2 and Kimi K2.7 Code. To replace a tutor
+bound to either model, create one from the same grade-band blueprint and select GLM 5.3.
+Creating it from the blueprint sets the grade band on the new model binding.
 
 The code ships with the release. The steps below are live changes, and none of them has been run.
 Do them through Forge, in this order, and record the deployment ID, commit and results on SCHO-325.
@@ -155,8 +157,8 @@ Do them through Forge, in this order, and record the deployment ID, commit and r
      `dst_gmacko-demo`, whose ledger stays where it is). Drop `directory` and `principals`: the guard
      reads the district through its `EDUCATEOS_DISTRICT` binding.
    - `fundingPools` scoped to that district: a personal pool (and course pools, if the courses
-     should pay) whose `allowedModels` include both GLM models, and the safety pool for
-     `hall-monitor-evaluate`. `modelCatalog` and `modelRates` as in the example, which price both.
+     should pay) whose `allowedModels` include GLM 5.3 and DeepSeek V4.1 Flash, and the safety
+     pool for `hall-monitor-evaluate`. Use the example's `modelCatalog` and `modelRates`.
    - `profiles` exactly as in the example: `student-k5` (Hall Monitor `student-6-8@builtin-1`,
      scaffolded), `student-6-8` (`student-6-8@builtin-1`, scaffolded), `student-9-12`
      (`student-9-12@builtin-1`, contextual), each moderating input, requiring output screening and
@@ -184,7 +186,7 @@ Do them through Forge, in this order, and record the deployment ID, commit and r
    the secret through Forge for app `educateos-district` and redeploy the district Worker. Until
    then, "Create Gadget" on a tutor's page says "Workshop policy denied workspace.create". Done on
    Northfield on 2026-11-04 (deployment `417d4027`).
-5. **Enable the tutors.** In the Workshop's admin panel, make sure both GLM models are enabled in
+5. **Enable the tutors.** In the Workshop's admin panel, make sure GLM 5.3 is enabled in
    the gateway's models, and that the four tutors are listed among the output formats (an admin can
    take any of them out). A student creates their band's tutor from
    the Workshop's `/blueprint/<blueprintId>` page (or the formats menu), choosing the

@@ -5,7 +5,7 @@ import { isPrincipalResolverUnavailable } from "./auth/principal-sign-in.js";
 import { RpcCompatible, RpcStub, RpcTarget } from "capnweb";
 import type { ChatTimelineHead } from "@gadgets/workshop-shared/api";
 import { validateRpc } from "capnweb-validate";
-import { Overseer, WorkspaceMetadata, UiBundle, WorkpieceId, WorkpieceSummary, WorkpiecesSubscriber, GadgetClient, GadgetBindingInfo, GatekeeperClient, ActionLogEntry, ActionsSubscriber, ActionHistoryFilter, ActionHistoryPage, ChatGadgetPinRecord, MainlineMergeGadget, ChatCodeBase, ChatGadgetPinState, CodeChangeSubmission, CommitInfo, FileAtCommit, MAX_READ_FILES_PER_CALL, TreeNode, MergeChangesResult, AiChatMetadata, AiChatMessage, AiChatHistoryPage, AiChatSubscriber, AiChatAuthorInfo, AiModelConfig, AiToolCall, AiChatMessageBody, AgentSpawnerConfig, AGENT_SPAWNER_CONNECTION_ID, ConsoleLogSubscriber, ConsoleLogEvent, CapsuleSpecifier, CollaboratorInfo, CollaboratorRole, CollaboratorAccess, CollaboratorGrant, AffectedCollaborator, ShareLinkInfo, GatekeeperCreationSpec, ObserverConfigCallback, ObserverBindingNeed, ObserverBindingFailure, BlueprintBindingAnnotation, BlueprintBinding, BlueprintMetadata, BlueprintOutput, BlueprintMerge, ApplyBlueprintResult, GadgetUpstream, MessageFormatRef, isOutputIcon, SpawnerEnvTarget, BlueprintGadgetSummary, AiChatStreamEvent, BlueprintScreenshotUpload, BLUEPRINT_SCREENSHOT_R2_PREFIX, blueprintScreenshotUrl, ChatAttachmentHandle, ChatAttachmentRef, BoundHookInfo, PreApprovableAction, PresenceParticipant, PresenceSubscriber, SlashCommandChoice, SlashCommandRequest, validateBindingName, createOpenWorkspaceError, OPEN_WORKSPACE_ERROR_CODES, createGatekeeperError, GATEKEEPER_ERROR_CODES, resolveSiteName, modelKind, MAX_AI_MODEL_AUDIENCE_LENGTH } from '@gadgets/workshop-shared/api'
+import { Overseer, WorkspaceMetadata, UiBundle, WorkpieceId, WorkpieceSummary, WorkpiecesSubscriber, GadgetClient, GadgetBindingInfo, GatekeeperClient, ActionLogEntry, ActionsSubscriber, ActionHistoryFilter, ActionHistoryPage, ChatGadgetPinRecord, MainlineMergeGadget, ChatCodeBase, ChatGadgetPinState, CodeChangeSubmission, CommitInfo, FileAtCommit, MAX_READ_FILES_PER_CALL, TreeNode, MergeChangesResult, AiChatMetadata, AiChatMessage, AiChatHistoryPage, AiChatSubscriber, AiChatAuthorInfo, type ListedAiModel, AiModelConfig, AiToolCall, AiChatMessageBody, AgentSpawnerConfig, AGENT_SPAWNER_CONNECTION_ID, ConsoleLogSubscriber, ConsoleLogEvent, CapsuleSpecifier, CollaboratorInfo, CollaboratorRole, CollaboratorAccess, CollaboratorGrant, AffectedCollaborator, ShareLinkInfo, GatekeeperCreationSpec, ObserverConfigCallback, ObserverBindingNeed, ObserverBindingFailure, BlueprintBindingAnnotation, BlueprintBinding, BlueprintMetadata, BlueprintOutput, BlueprintMerge, ApplyBlueprintResult, GadgetUpstream, MessageFormatRef, isOutputIcon, SpawnerEnvTarget, BlueprintGadgetSummary, AiChatStreamEvent, BlueprintScreenshotUpload, BLUEPRINT_SCREENSHOT_R2_PREFIX, blueprintScreenshotUrl, ChatAttachmentHandle, ChatAttachmentRef, BoundHookInfo, PreApprovableAction, PresenceParticipant, PresenceSubscriber, SlashCommandChoice, SlashCommandRequest, validateBindingName, createOpenWorkspaceError, OPEN_WORKSPACE_ERROR_CODES, createGatekeeperError, GATEKEEPER_ERROR_CODES, resolveSiteName, modelKind, MAX_AI_MODEL_AUDIENCE_LENGTH } from '@gadgets/workshop-shared/api'
 import { applyCodeChange, changedGadgets, codeChangeSerializedSize, composeCodeChange,
   MAX_CODE_CHANGE_SIZE, transformCodeChange, validateCodeChangeContent, validateCodeChangeSchema,
   requireTextFiles, type FileContent, type CodeContent, type CodeChange } from "@gadgets/workshop-shared/code-change";
@@ -1206,6 +1206,9 @@ class OverseerImpl implements AgentHooks {
   beginDeletion(userIds: Set<string>): void {
     this.ctx.storage.transactionSync(() => {
       this.storage.deleting.put(true);
+      for (let title of Array.from(this.storage.pendingChatTitles.list())) {
+        this.storage.pendingChatTitles.deleteRecord(title);
+      }
       for (let pending of this.storage.pendingUserUpdates.list()) userIds.add(pending.userId);
       for (let userId of userIds) this.storage.pendingUserUpdates.put({userId, role: null});
     });
@@ -1725,6 +1728,12 @@ class OverseerImpl implements AgentHooks {
     // blockConcurrencyWhile already aborted the object; consume its rejection and retry on wake.
     }).then(() => {
       this.#resumeInterruptedAgents();
+      if (!this.storage.deleting.get()) {
+        for (let title of Array.from(this.storage.pendingChatTitles.list())) {
+          if (title.claimed) this.storage.pendingChatTitles.delete(title.chatId);
+          else this.ctx.waitUntil(this.generateThreadTitle(title.chatId));
+        }
+      }
       if (this.storage.deleting.get() || [...this.storage.pendingUserUpdates.list({limit: 1})].length) {
         this.ctx.waitUntil(this.deliverUserUpdates());
       }
@@ -5543,9 +5552,10 @@ class OverseerImpl implements AgentHooks {
   // starting the next in the same synchronous step (queued steers, see #finishAgentTurn) is then
   // still running. A drain of calls to the agent counts as a turn starting: the one a turn kicks as
   // it ends awaits the user DO before it sets `activeAgent` again. `after`, the calls that may yet
-  // start a turn, is waited for first.
-  async waitForAgentIdle(chatId: number, after?: Promise<unknown>): Promise<void> {
+  // start a turn, is waited for first. Returns true if it had to wait.
+  async waitForAgentIdle(chatId: number, after?: Promise<unknown>): Promise<boolean> {
     let wake = () => {};
+    let waited = false;
     let starting = after !== undefined;
     after?.finally(() => { starting = false; wake(); }).catch(() => {});
     let watcher = {
@@ -5564,8 +5574,9 @@ class OverseerImpl implements AgentHooks {
         let draining = this.#pendingCallDrains.get(chatId);
         if (!starting && !preparing && !draining &&
             !this.storage.chatMeta.get(chatId)?.activeAgent) {
-          return;
+          return waited;
         }
+        waited = true;
         await new Promise<void>(resolve => {
           wake = resolve;
           preparing?.then(resolve);
@@ -7500,6 +7511,11 @@ class OverseerImpl implements AgentHooks {
       let promptSequence = this.#commitPreparedChatMessage(
           chatId, timestamp, userMeta.profile, prepared, capsules, canonicalAttachments, formats,
           scratchWorktree, scratchWorktree?.commitId);
+      if (userMeta.quickModel) {
+        // A slash command without a generated message committed the command itself last.
+        this.storage.pendingChatTitles.put({chatId, initiatorUserId: clientUser.id.toString(),
+          promptSequence: promptSequence ?? this.nextChatSequencePeek(chatId) - 1});
+      }
       if (responseTargetRegistration) {
         if (promptSequence === undefined) {
           throw new Error("External messages require a prompt.");
@@ -7524,10 +7540,7 @@ class OverseerImpl implements AgentHooks {
     }
 
     if (userMeta.quickModel) {
-      let titleMessage = prepared.message?.trim() || prepared.slashCommand?.args.trim() ||
-        prepared.skillName || (prepared.slashCommand ? "Slash command" : "") ||
-        `[user attached ${canonicalAttachments?.length ?? 0} attachment(s)]`;
-      this.generateThreadTitle(chatId, titleMessage, userMeta.quickModel, userMeta.profile);
+      this.ctx.waitUntil(this.generateThreadTitle(chatId));
     }
 
     this.recordGadgetAnalytics({
@@ -9606,13 +9619,34 @@ class OverseerImpl implements AgentHooks {
     });
   }
 
-  // Auto-generate a title for the given
-  async generateThreadTitle(chatId: number, initialMessage: string,
-                            modelConfig: AiModelConfig,
-                            initiator: AiChatAuthorInfo): Promise<void> {
+  // Give the conversational turn, including queued steers, first use of its model budget.
+  async generateThreadTitle(chatId: number): Promise<void> {
+    let titles = this.storage.pendingChatTitles;
+    await this.waitForAgentIdle(chatId);
+    let pending = titles.get(chatId);
+    if (!pending || pending.claimed) return;
+    titles.put({...pending, claimed: true});
     try {
+      let user = this.users.get(this.users.idFromString(pending.initiatorUserId));
+      let modelConfig: AiModelConfig;
+      // A newer turn can run while we look up the creator. Recheck after any such wait.
+      do {
+        if (!titles.get(chatId)) return;
+        let context = await retryOnDoReset(() => user.getChatContext(null), this.logger);
+        if (!context.quickModel) return;
+        if (pending.initiatorUserId !== this.ownerId &&
+            !await this.authorizeCollaborator(context.profile.id, user, {requireBuild: true})) return;
+        modelConfig = context.quickModel;
+        await this.admitPrincipal(pending.initiatorUserId, "agent.execute");
+      } while (await this.waitForAgentIdle(chatId));
+      if (!titles.get(chatId)) return;
+      let first = this.storage.chats.get(chatKey(chatId, pending.promptSequence));
+      if (!first || first.type !== "message" && first.type !== "slashCommand") return;
+      let initialMessage = first.type === "message"
+        ? first.message.trim() || `[user attached ${first.attachments?.length ?? 0} attachment(s)]`
+        : first.request.args.trim() || first.skillName || "Slash command";
       // ai-call-site: chat.title
-      let model = getModel(this.env, modelConfig, initiator, {
+      let model = getModel(this.env, modelConfig, first.author, {
         metadata: { source: "thread-title", gadgetId: this.ctx.id.toString(), chatId },
       });
 
@@ -9630,10 +9664,7 @@ class OverseerImpl implements AgentHooks {
       });
 
       let meta = this.storage.chatMeta.get(chatId);
-      if (!meta) {
-        // Chat thread deleted?
-        return;
-      }
+      if (!meta || !titles.get(chatId)) return;  // Renamed or deleted during inference.
 
       meta.lastActive = this.getChatTimestamp();
       meta.title = result;
@@ -9654,6 +9685,8 @@ class OverseerImpl implements AgentHooks {
       this.logger.warn("error generating chat title", {
         event: "chat.title.generate.failed", chatId, error: err,
       });
+    } finally {
+      titles.delete(chatId);
     }
   }
 
@@ -13128,8 +13161,8 @@ class OverseerClientInterface extends RpcTarget implements Overseer {
         .map(meta => this.impl.chatMetaForClient(meta));
   }
 
-  async listModels(): Promise<AiChatAuthorInfo[]> {
-    return retryOnDoReset(() => this.#clientUser.listModels(), this.impl.logger);
+  async listModels(includeRetired?: boolean): Promise<ListedAiModel[]> {
+    return retryOnDoReset(() => this.#clientUser.listModels("language", includeRetired), this.impl.logger);
   }
 
   async listSlashCommands(): Promise<SlashCommandChoice[]> {
@@ -13347,6 +13380,7 @@ class OverseerClientInterface extends RpcTarget implements Overseer {
     }
     meta.lastActive = this.impl.getChatTimestamp();
     meta.title = title;
+    this.impl.storage.pendingChatTitles.delete(chatId);
     this.impl.storage.chatMeta.put(meta);
   }
 
@@ -13378,6 +13412,7 @@ class OverseerClientInterface extends RpcTarget implements Overseer {
     // and provisional binding edges.
     await this.impl.removeChatWorkpieces(chatId);
     this.impl.storage.chatMeta.delete(chatId);
+    this.impl.storage.pendingChatTitles.delete(chatId);
     this.impl.storage.chatContext.delete(chatId);
     for (let event of Array.from(this.impl.storage.chatNotifications.list({prefix: chatKeyPrefix(chatId)}))) {
       this.impl.storage.chatNotifications.deleteRecord(event);

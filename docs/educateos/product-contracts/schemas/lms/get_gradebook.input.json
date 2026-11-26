@@ -5,6 +5,14 @@
     "offeringId": {
       "type": "string",
       "pattern": "^off_[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "assignmentIds": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^asg_[a-z0-9][a-z0-9-]{0,62}$"
+      }
     }
   },
   "required": [

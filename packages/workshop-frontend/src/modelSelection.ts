@@ -1,4 +1,4 @@
-import type { AiChatAuthorInfo } from "@gadgets/workshop-shared/api";
+import type { AiChatAuthorInfo, ListedAiModel } from "@gadgets/workshop-shared/api";
 
 const LAST_SELECTED_MODEL_KEY = "lastSelectedModel";
 
@@ -25,6 +25,14 @@ export function getStoredSelectedModel(
   }
 
   return (models.find((model) => model.id === preferredModel) ?? models[0])?.id ?? null;
+}
+
+/** Keep a thread's last model, including a hidden model, until its provider retires it. */
+export function getExistingChatModel(
+  id: string | null, models: ListedAiModel[], preferredModel: string | null,
+): string | null {
+  if (!models.some(model => model.id === id && model.retired)) return id;
+  return getStoredSelectedModel(models.filter(model => !model.retired), preferredModel);
 }
 
 export function persistSelectedModel(modelId: string | null): void {

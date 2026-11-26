@@ -161,11 +161,12 @@ Limits:
   `EDUCATEOS_SECRET_GATEKEEPER_MCP_PORTAL__MCP_PORTAL_TOKEN`. The `/mcp` Access bypass is the
   installer's (`ACCESS_MCP_BYPASS_PATHS`, added when `DISTRICT_CONFIG` has `mcp`), so `status` failing
   an endpoint that is on but behind Access means the answers aren't applied yet.
-- **The wizard** doesn't offer MCP setup at its end yet. The LMS connect offer (SCHO-406) owns that
-  hook; a "Set up MCP now?" offer can follow it.
+- **The school wizard** enables built-in OAuth for `/mcp` when it generates the district
+  configuration. After applying it, the owner gets the endpoint and `/admin/#/mcp` management URL.
+  Existing installs can enable the endpoint with `mcp enable` and apply their saved answers.
 
-Not run against a live district: the district `/mcp` isn't deployed anywhere (NATH-6), and the
-commands are tested against a scripted fetch and the installer's simulated Cloudflare.
+The official MCP client SDK completed OAuth on Northfield. The launcher command tests use
+scripted endpoints and the installer's simulated Cloudflare. [Production verification](mcp-validation/README.md)
 
 ## Uninstall (SCHO-368)
 
