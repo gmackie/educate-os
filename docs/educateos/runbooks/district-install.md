@@ -12,7 +12,7 @@
 - Issue: SCHO-363 (epic SCHO-358). Related: SCHO-378 (clean timed install), SCHO-241
   (second-account proof), SCHO-163 and SCHO-66 (installer fixes and permission probes), SCHO-439
   (school-service wizard support, and the wizard-written configuration of SCHO-441, ship in
-  `launch-educate-os` 0.4.0; until it is on npm, use the answers file below with published 0.3.0).
+  `launch-educate-os` 0.4.0). For 0.3.0, follow [Install with launcher 0.3.0](#install-with-launcher-030).
 - Audience: a district IT administrator with Super Administrator on the district's Cloudflare
   account. Public version: <https://educateos.io/it/install/>.
 - Tool: [`npx launch-educate-os`](../launch-installer.md) ([package README](../../../packages/launch-educate-os/README.md)).
@@ -119,10 +119,8 @@ Make these before you run the installer. The wizard asks for each.
    policy lets staff create workspaces and chat (SCHO-442). On a school release with built-in
    OAuth, the generated `DISTRICT_CONFIG.mcp` enables `/mcp` and owners manage access at
    `/admin/#/mcp`. The separate MCP service receives its issuer configuration in `MCP_CONFIG`.
-   **Published 0.3.0 does not ask for `MCP_CONFIG` (SCHO-439)**: use
-   [the answers file](#a-complete-answers-file) and `--config`. 0.4.0 writes both from the wizard's
-   answers, or takes your own JSON files. Installing both services with an answers file was verified
-   on 2026-11-18 (SCHO-378).
+   Launcher 0.4.0 can also use your own JSON files. For 0.3.0, use the
+   [pinned release and answers file](#install-with-launcher-030).
 5. **AI Gateway (turns AI on).** Yes, the default, creates one gateway in your account and turns on
    Workers AI for the Workshop from the first sign-in (`CF_AI_GATEWAY_PROVIDERS=cloudflare`,
    SCHO-445): models run in your account, billed by Cloudflare per use, with no provider keys. The
@@ -131,6 +129,19 @@ Make these before you run the installer. The wizard asks for each.
 6. **Where to keep the answers file.** The wizard writes `educateos-install.json` (no token, no
    secrets) in the directory you run it from. Keep it, for example in the district's IT repository:
    upgrades and rollbacks reuse it.
+
+## Install with launcher 0.3.0
+
+Prepare [the district answers file](#a-complete-answers-file), then run these commands from its
+directory. Both pin the signed school release that was verified with the npm 0.3.0 launcher.
+
+```sh
+npx launch-educate-os@0.3.0 plan --config educateos-install.json --release r000005-836bb3f
+npx launch-educate-os@0.3.0 install --config educateos-install.json --release r000005-836bb3f
+```
+
+After installation, repeat the first command to check for changes. School release 0.6.0 adds
+`seededR2Objects` to its manifest and requires launcher 0.4.0 or later.
 
 ## Steps
 
@@ -289,7 +300,7 @@ partway: it deletes what exists and reports the rest as gone.
 | `access.idp-pin-only` (warning) | One-time PIN is the only login method a school can use. | The install proceeds. Before rollout, add the district's SSO under Zero Trust, Settings, Authentication. |
 | `createAccessPolicy` refused, HTTP 403 code **1010** `auth.forbidden`, after preflight passed | The token has the **zone-level** "Access: Apps and Policies" permission, not the account-level one ([The API token](#the-api-token)). | Edit the token: replace it with the account-level permission. Then run `uninstall --confirm` to clear the partial run, or just run the install again. |
 | `uploadWorkerScript` refused, HTTP 403 code **10063** | The account has no workers.dev subdomain yet (`GET /workers/subdomain` answers code 10007). Also seen on an account without Workers Paid. | Open Workers & Pages in the dashboard once, which creates the subdomain; check Workers Paid. Run the install again. |
-| `validation-failed`: "school release requires enabled service educateos-district-worker" (or `educateos-external-mcp`) | The answers omit one of the two required school services. The 0.3.0 wizard omits the MCP service (SCHO-439). | Supply both through [the answers file](#a-complete-answers-file) with `--config`, or generate them with the school wizard in 0.4.0. |
+| `validation-failed`: "school release requires enabled service educateos-district-worker" (or `educateos-external-mcp`) | The answers omit one of the two required school services. The 0.3.0 wizard omits the MCP service (SCHO-439). | Use the [0.3.0 install commands](#install-with-launcher-030) with both services in the answers file, or generate them with the school wizard in 0.4.0. |
 | `access.organization-missing` or `access.team-mismatch` | No Zero Trust team, or the answers name another one. | Create the team, or fix `access.teamName` in `educateos-install.json`. |
 | `dns.zone-missing` / `dns.zone-pending` | The domain isn't an active zone in this account. | Add it and delegate its nameservers; wait for "Active". |
 | `dns.record-conflict` | A DNS record already exists at the hostname. | Remove it, or choose another subdomain. |
