@@ -155,8 +155,7 @@
         </div>
         <div class="card feat">
           <h3>The district LMS and its MCP service</h3>
-          <p>The school release installs the district LMS at <code>/</code> and the AI Workshop at <code>/ai</code>, with the district's MCP service. Each takes a small configuration file. The LMS names administrators by their sign-in identity, so start with a placeholder, sign in once, then run the installer again with the real one. Installing both from an answers file was verified on 2026-11-18; the step-by-step wizard doesn't ask for the MCP configuration yet, so we'll prepare the answers file with you.</p>
-          <span class="status dev">Wizard for the school release: In development</span>
+          <p>The school release serves the LMS at <code>/</code> and the AI Workshop at <code>/ai/</code>. Launcher 0.4.0 writes the LMS and MCP configurations from your district name, time zone and administrators’ sign-in emails. With school release 0.6.0, owners manage access to <code>/mcp</code> at <code>/admin/#/mcp</code>.</p>
         </div>
       </div>
     </div>
@@ -181,7 +180,9 @@
         </tbody>
       </table>
       </div>
-      <div class="cmd" style="margin-top:24px"><span class="prompt" aria-hidden="true">$</span><code>npx launch-educate-os plan</code></div>
+      <p id="launcher-030">Using launcher 0.3.0? Prepare <a href="https://github.com/gmackie/educate-os/blob/main/docs/educateos/runbooks/district-install.md#a-complete-answers-file">your district answers file</a> and run this command. It selects the signed school release supported by that launcher.</p>
+      <div class="cmd"><span class="prompt" aria-hidden="true">$</span><code>npx launch-educate-os@0.3.0 plan --config educateos-install.json --release r000005-836bb3f</code></div>
+      <p>After reviewing the plan, change <code>plan</code> to <code>install</code> and keep both flags. School release 0.6.0 requires launcher 0.4.0 or later.</p>
       <p class="muted" style="margin-top:12px;font-size:.9rem">Your answers, never the token, are saved to <code>educateos-install.json</code>. Keep it: <code>npx launch-educate-os upgrade</code> and <code>rollback</code> reuse it, and <code>--config educateos-install.json --yes --json</code> runs the same install from CI. The <a href="https://www.npmjs.com/package/launch-educate-os">package README</a> lists every command and option.</p>
     </div>
   </section>
@@ -251,7 +252,7 @@
           <tr><td>R2 is not enabled<small>Cloudflare error 10042</small></td><td>Enable R2 in the dashboard. It needs a payment method on the account.</td><td><code>product.r2-not-enabled</code></td></tr>
           <tr><td>The Access policy can't be created<small>HTTP 403, error 1010</small></td><td>The token has the zone-level Access permission. Edit it to use the Account-level "Access: Apps and Policies: Edit", then run the install again.</td><td><code>forbidden</code></td></tr>
           <tr><td>The first Worker upload is refused<small>HTTP 403, error 10063</small></td><td>Open Workers &amp; Pages in the dashboard once to create the account's workers.dev subdomain, check Workers Paid, then run the install again.</td><td><code>forbidden</code></td></tr>
-          <tr><td>"school release requires enabled service"</td><td>The answers don't include the district LMS and MCP service. Write us and we'll prepare the answers file with you.</td><td><code>validation-failed</code></td></tr>
+          <tr><td>"school release requires enabled service"</td><td>Enable the district LMS and MCP service in your answers file. Use the <a href="#launcher-030">pinned command for launcher 0.3.0</a>, or let the 0.4.0 wizard configure both services.</td><td><code>validation-failed</code></td></tr>
           <tr><td>Zero Trust has no login method staff or students can use (only Cloudflare's own login, or none)</td><td>Add Google Workspace, Microsoft Entra ID or your SAML or OIDC provider under Zero Trust, Settings, Authentication, or one-time PIN for a small pilot.</td><td><code>access.idp-missing</code></td></tr>
           <tr><td>The domain isn't an active zone, or the hostname has DNS records</td><td>Add the domain and delegate its nameservers, or choose another subdomain.</td><td><code>dns.*</code></td></tr>
           <tr><td>A permission is missing<small>HTTP 401 or 403, code 10000</small></td><td>The message names the operation. Add the permission from the table above.</td><td><code>permission.missing</code></td></tr>
