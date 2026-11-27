@@ -4,6 +4,7 @@ declare namespace Cloudflare {
   interface Env {
     BASE_URL?: string;
     PLAYTREK_MCP_URL?: string;
+    EDUCATEOS_MCP_ISSUER?: string;
     MCP_CLIENT_NAME?: string;
     MCP_PDP_ORIGIN?: string;
     MCP_PDP_TENANT?: string;
