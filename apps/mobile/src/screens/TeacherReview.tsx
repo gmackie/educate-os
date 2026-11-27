@@ -1,3 +1,4 @@
+import { StudyPair } from '../ui/StudyPair';
 import { useState } from 'react';
 import { Alert, Image, Text, View } from 'react-native';
 import { FileText, MessageSquareText } from 'lucide-react-native';
@@ -143,7 +144,7 @@ export function TeacherReview({ client, submissionId, studentName, artifacts }: 
       <Text accessibilityRole="alert" style={{ color: palette.ink, lineHeight: 21 }}>{message}</Text>
     </Card>}
     <QueryState state={data} retry={reload}>{({ feedback, content }) => <>
-      <Section title="Submitted work">
+      <StudyPair reading={<Section title="Submitted work">
         <Card style={{ gap: 15 }}>
           {content.length === 0 ? <Text style={{ color: palette.muted }}>No readable artifacts attached.</Text> :
             content.map((item, index) => <View key={index} style={{ gap: 9 }}>
@@ -153,7 +154,7 @@ export function TeacherReview({ client, submissionId, studentName, artifacts }: 
               <SubmittedContent content={item.content} label={(item.title || 'Submitted ' + item.type) + ' by ' + studentName}/>
             </View>)}
         </Card>
-      </Section>
+      </Section>}>
       <View style={{ marginBottom: 20 }}><Chip label={feedback.state ?? 'Not released'}
         tone={feedback.state === 'final' ? 'green' : 'amber'}/></View>
       <Section title="Existing comments">
@@ -203,6 +204,7 @@ export function TeacherReview({ client, submissionId, studentName, artifacts }: 
             ])}/>
         </View>
       </Section>
+      </StudyPair>
     </>}</QueryState>
   </Page>;
 }

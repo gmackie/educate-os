@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { Redirect, useLocalSearchParams } from 'expo-router';
 import { ClientGate } from '../../src/ui/ClientGate';
 import { useLoad } from '../../src/hooks/useLoad';
 import type { DistrictClient } from '../../src/api/client';
@@ -37,7 +37,7 @@ function LookUp({ client, submissionId, assignmentId }: { client: DistrictClient
 export default function ReviewRoute() {
   const params = useLocalSearchParams();
   const id = param(params.id), artifacts = readArtifacts(param(params.artifacts));
-  return <ClientGate>{(client) => artifacts
+  return <ClientGate>{(client, me) => me.kind !== 'staff' ? <Redirect href="/"/> : artifacts
     ? <TeacherReview client={client} submissionId={id} studentName={param(params.student) || 'Student'} artifacts={artifacts}/>
     : <LookUp client={client} submissionId={id} assignmentId={param(params.assignment)}/>}</ClientGate>;
 }

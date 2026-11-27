@@ -13,6 +13,7 @@ import { isElementaryBand } from '../gradeBand.ts';
 import { imageType, uploadTypeFor } from '../media.ts';
 import { usePalette } from '../ui/theme-context';
 import { Markdown } from '../ui/Markdown';
+import { StudyPair } from '../ui/StudyPair';
 import { Button, Card, Chip, dateLabel, Section, useStyles } from '../ui/Primitives';
 import { ReadAloudButton, stopReading, useStopReadingOnLeave } from '../ui/ReadAloud';
 import { Base64Audio, VoiceRecorder } from '../ui/Audio';
@@ -287,6 +288,7 @@ export function ActivityWork({ client, offeringId, assignment, content, data, ca
   const steps = workSteps(content);
   return <>
     {work.readOnly && <Card style={{ marginBottom: 18 }}><Text style={{ color: palette.muted }}>This class has finished. Your work is read-only now.</Text></Card>}
+    <StudyPair reading={<>
     <Section title="Instructions">
       <Card style={{ gap: 14 }}>
         <Markdown source={content.overview}/>
@@ -302,6 +304,7 @@ export function ActivityWork({ client, offeringId, assignment, content, data, ca
     {(permittedResources(content).length > 0 || studentNotes(content).length > 0) && <Section title="Resources">
       <Card><Resources content={content}/></Card>
     </Section>}
+    </>}>
     {steps.length > 0 && <Section title="My work">
       <View style={{ gap: 12 }}>
         {steps.map((step) => {
@@ -317,6 +320,7 @@ export function ActivityWork({ client, offeringId, assignment, content, data, ca
         <SubmitWork client={client} work={work} young={false} canSubmit={canSubmit} attemptsLeft={attemptsLeft} onSubmitted={onSubmitted}/>
       </View>
     </Section>}
+    </StudyPair>
     {steps.length === 0 && <Card style={{ marginBottom: 18 }}><Text style={{ color: palette.muted }}>There's nothing to hand in for this activity.</Text></Card>}
   </>;
 }
@@ -377,12 +381,15 @@ export function YoungActivity({ client, offeringId, assignment, content, data, c
         const mode = stepWork(step, { drawing: true });
         return <View key={step.id} style={shown(index + 1)}>
           {heading(stepIcon(step, palette.primary), step.title)}
+          <StudyPair reading={<View style={{ gap: 12 }}>
           <Markdown source={step.prompt} size={22}/>
           <ReadAloudButton id={'young:step:' + step.id} text={spokenText(step.prompt)} label={'step ' + (index + 1) + ', ' + step.title} prominent/>
           {step.sentenceFrames && <SentenceFrames frames={step.sentenceFrames} stepId={step.id} large/>}
+          </View>}>
           {mode && <PadOnScreen.Provider value={page === index + 1}>
             <StepWorkView client={client} work={work} step={step} mode={mode} young schoolHost={schoolHost}/>
           </PadOnScreen.Provider>}
+          </StudyPair>
         </View>;
       })}
 
