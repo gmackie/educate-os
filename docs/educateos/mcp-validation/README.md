@@ -1,4 +1,4 @@
-# MCP production validation, 2026-11-21 and 2026-11-22
+# MCP production validation, November 2026
 
 The district MCP server (PRs #443, #444, #447, #454) was validated live on two production districts:
 
@@ -13,7 +13,8 @@ School connection by default) and #459 (one tool catalog, Canvas & LTI tools). S
 
 | File | What it holds |
 | --- | --- |
-| `three-stacks.html` | The full evidence report: EducateOS LMS-lite + its MCP, Google Classroom + Google's Classroom MCP server, and Canvas + the EducateOS LTI connector, with the live evidence, the pending Google run, the Apple ecosystem fit and the verification plan. |
+| [three-stacks.html](three-stacks.html) | EducateOS LMS-lite, Google’s native Classroom MCP and Canvas over LTI. Includes the 22 Nov baseline, the 27 Nov Harbor retest and the remaining native data checks. |
+| [evidence-harbor-classroom-2026-11-27.jsonl](evidence-harbor-classroom-2026-11-27.jsonl) | Timestamped results for service activation, OAuth scopes, native MCP calls by role and SDK, Classroom REST controls, EducateOS grade comparisons and test-token cleanup. Only aggregate results are included. |
 | `three-lms.html` | The three-LMS report: LMS-lite, Google Classroom and Canvas, each through the AI workspace and through `/mcp`, with the 2026-11-22 evidence. Open it in a browser. |
 | `evidence-harbor-classroom-2026-11-22.jsonl`, `evidence-northfield-canvas-2026-11-22.jsonl`, `evidence-northfield-admin-canvas-2026-11-22.jsonl` | That round's MCP client evidence, tokens redacted. |
 | `workspace-canvas-grade-return-2026-11-22.png` | Hannah's AI workspace agent reporting the School connection checks and the queued Canvas grade return. |
@@ -26,7 +27,13 @@ School connection by default) and #459 (one tool catalog, Canvas & LTI tools). S
 | `evidence-northfield-sdk-2026-07-28.jsonl` | 22 Nov, the official SDK's decline path on Northfield. |
 | `approval-deep-link-2026-07-28.png` | The teacher's approval page opened from a prompt's link: the request is outlined and marked. |
 
-## What passed
+## Harbor Classroom comparison, 27 November
+
+Google’s native MCP service was enabled in project `720942785348`. Its teacher and learner connections each listed zero tools. All three native reads returned HTTP 404 “Method not found.” Developer Preview enrollment for the project is unconfirmed. The service account also needs an exact read-only scope for course discovery. [Native results and next steps](three-stacks.html#google-live).
+
+On the same Marine Science class, the teacher’s EducateOS MCP listed 90 tools. Its gradebook and the teacher’s app each matched Classroom REST on 3 assignments, 3 learners, 9 submission states and 6 assigned scores. The learner’s app matched their 3 returned scores. All 4 temporary MCP tokens were revoked.
+
+## What passed on 21–22 November
 
 - **Built-in OAuth 2.1.** Each step worked:
   - discovery (RFC 9728/8414) and dynamic client registration;
