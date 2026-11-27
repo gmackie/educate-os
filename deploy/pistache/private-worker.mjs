@@ -1,4 +1,4 @@
-// Service-binding entry point for the School OS backend.
+/** Forwards Workshop inference requests to the private Pistache relay. */
 export default {
   fetch(request, env) {
     if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/responses") {
