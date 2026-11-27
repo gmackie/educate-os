@@ -82,12 +82,12 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
 <div class="wrap">
 
 <header>
-  <span class="eyebrow">EducateOS · AI for schools · evidence report · 22 Nov 2026</span>
+  <span class="eyebrow">EducateOS · AI for schools · 22–23 Nov 2026 · Classroom retest 27 Nov</span>
   <h1>Three school AI stacks</h1>
   <p class="muted">This report compares three ways a school can give AI access to its classes. <b>EducateOS LMS-lite</b> runs with its own MCP server. <b>Google Classroom</b> runs with Google's Classroom MCP server, part of the Google Workspace MCP servers. <b>Canvas</b> runs with EducateOS connected to it over LTI and serving the MCP. It covers what each can do and where each stops, what we verified in production, and what a school without Google Classroom needs to see next. All people and students in the evidence are synthetic.</p>
   <div class="verdict">
     <div><span class="eyebrow">1 · LMS-lite + EducateOS MCP</span><b>The most reach, with a person in the loop</b><span class="muted">85 tools over the whole LMS. The AI workspace is on for every person by default. Anything students or families would see waits in a review queue, pinned to a digest. <b>Verified live.</b></span></div>
-    <div><span class="eyebrow">2 · Classroom + Google's MCP</span><b>Writes land in Classroom, no grades</b><span class="muted">17 tools, Developer Preview. AI creates coursework, announcements, topics and rubrics directly in Classroom, and reads submissions but never grades them. <b>Not yet run live</b>: the demo's Cloud project can't enable the API yet.</span></div>
+    <div><span class="eyebrow">2 · Classroom + Google's MCP</span><b>Harbor connected and received zero tools</b><span class="muted">Google documents 17 preview tools. With the service enabled, Harbor’s teacher and learner both received an empty catalog. On the same class, EducateOS’s gradebook matched Classroom REST. <a href="#google-live">27 Nov results</a>.</span></div>
     <div><span class="eyebrow">3 · Canvas + EducateOS connector</span><b>Canvas stays the LMS, EducateOS adds the AI layer</b><span class="muted">88 tools. A live Canvas roster, and a teacher-approved grade returned to the Canvas gradebook from the AI workspace. Teachers place content in Canvas through LTI. <b>Verified live.</b></span></div>
   </div>
 </header>
@@ -97,7 +97,7 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
     <span class="eyebrow">What was compared</span>
     <h2>The three stacks</h2>
     <p><b>1. EducateOS LMS-lite + EducateOS MCP server.</b> EducateOS is the LMS: classes, rosters, modules, pages, activities, assignments, submissions, feedback, gradebook, quizzes, discussions, announcements and planner. Its <code>/mcp</code> endpoint (for outside clients such as Claude) and the EducateOS AI workspace (<code>/ai</code>) share one tool catalog. Validated at Northfield (<code>northfield.educateos.io</code>).</p>
-    <p><b>2. Google Classroom + Google's Classroom MCP server.</b> Google's remote server at <code>classroommcp.googleapis.com/mcp/v1</code>. An AI client (Claude, Antigravity, or any Streamable HTTP client) signs the teacher in with Google OAuth and calls Classroom directly. EducateOS isn't involved. The column below is drawn from Google's documentation and our own probe of the server, labelled as such.</p>
+    <p><b>2. Google Classroom + Google's Classroom MCP server.</b> An MCP client can call Google directly at <code>classroommcp.googleapis.com/mcp/v1</code>. We tested this endpoint with a synthetic teacher and learner in Harbor’s Marine Science class. We also read the same class through Classroom REST and Harbor’s EducateOS MCP.</p>
     <p><b>3. Canvas + EducateOS LMS-lite connector + EducateOS MCP server.</b> Canvas stays the LMS. EducateOS is installed in Canvas as an LTI 1.3 tool. It reads Canvas rosters through NRPS, returns teacher-approved grades through AGS, and opens inside Canvas for students. The MCP server and AI workspace serve the LMS-lite catalog plus three Canvas &amp; LTI tools. Validated with Northfield's English 8, which is linked to course 10 on <code>canvas.mackie.house</code>.</p>
   </div>
 </section>
@@ -106,6 +106,7 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
   <div class="prose">
     <span class="eyebrow">Feature comparison</span>
     <h2>What each one can do</h2>
+    <p class="muted">The Google column describes the published preview unless it cites a Harbor result. The Northfield tool counts are from 22 Nov. <a href="https://developers.google.com/workspace/classroom/reference/mcp">Google’s tool reference</a>.</p>
   </div>
   <div class="frame">
     <table class="matrix">
@@ -114,11 +115,11 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
         <tr class="group"><td colspan="4">Setup and status</td></tr>
         <tr><th>Status</th>
           <td><span class="chip yes">Yes</span>In production on our districts. MCP 2026-07-28 and 2025-11-25.</td>
-          <td><span class="chip part">Partial</span>Developer Preview. It needs Google Workspace Developer Preview Program membership.</td>
+          <td><span class="chip part">Partial</span>Developer Preview. Harbor’s Cloud project has both APIs enabled. Preview enrollment for this project is unconfirmed.</td>
           <td><span class="chip yes">Yes</span>In production. The LTI side was validated against Canvas and Moodle in October.</td></tr>
         <tr><th>What the school sets up</th>
           <td><span class="chip yes">Yes</span>A Cloudflare account and <code>npx launch-educate-os</code>. MCP and the AI workspace are on by default.</td>
-          <td><span class="chip part">Partial</span>A Google Cloud project with the Classroom API and Classroom MCP API enabled, an OAuth client marked "for an AI-powered agent", and a consent screen or domain-wide delegation.</td>
+          <td><span class="chip part">Partial</span>Enable both the Classroom API and the Classroom MCP service. For user OAuth, mark the client for an AI-powered agent. For a service account, authorize the required scopes through domain-wide delegation.</td>
           <td><span class="chip part">Partial</span>The EducateOS install, plus a Canvas admin who registers EducateOS (LTI Dynamic Registration) and approves course deployments. Each person's Canvas account is linked once.</td></tr>
         <tr><th>AI workbench for staff</th>
           <td><span class="chip yes">Yes</span>The EducateOS AI workspace. Everyone gets the School connection without setup.</td>
@@ -154,25 +155,25 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
         <tr class="group"><td colspan="4">Reading the class</td></tr>
         <tr><th>Tools</th>
           <td><span class="chip yes">Yes</span>85.</td>
-          <td><span class="chip part">Partial</span>17: 12 read, 5 write.</td>
+          <td><span class="chip part">Partial</span>17 documented (12 reads and 5 writes). Harbor’s teacher and learner each received 0 on 27 Nov.</td>
           <td><span class="chip yes">Yes</span>88: the 85 plus <code>list_lms_connections</code>, <code>get_lms_roster</code> and <code>return_grade_to_lms</code>.</td></tr>
         <tr><th>Roster</th>
           <td><span class="chip yes">Yes</span><code>get_roster</code>.</td>
-          <td><span class="chip yes">Yes</span><code>get_course_roster</code>, plus guardian info.</td>
+          <td><span class="chip part">Documented</span><code>get_course_roster</code> and guardian information.</td>
           <td><span class="chip yes">Yes</span>Read live from Canvas by <code>get_lms_roster</code> (administrators), each member matched to their EducateOS person.</td></tr>
         <tr><th>Coursework and submissions</th>
           <td><span class="chip yes">Yes</span>Assignments, submissions, feedback, rubric scores and the gradebook.</td>
-          <td><span class="chip yes">Yes</span>Coursework, submissions, rubrics, learning-goal scores and standards search.</td>
+          <td><span class="chip part">Documented</span>Coursework, submissions, rubrics, learning-goal scores and standards search. Harbor’s native coursework and submission reads returned HTTP 404.</td>
           <td><span class="chip part">Partial</span>EducateOS's own assignments and gradebook. Work students do in Canvas itself isn't read.</td></tr>
 
         <tr class="group"><td colspan="4">Writing</td></tr>
         <tr><th>Course content</th>
           <td><span class="chip yes">Yes</span>Modules, pages, activities, quizzes, discussions and announcements. Drafts run at once; anything students see waits for the teacher.</td>
-          <td><span class="chip yes">Yes</span>Coursework, topics, announcements and rubrics, created in Classroom itself. No delete. Announcements can be left as drafts to post from Classroom.</td>
+          <td><span class="chip part">Documented</span>Create coursework, topics, announcements and rubrics in Classroom, and update coursework. The Harbor test used reads only.</td>
           <td><span class="chip part">Partial</span>Authored in EducateOS. The teacher places activities into Canvas modules with the EducateOS picker (LTI Deep Linking).</td></tr>
         <tr><th>Grades</th>
           <td><span class="chip yes">Yes</span><code>propose_grade</code> always waits for approval. Approving and releasing official grades is human-only.</td>
-          <td><span class="chip no">No</span>No grade tool. Grading stays in the Classroom UI.</td>
+          <td><span class="chip no">No writes</span>Google documents reading assigned grades as percentages. Entering and returning grades stays in Classroom.</td>
           <td><span class="chip yes">Yes</span><code>return_grade_to_lms</code> sends a teacher-approved grade to the Canvas gradebook, from the AI workspace only, once that teacher approves the request.</td></tr>
       </tbody>
     </table>
@@ -217,10 +218,10 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
       <h3>2 · Classroom + Google's MCP</h3>
       <ul>
         <li>Developer Preview: the tool set and terms can change.</li>
-        <li>No grade writes, no delete, and nothing outside coursework, topics, announcements and rubrics. Attachments go through the Drive MCP server.</li>
+        <li>The five documented writes cover coursework, topics, announcements and rubrics. Grading stays in Classroom. Attachments go through the Drive MCP server.</li>
         <li>A Google token reaches every course the teacher can see. Confirmations happen inside the AI client, with no second reviewer.</li>
         <li>The school must screen prompts for injection itself.</li>
-        <li><b>Not yet validated by us.</b> Our probe reached the server; it initialized, but tool calls were refused until the Classroom MCP API is enabled on the demo's Cloud project.</li>
+        <li>The teacher, the learner and the official MCP client SDK received an empty tool catalog. Native grade reads remain unverified. Google’s responses gave no reason for the empty catalog.</li>
       </ul>
     </div>
     <div>
@@ -266,41 +267,50 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
   </table></div>
 </section>
 
-<section>
+<section id="google-live">
   <div class="prose">
     <span class="eyebrow">Evidence · stack 2 · Google's Classroom MCP</span>
-    <h2>What we could check, and what's pending</h2>
-    <p>We probed Google's server with the demo tenant's credentials: the <code>classroom-sync</code> service account in Cloud project <code>educateos-classroom-demo</code> (number 720942785348), acting as Kwame Asante's Classroom account. Google documents domain-wide delegation as supported for this server.</p>
+    <h2>Google’s native endpoint on Harbor’s Marine Science class</h2>
+    <p>We used domain-wide delegation in <code>educateos-classroom-demo</code> (project <code>720942785348</code>). The teacher and learner each used their own Classroom permissions. All times are UTC. <a href="evidence-harbor-classroom-2026-11-27.jsonl">27 Nov evidence</a>.</p>
   </div>
   <div class="frame"><table>
-    <thead><tr><th>Call</th><th>Result</th></tr></thead>
+    <thead><tr><th>When</th><th>Check</th><th>Result</th></tr></thead>
     <tbody>
-      <tr><th><code>initialize</code></th><td>200. The server answered (<code>serverInfo: StatelessServer</code>, protocol <code>2025-06-18</code>, <code>tools.listChanged: false</code>).</td></tr>
-      <tr><th><code>tools/list</code></th><td>403, empty list.</td></tr>
-      <tr><th><code>tools/call list_courses</code></th><td>403: "Google Classroom MCP API has not been used in project 720942785348 before or it is disabled. Enable it…"</td></tr>
+      <tr><td class="t">22 Nov</td><th>Teacher, before activation</th><td><code>initialize</code> returned HTTP 200 (<code>StatelessServer</code>, protocol <code>2025-06-18</code>, <code>tools.listChanged: false</code>). <code>tools/list</code> and <code>list_courses</code> returned HTTP 403. Google identified the MCP service as unused or disabled.</td></tr>
+      <tr><td class="t">27 Nov 17:21</td><th>Service activation</th><td>Google Service Usage confirmed <code>classroommcp.googleapis.com</code> changed from <code>DISABLED</code> to <code>ENABLED</code>. At 17:39 both the Classroom API and its MCP service reported <code>ENABLED</code>.</td></tr>
+      <tr><td class="t">27 Nov 17:39</td><th>Teacher and learner</th><td>Both negotiated <code>2025-11-25</code>. Each received HTTP 200 with an empty <code>tools/list</code> array. Each received HTTP 404 “Method not found” for <code>list_courses</code>, <code>list_course_work_summaries</code> and <code>list_course_work_submissions</code>.</td></tr>
+      <tr><td class="t">27 Nov 17:43</td><th>Official MCP SDK, teacher</th><td><code>@modelcontextprotocol/client</code> 2.4.0 independently returned zero tools. Its tool call also received HTTP 404.</td></tr>
+      <tr><td class="t">27 Nov 18:33</td><th>Teacher retest and REST control</th><td>The native catalog again returned HTTP 200 with zero tools, and all three reads returned HTTP 404. Classroom REST found Marine Science among the teacher’s two active courses, with 3 assignments and 9 submissions (6 returned, 2 created, 1 turned in). The enrolled learner’s own REST read returned 3 returned submissions.</td></tr>
     </tbody>
   </table></div>
   <div class="prose">
-    <p><b>Why it's pending.</b> Only the project's owner can enable the API, and that's the demo Workspace's sole super admin, <code>gmackie@gedu.demo.educateos.io</code>. Its credential is stored on another machine, behind a locked Keychain. Google's self-service recovery is closed for a sole admin. Enabling Classroom MCP also needs the demo's <code>gedu.demo.*</code> domain set up properly. The live run is planned on Harbor's real courses (Kwame, Marine Science), so the comparison will be on the same data EducateOS used.</p>
+    <p><b>Project enrollment.</b> Google lists Workspace Developer Preview membership as a prerequisite and emails the applicant when it registers a project. Enrollment for this project is unconfirmed. <a href="https://developers.google.com/workspace/preview">Enrollment instructions</a>.</p>
+    <p><b>Course discovery.</b> Google issued the documented coursework scopes for the teacher (<code>classroom.coursework.students</code>) and learner (<code>classroom.coursework.me</code>). When requested individually, both exact course-list scopes returned HTTP 401 <code>unauthorized_client</code>. A Workspace admin can append <code>https://www.googleapis.com/auth/classroom.courses.readonly</code> to the existing delegation. <a href="https://developers.google.com/workspace/classroom/reference/mcp/tools_list/list_courses">Course-list scope reference</a>.</p>
+    <p><b>Remaining live comparison.</b> After the enrollment or scope change, rerun course discovery, match the assignment IDs against REST and check one assignment’s submission count. Once native reads return data, compare every teacher-visible submission and each learner-visible result for the test learner. Compare percentages using each assignment’s maximum points and preserve missing grades. <a href="https://developers.google.com/workspace/classroom/reference/mcp/tools_list/list_course_work_submissions">Submission fields</a>.</p>
   </div>
 </section>
 
 <section>
   <div class="prose">
     <span class="eyebrow">Appendix · Classroom through EducateOS</span>
-    <h2>Harbor: EducateOS over Google Classroom</h2>
-    <p class="muted">A fourth setup, measured for reference. EducateOS's own MCP server sits over a Google Classroom district: rosters are synced from Classroom and grades are read live. Kwame Asante, Marine Science Block 1, signed in through Access as <code>teacher@</code>. <a href="evidence-harbor-classroom-2026-11-22.jsonl">Evidence</a>.</p>
+    <h2>Harbor’s EducateOS gradebook against Classroom REST</h2>
+    <p class="muted">Harbor’s EducateOS server reads grades live from Classroom. We tested Marine Science Block 1 on both dates. <a href="evidence-harbor-classroom-2026-11-22.jsonl">22 Nov MCP log</a> · <a href="evidence-harbor-classroom-2026-11-27.jsonl">27 Nov comparison</a>.</p>
   </div>
   <div class="frame"><table>
     <thead><tr><th>Time</th><th>Step</th><th>Result</th></tr></thead>
     <tbody>
+      <tr class="group"><td colspan="3">22 Nov · Kwame Asante’s class-scoped connection</td></tr>
       <tr><td class="t">18:12:23</td><th>OAuth connect</th><td>Discovery, registration, consent offering Kwame's two classes; Marine Science chosen, read-write.</td></tr>
       <tr><td class="t">18:12:32</td><th><code>tools/list</code></th><td>85 tools. No Canvas tools: Harbor runs no LTI tool.</td></tr>
       <tr><td class="t">18:12:47</td><th><code>get_classroom_grades</code></th><td><code>ready</code>, read live from Classroom course 896140534378: 3 coursework items with each student's Classroom state.</td></tr>
       <tr><td class="t">19:02</td><th>Cleanup</th><td>Connection revoked. Harbor has 0 active connections and 0 pending approvals.</td></tr>
+      <tr class="group"><td colspan="3">27 Nov · same class, matched against Classroom REST</td></tr>
+      <tr><td class="t">17:21</td><th>Teacher MCP and app</th><td>The MCP listed 90 tools. Its <code>get_classroom_grades</code> response and the teacher app each matched REST on all 3 assignments (IDs, titles and maximum points), 3 learners, all 9 submission states and all 6 assigned scores. The other 3 submissions had no assigned score.</td></tr>
+      <tr><td class="t">17:21</td><th>Learner app</th><td>The learner’s own 3 returned assignments and all 3 scores matched that learner’s Classroom REST response.</td></tr>
+      <tr><td class="t">17:21</td><th>Cleanup</th><td>Verified that all 4 temporary EducateOS MCP tokens were revoked. None remained active.</td></tr>
     </tbody>
   </table></div>
-  <p class="muted">The Harbor demo has no AI workspace turned on, so Classroom-district AI was checked through MCP only. The full Harbor comparison is in <a href="report.html">report.html</a>.</p>
+  <p class="muted">Harbor’s AI workspace was off during the 22 Nov run. The 27 Nov app checks used the signed-in district teacher and learner grade views. <a href="report.html">Earlier Harbor comparison</a>.</p>
 </section>
 
 <section>
@@ -377,7 +387,7 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
       <tr><th>Moodle (LTI)</th><td>Roster read live through the School tools. LTI acceptance had already passed in October.</td></tr>
       <tr><th>Apple School Manager export</th><td>Shipped (#463) and downloaded from production: a 4.7 KB ZIP, OneRoster 1.1 CSV (4 schools, 13 classes, 24 students, 11 teachers, 50 enrollments). Every class, course, term and enrollment reference resolves, and no email is duplicated. The admin summary lists 33 warnings for a school to fix before upload, mostly students with no email, which ASM needs for Managed Apple Accounts. <a href="outcome-pack-2026-11-23/asm-export-summary.json">Summary</a>. <b>Gap:</b> our own importer reads only OneRoster 1.2 (it needs <code>roles.csv</code>), so the file can't be read back into EducateOS.</td></tr>
       <tr><th>Clever / OneRoster import</th><td>Connector and importer exist, with tests. Not run live against a real Clever district.</td></tr>
-      <tr><th>Google's Classroom MCP</th><td>Parked until the <code>gedu.demo.*</code> domain is set up.</td></tr>
+      <tr><th>Google's Classroom MCP</th><td>Both roles connected on 27 Nov. The catalog returned zero tools and the native class reads returned HTTP 404. <a href="#google-live">Evidence and remaining checks</a>.</td></tr>
       <tr><th>A real client app on <code>/mcp</code></th><td>The T3 Code plugin (#480) is ready to install. Signing in still needs a person to go through Northfield's Access.</td></tr>
     </tbody>
   </table></div>
@@ -436,7 +446,7 @@ footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
         <li>Moodle: the AI workspace check, on top of its passed LTI run.</li>
         <li>Clever and OneRoster roster import: the connector and import exist; check them live.</li>
         <li>Apple School Manager roster export: build it if iPad districts are the target.</li>
-        <li>Google's Classroom MCP: run live once the demo project can enable it.</li>
+        <li>Google’s Classroom MCP was enabled and tested on 27 Nov. The native comparison of classroom data remains open. <a href="#google-live">Retest details</a>.</li>
       </ul></div></li>
     <li><div><b>A real Claude or ChatGPT app connected to <code>/mcp</code></b>, beyond the official SDK we've already used.</div></li>
   </ol>
