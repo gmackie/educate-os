@@ -59,6 +59,11 @@ describe("course-scoped SIS delivery", () => {
     const zip = await readZip(new Uint8Array(await response.arrayBuffer()), LIMITS);
     const users = new TextDecoder().decode(zip.files.get("users.csv"));
     const classes = new TextDecoder().decode(zip.files.get("classes.csv"));
+    const manifest = new TextDecoder().decode(zip.files.get("manifest.csv"));
+    expect(manifest).toContain("manifest.version,1.0");
+    expect(manifest).toContain("oneroster.version,1.2");
+    expect(manifest).toContain("file.roles,bulk");
+    expect(new TextDecoder().decode(zip.files.get("roles.csv"))).toContain(NF.amara);
     expect(users).toContain(NF.amara);
     expect(users).not.toContain(NF.rivera);
     expect(classes).toContain("off_nf-bio-fall-p2");

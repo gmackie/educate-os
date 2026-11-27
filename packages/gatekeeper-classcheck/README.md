@@ -6,6 +6,6 @@ By default each person signs into their ClassCheck account through OAuth. Reads 
 
 ## District roster and LTI
 
-A district administrator can download a single offering's OneRoster 1.1 ZIP from `GET /api/admin/roster-export/classcheck/offerings/{offeringId}`. Import the ZIP in ClassCheck's district-admin import preview and review unresolved users before applying. The corresponding PlayTrek export uses `playtrek` in the URL. The ZIP uses district principal and offering IDs as the OneRoster sourcedIds. Grade bands that leave the student's grade ambiguous produce an empty grade.
+A district administrator can download a single offering's OneRoster 1.2 ZIP from `GET /api/admin/roster-export/classcheck/offerings/{offeringId}`. Import the ZIP in ClassCheck's district-admin import preview and review unresolved users before applying. The corresponding PlayTrek export uses `playtrek` in the URL. The ZIP uses district principal and offering IDs as the OneRoster sourcedIds. Grade bands that leave the student's grade ambiguous produce an empty grade.
 
 Register ClassCheck's login URL `https://classcheck.io/lti/login` and launch URL `https://classcheck.io/lti/launch` with the district's LTI platform. Pin the product's published tool key and enable only the deployment's authorized offerings and services. To reconcile identities with the SIS import, set deployment `privacy.rosterIdentifiers` to true. Signed launches then carry LIS `person_sourcedid` and `course_section_sourcedid`, and NRPS includes `lis_person_sourcedid`. The LTI subject stays pairwise to that tool.

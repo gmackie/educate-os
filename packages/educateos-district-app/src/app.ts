@@ -2260,7 +2260,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
         terms: directory.terms.filter(t => t.id === offering.termId),
         courses: directory.courses.filter(c => c.id === offering.courseId),
         roleAssignments: [],
-      }, { now: now(), productSnapshot: true });
+      }, { now: now(), version: "1.2", productSnapshot: true });
       const zip = await oneroster.oneRosterZip(exported);
       return { fileName: `${params.product}-${offering.id}.zip`, body: new Blob([zip]).stream() };
     },
