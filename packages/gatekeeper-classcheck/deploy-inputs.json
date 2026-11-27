@@ -1,0 +1,8 @@
+[
+  {
+    "name": "CLASSCHECK_MCP_URL",
+    "kind": "var",
+    "label": "ClassCheck MCP endpoint",
+    "help": "ClassCheck's MCP endpoint. The connector reaches this URL and nothing else: people never type one. Blank or unusable hides the connector."
+  }
+]

@@ -63,6 +63,13 @@ const CODE_CHALLENGE = /^[A-Za-z0-9_-]{43,128}$/;
 const JKT = /^[A-Za-z0-9_-]{43}$/;
 const CLIENT_ID_RE = /^[\x21-\x7e]{1,255}$/;
 const MCP_SCOPE = "mcp:tools";
+const EXCHANGE_GRANT = "urn:ietf:params:oauth:grant-type:token-exchange";
+const ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token";
+const PRODUCT_SCOPES = {
+  classcheck: ["attendance:read", "attendance:write"],
+  playtrek: ["play:read"],
+  xapi: ["statements/read"],
+};
 
 /** Persisted ES256 signing key pair for one district's built-in OAuth server. */
 export interface StoredOAuthSigningKey {
@@ -87,6 +94,8 @@ export interface StoredAuthCode {
   codeChallenge: string;
   resource: string;
   scope: string;
+  /** Exact product audiences shown during this consent, retained across refreshes. */
+  productResources?: string[];
   principalId: PrincipalId;
   delegationId: string;
   expiresAt: number;
@@ -103,6 +112,8 @@ export interface StoredConsentNonce {
   codeChallenge: string;
   resource: string;
   scope: string;
+  /** Exact product audiences shown during this consent, retained across refreshes. */
+  productResources?: string[];
   state: string | undefined;
   expiresAt: number;
   /** The authorization request's `dpop_jkt`, carried to the code. */
@@ -116,6 +127,8 @@ export interface StoredRefreshToken {
   delegationId: string;
   resource: string;
   scope: string;
+  /** Exact product audiences shown during this consent, retained across refreshes. */
+  productResources?: string[];
   expiresAt: number;
   /**
    * The RFC 7638 thumbprint of the DPoP key the chain was bound to at the code exchange (RFC 9449
@@ -317,6 +330,10 @@ export interface BuiltInMcpOAuthOptions {
    * bearer token.
    */
   requireDpop?: boolean;
+  /** Installed product versions verified to enforce educateos_offering. xAPI always enforces it. */
+  offeringBoundProducts?: readonly ("classcheck" | "playtrek")[];
+  /** Explicit per-district allowlist for product token exchange. */
+  productAudiences?: { classcheck?: string | undefined; playtrek?: string | undefined; xapi?: string | undefined };
   /**
    * Server-provided DPoP nonces (RFC 9449 §8 and §9). Absent or true, every DPoP proof, at the token
    * endpoint and on `/mcp`, must carry a current nonce: one without is answered `use_dpop_nonce`
@@ -579,6 +596,8 @@ button.secondary { background: transparent; color: var(--fg); }
 export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInMcpOAuth {
   const origin = new URL(options.origin).origin;
   const resource = `${origin}/mcp`;
+  const products = (["classcheck", "playtrek", "xapi"] as const).filter(p => options.productAudiences?.[p]);
+  const supportedScopes = [MCP_SCOPE, ...products.flatMap(p => PRODUCT_SCOPES[p])];
   const now = options.now ?? Date.now;
 
   let cachedKey: Promise<{ kid: string; privateKey: CryptoKey; publicKey: CryptoKey; publicJwk: JWK }> | undefined;
@@ -647,7 +666,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
     return new Response(response.body, { status: response.status, headers });
   }
 
-  async function issueAccessToken(principalId: PrincipalId, clientId: string, delegationId: string, scope: string, jkt: string | undefined): Promise<{ accessToken: string; expiresIn: number }> {
+  async function issueAccessToken(principalId: PrincipalId, clientId: string, delegationId: string, scope: string, jkt: string | undefined, productResources?: string[]): Promise<{ accessToken: string; expiresIn: number }> {
     const key = await signingKey();
     const iat = Math.floor(now() / 1000);
     const exp = iat + BUILTIN_ACCESS_TOKEN_SECONDS;
@@ -657,6 +676,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       aud: resource,
       client_id: clientId,
       scope,
+      ...(productResources?.length ? { product_resources: productResources } : {}),
       delegation_id: delegationId,
       iat,
       exp,
@@ -733,7 +753,9 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       return htmlResponse(renderPage("Invalid request", "<h1>Invalid dpop_jkt</h1><p>The client sent a malformed DPoP key thumbprint.</p>"), 400);
     }
     const scopes = rawScope.split(" ").filter(Boolean);
-    const scope = scopes.includes(MCP_SCOPE) ? MCP_SCOPE : MCP_SCOPE;
+    const scope = [MCP_SCOPE, ...new Set(scopes.filter(s => s !== MCP_SCOPE && supportedScopes.includes(s)))].join(" ");
+    const consentProducts = products.filter(p => PRODUCT_SCOPES[p].some(s => scopes.includes(s)));
+    const productResources = consentProducts.map(p => options.productAudiences![p]!);
     const optionsList = staffScopeOptions(snapshot, principal.principalId, new Date(now()));
     if (optionsList.length === 0) {
       return htmlResponse(renderPage("No delegable classes", "<h1>No classes or schools to connect</h1><p>Your account has no active teaching or administrative role in this district yet.</p>"), 403);
@@ -748,6 +770,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       codeChallenge,
       resource,
       scope,
+      ...(productResources.length ? { productResources } : {}),
       state,
       expiresAt: now() + CONSENT_TTL_MS,
       ...(dpopJkt === undefined ? {} : { dpopJkt }),
@@ -762,6 +785,9 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       `<h1>Connect AI tool</h1>
 <p><strong>${escapeHtml(clientName)}</strong> is asking to access <strong>${escapeHtml(snapshot.district.name)}</strong> over MCP on your behalf.</p>
 <div class="meta">
+  <div><strong>Requested permissions:</strong> ${escapeHtml(scope)}</div>
+  ${productResources.map(audience =>
+    `<div><strong>Product:</strong> ${escapeHtml(audience)}</div>`).join("")}
   <div><strong>Signed in as:</strong> ${escapeHtml(person.displayName)}</div>
   <div><strong>Client ID:</strong> <span class="mono">${escapeHtml(clientId)}</span></div>
   <div><strong>Sends you back to:</strong> <span class="mono">${escapeHtml(new URL(redirectUri).host)}</span></div>
@@ -873,6 +899,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       codeChallenge: consent.codeChallenge,
       resource: consent.resource,
       scope: consent.scope,
+      ...(consent.productResources ? { productResources: consent.productResources } : {}),
       principalId: principal.principalId,
       delegationId: delegation.id,
       expiresAt: now() + AUTH_CODE_TTL_MS,
@@ -986,6 +1013,76 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
     if (params === undefined) return jsonResponse({ error: "invalid_request" }, 400);
 
     const grantType = params.grant_type;
+    if (grantType === EXCHANGE_GRANT && products.length) {
+      if (!proofJkt) return invalidDpopProof();
+      const target = params.resource ?? params.audience;
+      const product = products.find(p => options.productAudiences?.[p] === target);
+      if (!product || !target || target === resource || (params.audience && params.audience !== target)) {
+        return jsonResponse({ error: "invalid_target" }, 400);
+      }
+      if (!params.subject_token || !params.client_id || ![ACCESS_TOKEN_TYPE, "urn:ietf:params:oauth:token-type:jwt"].includes(params.subject_token_type ?? "")
+          || Object.keys(params).some(k => !["grant_type", "resource", "audience", "subject_token", "subject_token_type", "client_id", "scope", "requested_token_type"].includes(k))
+          || (params.requested_token_type && params.requested_token_type !== ACCESS_TOKEN_TYPE)) {
+        return jsonResponse({ error: "invalid_request" }, 400);
+      }
+      const at = new Date(now());
+      const key = await signingKey();
+      let payload;
+      try {
+        ({ payload } = await jwtVerify(params.subject_token, key.publicKey, {
+          issuer: origin, audience: resource, algorithms: ["ES256"], typ: "at+jwt", currentDate: at,
+          requiredClaims: ["sub", "exp", "iat", "cnf", "client_id", "scope", "delegation_id"],
+        }));
+      } catch {
+        return jsonResponse({ error: "invalid_grant" }, 400);
+      }
+      const iat = Math.floor(at.getTime() / 1000);
+      if (payload.aud !== resource || (payload.cnf as { jkt?: unknown } | null)?.jkt !== proofJkt || payload.client_id !== params.client_id
+          || typeof payload.iat !== "number" || typeof payload.exp !== "number" || payload.iat > iat + CLOCK_SKEW_SECONDS
+          || payload.exp - payload.iat > BUILTIN_ACCESS_TOKEN_SECONDS || typeof payload.delegation_id !== "string"
+          || typeof payload.scope !== "string" || payload.sub === params.client_id) return jsonResponse({ error: "invalid_grant" }, 400);
+      if (!Array.isArray(payload.product_resources) || !payload.product_resources.includes(target)) {
+        return jsonResponse({ error: "invalid_target" }, 400);
+      }
+      const requested = [...new Set((params.scope ?? "").split(" ").filter(Boolean))];
+      const consented = payload.scope.split(" ");
+      if (!requested.includes(MCP_SCOPE) || requested.length < 2 || requested.some(s =>
+        !consented.includes(s) || (s !== MCP_SCOPE && !PRODUCT_SCOPES[product].includes(s)))) {
+        return jsonResponse({ error: "invalid_scope" }, 400);
+      }
+      const snapshot = await options.directory();
+      const person = snapshot.principals.find(p => p.id === payload.sub && p.districtId === options.districtId && p.status === "active" && p.kind === "staff");
+      const delegation = (await options.delegations.list()).find(d => d.id === payload.delegation_id);
+      if (!person || !delegation || delegation.districtId !== options.districtId || delegation.grantorPrincipalId !== person.id
+          || delegation.client.issuer !== origin || delegation.client.clientId !== params.client_id || !delegationInForce(delegation, at)) {
+        return jsonResponse({ error: "invalid_grant" }, 400);
+      }
+      const ceiling = delegation.ceiling;
+      const enforcesOffering = product === "xapi" || options.offeringBoundProducts?.includes(product);
+      const offering = enforcesOffering && ceiling.scope.level === "offering" ? ceiling.scope.offeringId : undefined;
+      const writes = requested.includes("attendance:write");
+      if ((ceiling.scope.level !== "district" && !offering) || !["read", "list", ...(writes ? ["create", "update"] : [])].every(a => ceiling.actions.some(v => v === a))
+          || !["course", "teacher-only"].every(c => ceiling.classifications.some(v => v === c))
+          || !(product === "playtrek" ? ["activity", "learning-guidance"] : product === "xapi" ? ["learning-guidance"] : ["offering"]).every(k => ceiling.kinds.some(v => v === k))) {
+        return jsonResponse({ error: "invalid_scope" }, 400);
+      }
+      const policy = await options.policy.decide({
+        subject: { districtId: options.districtId, principalId: person.id, delegationId: delegation.id },
+        action: "invoke-tool", resource: { kind: "district", scope: { level: "district", districtId: options.districtId }, classification: "district-internal" },
+        context: { channel: "mcp-tool" },
+      });
+      if (policy.decision.effect !== "allow") return jsonResponse({ error: "invalid_grant" }, 400);
+      const expires = Math.min(iat + 300, payload.exp, Math.floor(Date.parse(delegation.expiresAt) / 1000));
+      if (expires <= iat) return jsonResponse({ error: "invalid_grant" }, 400);
+      const scope = requested.join(" ");
+      const accessToken = await new SignJWT({
+        iss: origin, sub: person.id, aud: target, client_id: params.client_id, act: { sub: params.client_id },
+        ...(offering ? { educateos_offering: offering } : {}),
+        district: options.districtId, scope, cnf: { jkt: proofJkt }, iat, exp: expires, jti: crypto.randomUUID(),
+      }).setProtectedHeader({ alg: "ES256", typ: "at+jwt", kid: key.kid }).sign(key.privateKey);
+      return jsonResponse({ access_token: accessToken, issued_token_type: ACCESS_TOKEN_TYPE,
+        token_type: DPOP_AUTH_SCHEME, expires_in: expires - iat, scope });
+    }
     if (grantType === "authorization_code") {
       const code = params.code ?? "";
       const codeVerifier = params.code_verifier ?? "";
@@ -1021,7 +1118,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       if (!active || delegation === undefined || !delegationInForce(delegation, new Date(now()))) {
         return jsonResponse({ error: "invalid_grant" }, 400);
       }
-      const { accessToken, expiresIn } = await issueAccessToken(stored.principalId, stored.clientId, delegation.id, stored.scope, proofJkt);
+      const { accessToken, expiresIn } = await issueAccessToken(stored.principalId, stored.clientId, delegation.id, stored.scope, proofJkt, stored.productResources);
       const refreshToken = `edur_${randomHex(32)}`;
       // RFC 9449 §5: a public client's refresh token is bound to the key the code exchange proved.
       await options.storage.putRefreshToken(await sha256Hex(refreshToken), {
@@ -1030,6 +1127,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
         delegationId: delegation.id,
         resource: stored.resource,
         scope: stored.scope,
+        ...(stored.productResources ? { productResources: stored.productResources } : {}),
         expiresAt: Date.parse(delegation.expiresAt),
         ...(proofJkt === undefined ? {} : { jkt: proofJkt }),
       });
@@ -1069,7 +1167,7 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       if (!active || delegation === undefined || !delegationInForce(delegation, new Date(now()))) {
         return jsonResponse({ error: "invalid_grant" }, 400);
       }
-      const { accessToken, expiresIn } = await issueAccessToken(stored.principalId, stored.clientId, delegation.id, stored.scope, proofJkt);
+      const { accessToken, expiresIn } = await issueAccessToken(stored.principalId, stored.clientId, delegation.id, stored.scope, proofJkt, stored.productResources);
       const nextRefresh = `edur_${randomHex(32)}`;
       await options.storage.putRefreshToken(await sha256Hex(nextRefresh), {
         ...stored,
@@ -1270,9 +1368,9 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
           revocation_endpoint: `${origin}/oauth/revoke`,
           jwks_uri: `${origin}/.well-known/jwks.json`,
           response_types_supported: ["code"],
-          grant_types_supported: ["authorization_code", "refresh_token"],
+          grant_types_supported: ["authorization_code", "refresh_token", ...(products.length ? [EXCHANGE_GRANT] : [])],
           code_challenge_methods_supported: ["S256"],
-          scopes_supported: [MCP_SCOPE],
+          scopes_supported: supportedScopes,
           token_endpoint_auth_methods_supported: ["none"],
           client_id_metadata_document_supported: true,
           // RFC 9207: every authorization response, errors included, carries `iss`.

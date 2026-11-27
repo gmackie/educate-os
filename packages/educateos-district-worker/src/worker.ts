@@ -56,6 +56,30 @@ export class DistrictWorkshopCapabilityPolicy extends WorkerEntrypoint<Cloudflar
 }
 
 
+/** Private roster decision for the district-bound xAPI receiver. */
+@validateRpc()
+export class DistrictXapiRoster extends WorkerEntrypoint<Cloudflare.Env> {
+  /** Rechecks active district membership for each statement write and teacher query. */
+  async authorizeEvent(request: { student: string; classId: string | null; teacher?: string }): Promise<boolean> {
+    const directory = await districtObject(this.env, this.ctx.exports).ledgerDirectory();
+    const activePrincipal = (id: string, kind: "student" | "staff") => directory.principals.some(
+      p => p.id === id && p.districtId === directory.district.id && p.kind === kind && p.status === "active",
+    );
+    if (!activePrincipal(request.student, "student")) return false;
+    if (request.classId === null) return request.teacher === undefined;
+    const offering = directory.offerings.find(o => o.id === request.classId && o.districtId === directory.district.id);
+    if (!offering || offering.archivedAt || !directory.terms.some(t => t.id === offering.termId && t.state === "active")) return false;
+    const members = directory.enrollments.filter(e =>
+      e.offeringId === request.classId && e.districtId === directory.district.id && e.status === "active",
+    );
+    if (!members.some(e => e.principalId === request.student && e.role === "student")) return false;
+    if (request.teacher === undefined) return true;
+    return activePrincipal(request.teacher, "staff") && members.some(e =>
+      e.principalId === request.teacher && (e.role === "teacher" || e.role === "co-teacher"),
+    );
+  }
+}
+
 /** The `EDUCATEOS_DISTRICT` entrypoint for the AI call guard: the district's guard read model. */
 @validateRpc()
 export class DistrictGuardDirectory extends WorkerEntrypoint<Cloudflare.Env> implements GuardDirectory {

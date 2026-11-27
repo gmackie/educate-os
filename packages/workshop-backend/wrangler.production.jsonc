@@ -98,6 +98,11 @@
   ],
   "services": [
     {
+      "binding": "GATEKEEPER_CLASSCHECK",
+      "service": "gatekeeper-classcheck",
+      "entrypoint": "GatekeeperVendor"
+    },
+    {
       "binding": "GATEKEEPER_CLEVER",
       "service": "gatekeeper-clever",
       "entrypoint": "GatekeeperVendor"

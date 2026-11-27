@@ -71,6 +71,7 @@ export const WATCHED_TARGETS: Record<string, WatchedTarget> = {
   "schoolos-ai-guard": { roots: ["packages/educateos-ai-guard"], scripts: STAMP },
   "gatekeeper-google": { roots: ["packages/gatekeeper-google"], scripts: STAMP },
   "gatekeeper-clever": { roots: ["packages/gatekeeper-clever"], scripts: STAMP },
+  "gatekeeper-classcheck": { roots: ["packages/gatekeeper-classcheck"], scripts: STAMP },
   "gatekeeper-playtrek": { roots: ["packages/gatekeeper-playtrek"], scripts: STAMP },
   "gatekeeper-schoolos": { roots: ["packages/gatekeeper-educateos"], scripts: STAMP },
   "educateos-admin": { roots: ["packages/educateos-admin"], scripts: STAMP },

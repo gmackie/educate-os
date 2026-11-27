@@ -18,6 +18,7 @@ export const LTI_CLAIM = {
   resourceLink: `${LTI}resource_link`,
   context: `${LTI}context`,
   roles: `${LTI}roles`,
+  lis: `${LTI}lis`,
   custom: `${LTI}custom`,
   deepLinkingSettings: `${LTI_DL}deep_linking_settings`,
   contentItems: `${LTI_DL}content_items`,

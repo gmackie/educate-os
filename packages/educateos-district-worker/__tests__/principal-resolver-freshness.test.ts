@@ -72,3 +72,26 @@ describe("DistrictPrincipalResolver.principalStanding", () => {
     }
   });
 });
+
+describe("DistrictXapiRoster over service RPC", () => {
+  const membership = NORTHFIELD.enrollments.find(e => e.principalId === person.id && e.status === "active")!;
+  const teacher = NORTHFIELD.enrollments.find(e =>
+    e.offeringId === membership.offeringId && e.role === "teacher" && e.status === "active",
+  )!.principalId;
+  const query = { student: person.id, classId: membership.offeringId, teacher };
+
+  it("checks both members of a teacher query and requires a class", async () => {
+    expect(await env.XAPI_ROSTER.authorizeEvent(query)).toBe(true);
+    expect(await env.XAPI_ROSTER.authorizeEvent({ ...query, teacher: person.id })).toBe(false);
+    expect(await env.XAPI_ROSTER.authorizeEvent({ ...query, classId: null })).toBe(false);
+    expect(await env.XAPI_ROSTER.authorizeEvent({ ...query, classId: "unknown" })).toBe(false);
+  });
+
+  it("immediately denies scoped and unscoped writes for an inactive student", async () => {
+    const write = { student: person.id, classId: null };
+    expect(await env.XAPI_ROSTER.authorizeEvent(write)).toBe(true);
+    await changePerson({ status: "inactive" });
+    expect(await env.XAPI_ROSTER.authorizeEvent(write)).toBe(false);
+    expect(await env.XAPI_ROSTER.authorizeEvent(query)).toBe(false);
+  });
+});

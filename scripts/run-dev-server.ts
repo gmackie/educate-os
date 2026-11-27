@@ -542,6 +542,7 @@ const PASSTHROUGH_GATEKEEPER_VARS: Record<string, string[]> = {
   ],
   "gatekeeper-mcp": ["MCP_ALLOW_INSECURE"],
   // PlayTrek's endpoint, the connector's whole configuration; unset, the connector hides itself.
+  "gatekeeper-classcheck": ["CLASSCHECK_MCP_URL", "EDUCATEOS_MCP_ISSUER", "MCP_ALLOW_INSECURE"],
   "gatekeeper-playtrek": ["PLAYTREK_MCP_URL", "MCP_ALLOW_INSECURE"],
   // A tunnel's public origin, for GitHub to deliver hook events to; unset, hooks are refused.
   "gatekeeper-github": ["WEBHOOK_ORIGIN"],

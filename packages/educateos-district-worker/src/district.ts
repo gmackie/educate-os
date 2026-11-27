@@ -826,6 +826,8 @@ function startDistrictMcp(
     authenticateBrowser,
     ...(upstreamAuth === undefined ? {} : { externalAuthenticator: upstreamAuth }),
     ...(requireDpop ? { requireDpop: true } : {}),
+    ...("offeringBoundProducts" in settings && settings.offeringBoundProducts ? { offeringBoundProducts: settings.offeringBoundProducts } : {}),
+    ...(config.attestMandates?.require !== true && "productAudiences" in settings && settings.productAudiences ? { productAudiences: settings.productAudiences } : {}),
     ...("dpopNonces" in settings && settings.dpopNonces === false ? { dpopNonces: false } : {}),
   });
 

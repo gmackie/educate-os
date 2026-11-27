@@ -109,6 +109,7 @@ export default defineConfig({
           WORKSHOP_POLICY: { name: kCurrentWorker, entrypoint: "DistrictWorkshopCapabilityPolicy" },
           GUARD: { name: kCurrentWorker, entrypoint: "DistrictGuardDirectory" },
           TOOLS: { name: kCurrentWorker, entrypoint: "DistrictSchoolTools" },
+          XAPI_ROSTER: { name: kCurrentWorker, entrypoint: "DistrictXapiRoster" },
           PRINCIPALS: { name: kCurrentWorker, entrypoint: "DistrictPrincipalResolver" },
           WORKSHOP_ASSESSMENT_RELEASES: { name: kCurrentWorker, entrypoint: "TestWorkshopReleases" },
           TEST_WORKSHOP_RELEASES: { name: kCurrentWorker, entrypoint: "TestWorkshopReleases" },

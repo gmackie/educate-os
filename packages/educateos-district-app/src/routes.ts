@@ -2178,6 +2178,11 @@ export const ROUTES = {
    * is: `export` on the district as a `restricted` resource, which only `admin.district.export`
    * allows, to a district administrator over HTTP, and audited. It is never an agent or MCP tool.
    */
+  "admin.exportProductRoster": route({
+    method: "GET", path: "/api/admin/roster-export/:product/offerings/:offeringId", surface: "admin",
+    params: params({ product: z.enum(["classcheck", "playtrek"]), offeringId: OfferingId }),
+    download: "application/zip", response: FileDownload,
+  }),
   "admin.exportOneRoster": route({ method: "GET", path: "/api/admin/roster-export/oneroster", surface: "admin", download: "application/zip", response: FileDownload }),
   /**
    * What `admin.exportOneRoster` would hold, without its rows: how many records of each kind, and

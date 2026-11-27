@@ -87,6 +87,7 @@ describe("LtiPlatformLaunchService", () => {
     const p = await platform();
     const first = await launch(p, AMARA);
     expect(first.claims.sub).not.toContain("amara");
+    expect(first.claims[LTI_CLAIM.lis]).toBeUndefined();
     expect(first.claims).not.toHaveProperty("name");
     expect(first.claims).not.toHaveProperty("email");
     expect((await launch(p, AMARA)).claims.sub).toBe(first.claims.sub);
@@ -100,8 +101,10 @@ describe("LtiPlatformLaunchService", () => {
     expect(otherLaunch.claims.sub).not.toBe(first.claims.sub);
     expect(await p.subjects.principalFor(p.tool.id, otherLaunch.claims.sub!)).toBeUndefined();
 
-    await p.admin.changeDeployment(as(ADMIN), p.deployment.id, { privacy: { name: true, email: false } });
+    await p.admin.changeDeployment(as(ADMIN), p.deployment.id, { privacy: { name: true, email: false, rosterIdentifiers: true } });
     const named = await launch(p, AMARA);
+    expect(named.claims[LTI_CLAIM.lis]).toEqual({ person_sourcedid: AMARA, course_section_sourcedid: BIO });
+    expect(named.claims.sub).toBe(first.claims.sub);
     expect(named.claims).toMatchObject({ name: "Amara Okafor", given_name: "Amara", family_name: "Okafor" });
     expect(named.claims).not.toHaveProperty("email");
     await p.admin.changeDeployment(as(ADMIN), p.deployment.id, { privacy: { name: false, email: true } });

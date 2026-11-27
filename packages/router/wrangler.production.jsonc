@@ -17,6 +17,10 @@
       "service": "workshop-backend"
     },
     {
+      "binding": "GATEKEEPER_CLASSCHECK",
+      "service": "gatekeeper-classcheck"
+    },
+    {
       "binding": "GATEKEEPER_CLEVER",
       "service": "gatekeeper-clever"
     },

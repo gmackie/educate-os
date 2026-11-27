@@ -64,6 +64,9 @@ export interface OneRosterExportOptions {
   now: Date;
   /** The version to write. Defaults to 1.1, the version Apple's templates document. */
   version?: OneRosterExportVersion;
+  /** Course-scoped product snapshot. Use canonical IDs, and keep the class row on roster closure
+   * so a bulk consumer can revoke its remaining memberships. The caller supplies its active roster. */
+  productSnapshot?: boolean;
   /**
    * The issuer whose subject becomes each user's `username`. Defaults to the district's first
    * trusted issuer; a principal with no identity from it uses its first identity.
@@ -202,14 +205,15 @@ export function directoryToOneRoster(snapshot: DistrictDirectorySnapshot, option
     warnings.push({ code, file, sourcedId, message });
   const byId = <T extends { id: string }>(rows: readonly T[]) => new Map(rows.map((row) => [row.id as string, row]));
 
-  const districtOrg = sourcedIdOf(snapshot.district.id);
+  const sourceId = options.productSnapshot ? (id: string) => id : sourcedIdOf;
+  const districtOrg = sourceId(snapshot.district.id);
   const schools = [...snapshot.schools].toSorted(bySourcedId);
-  const terms = snapshot.terms.filter((t) => t.state === "planned" || t.state === "active").toSorted(bySourcedId);
+  const terms = snapshot.terms.filter((t) => options.productSnapshot || t.state === "planned" || t.state === "active").toSorted(bySourcedId);
   const termIds = new Set<string>(terms.map((t) => t.id));
   const schoolIds = new Set<string>(schools.map((s) => s.id));
   const courseById = byId(snapshot.courses);
   const offerings = snapshot.offerings
-    .filter((o) => o.archivedAt === undefined && termIds.has(o.termId) && schoolIds.has(o.schoolId) && courseById.has(o.courseId))
+    .filter((o) => (options.productSnapshot || o.archivedAt === undefined) && termIds.has(o.termId) && schoolIds.has(o.schoolId) && courseById.has(o.courseId))
     .toSorted(bySourcedId);
   const offeringById = byId(offerings);
   const courses = [...new Set(offerings.map((o) => o.courseId as string))].map((id) => courseById.get(id)!).toSorted(bySourcedId);
@@ -233,15 +237,15 @@ export function directoryToOneRoster(snapshot: DistrictDirectorySnapshot, option
   const issuer = options.issuer ?? snapshot.district.trustedIssuers[0];
 
   const users: ExportedUser[] = people.map((principal) => {
-    const sourcedId = sourcedIdOf(principal.id);
+    const sourcedId = sourceId(principal.id);
     const own = enrollmentsOf.get(principal.id) ?? [];
-    const classSchools = own.map((e) => sourcedIdOf(offeringById.get(e.offeringId)!.schoolId));
+    const classSchools = own.map((e) => sourceId(offeringById.get(e.offeringId)!.schoolId));
     const held = assignments.filter((a) => a.principalId === principal.id);
     const adminRoles: [OneRosterRole, string][] = [];
     for (const a of held) {
       if (a.role === "district-admin") adminRoles.push(["districtAdministrator", districtOrg]);
       if (a.role === "school-admin" && a.scope.level === "school" && schoolIds.has(a.scope.schoolId)) {
-        adminRoles.push(["siteAdministrator", sourcedIdOf(a.scope.schoolId)]);
+        adminRoles.push(["siteAdministrator", sourceId(a.scope.schoolId)]);
       }
     }
     const role: UserRole = principal.kind === "student" ? "student" : own.length === 0 && adminRoles.length > 0 ? "administrator" : "teacher";
@@ -273,7 +277,7 @@ export function directoryToOneRoster(snapshot: DistrictDirectorySnapshot, option
       role,
       orgs,
       adminRoles: uniqueBy(adminRoles, ([r, org]) => `${r}:${org}`),
-      username: identity.subject,
+      username: options.productSnapshot ? principal.id : identity.subject,
       givenName,
       familyName,
       email: principal.email ?? "",
@@ -298,20 +302,20 @@ export function directoryToOneRoster(snapshot: DistrictDirectorySnapshot, option
   for (const e of enrollments) {
     if (e.role !== "teacher") continue;
     if (!primary.has(e.offeringId)) primary.set(e.offeringId, e.id);
-    else warn("several-primary-teachers", "enrollments.csv", sourcedIdOf(e.id), `${personById.get(e.principalId)!.displayName} is one of several teachers of ${sourcedIdOf(e.offeringId)}; only one can be its primary teacher in ASM, so this one is not.`);
+    else warn("several-primary-teachers", "enrollments.csv", sourceId(e.id), `${personById.get(e.principalId)!.displayName} is one of several teachers of ${sourceId(e.offeringId)}; only one can be its primary teacher in ASM, so this one is not.`);
   }
   const enrolledStudents = new Set(enrollments.filter((e) => e.role === "student").map((e) => e.offeringId as string));
   for (const o of offerings) {
-    if (!enrolledStudents.has(o.id)) warn("class-without-students", "classes.csv", sourcedIdOf(o.id), `${o.sectionName} has no students; ASM expects each class to have at least one.`);
+    if (!enrolledStudents.has(o.id)) warn("class-without-students", "classes.csv", sourceId(o.id), `${o.sectionName} has no students; ASM expects each class to have at least one.`);
   }
 
   const rows: Partial<Record<OneRosterExportFile, Record<string, string>[]>> = {};
   rows["orgs.csv"] = [
     { sourcedId: districtOrg, name: snapshot.district.name, type: "district" },
-    ...schools.map((s) => ({ sourcedId: sourcedIdOf(s.id), name: s.name, type: "school", parentSourcedId: districtOrg })),
+    ...schools.map((s) => ({ sourcedId: sourceId(s.id), name: s.name, type: "school", parentSourcedId: districtOrg })),
   ];
   rows["academicSessions.csv"] = terms.map((t) => ({
-    sourcedId: sourcedIdOf(t.id),
+    sourcedId: sourceId(t.id),
     title: t.name,
     type: "term",
     startDate: t.startsOn,
@@ -319,20 +323,20 @@ export function directoryToOneRoster(snapshot: DistrictDirectorySnapshot, option
     schoolYear: t.endsOn.slice(0, 4),
   }));
   rows["courses.csv"] = courses.map((c) => ({
-    sourcedId: sourcedIdOf(c.id),
+    sourcedId: sourceId(c.id),
     title: c.title,
     grades: list(gradeCodes(c.gradeBand)),
     orgSourcedId: districtOrg,
     subjects: SUBJECT_TEXT[c.subject],
   }));
   rows["classes.csv"] = offerings.map((o: CourseOffering) => ({
-    sourcedId: sourcedIdOf(o.id),
+    sourcedId: sourceId(o.id),
     title: o.sectionName,
     grades: list(gradeCodes(courseById.get(o.courseId)!.gradeBand)),
-    courseSourcedId: sourcedIdOf(o.courseId),
+    courseSourcedId: sourceId(o.courseId),
     classType: "scheduled",
-    schoolSourcedId: sourcedIdOf(o.schoolId),
-    termSourcedIds: sourcedIdOf(o.termId),
+    schoolSourcedId: sourceId(o.schoolId),
+    termSourcedIds: sourceId(o.termId),
   }));
   rows["users.csv"] = users.map((u) => ({
     sourcedId: u.sourcedId,
@@ -348,10 +352,10 @@ export function directoryToOneRoster(snapshot: DistrictDirectorySnapshot, option
       : { primaryOrgSourcedId: u.orgs[0]! }),
   }));
   rows["enrollments.csv"] = enrollments.map((e) => ({
-    sourcedId: sourcedIdOf(e.id),
-    classSourcedId: sourcedIdOf(e.offeringId),
-    schoolSourcedId: sourcedIdOf(offeringById.get(e.offeringId)!.schoolId),
-    userSourcedId: sourcedIdOf(e.principalId),
+    sourcedId: sourceId(e.id),
+    classSourcedId: sourceId(e.offeringId),
+    schoolSourcedId: sourceId(offeringById.get(e.offeringId)!.schoolId),
+    userSourcedId: sourceId(e.principalId),
     role: e.role === "student" ? "student" : "teacher",
     primary: e.role === "student" ? "" : String(primary.get(e.offeringId) === e.id),
   }));

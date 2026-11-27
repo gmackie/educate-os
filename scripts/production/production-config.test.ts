@@ -59,7 +59,7 @@ test("the committed production configs are up to date", () => {
 
 test("deploys the router, backend, AI call guard, seven gatekeepers and the district", () => {
   assert.deepEqual([...build().keys()], [
-    "educateos-ai-guard", DISTRICT_PACKAGE, "gatekeeper-clever", "gatekeeper-context", "gatekeeper-educateos",
+    "educateos-ai-guard", DISTRICT_PACKAGE, "gatekeeper-classcheck", "gatekeeper-clever", "gatekeeper-context", "gatekeeper-educateos",
     "gatekeeper-google", "gatekeeper-playtrek", "gatekeeper-scheduler", "gatekeeper-websearch", "router",
     "workshop-backend",
   ]);
@@ -82,6 +82,7 @@ test("the router is the origin, on its custom domain, bound to the backend and t
   assert.deepEqual(router.routes, [{ pattern: "schoolos.gmac.io", custom_domain: true }]);
   assert.deepEqual(router.services, [
     { binding: "WORKSHOP_BACKEND", service: "workshop-backend" },
+    { binding: "GATEKEEPER_CLASSCHECK", service: "gatekeeper-classcheck" },
     { binding: "GATEKEEPER_CLEVER", service: "gatekeeper-clever" },
     { binding: "GATEKEEPER_CONTEXT", service: "gatekeeper-context" },
     { binding: "GATEKEEPER_EDUCATEOS", service: "gatekeeper-educateos" },
@@ -96,6 +97,7 @@ test("the router is the origin, on its custom domain, bound to the backend and t
 test("the backend binds the gatekeepers' vendor entrypoint, the guard, Workers AI and real resources", () => {
   const backend = configFor(build(TWO_HOSTS), "workshop-backend");
   assert.deepEqual(backend.services, [
+    { binding: "GATEKEEPER_CLASSCHECK", service: "gatekeeper-classcheck", entrypoint: "GatekeeperVendor" },
     { binding: "GATEKEEPER_CLEVER", service: "gatekeeper-clever", entrypoint: "GatekeeperVendor" },
     { binding: "GATEKEEPER_CONTEXT", service: "gatekeeper-context", entrypoint: "GatekeeperVendor",
       props: { sharingDomain: BASE_URL } },
@@ -253,6 +255,7 @@ const DEPLOYED_STATEFUL_WORKERS: Record<string, string> = {
   // Redeployed under its new name, with a fresh ledger, on 2026-10-25 (SCHO-231).
   [AI_GUARD_PACKAGE]: "educateos-ai-guard",
   // First deployed with SCHO-282.
+  "gatekeeper-classcheck": "gatekeeper-classcheck",
   "gatekeeper-clever": "gatekeeper-clever",
   "gatekeeper-context": "gatekeeper-context",
   // First deployed with SCHO-218; its one earlier deploy attempt failed before creating the Worker.

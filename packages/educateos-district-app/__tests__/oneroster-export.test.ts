@@ -46,3 +46,28 @@ describe("the OneRoster export for Apple School Manager", () => {
     expect(anonymous.status).toBe(401);
   });
 });
+
+describe("course-scoped SIS delivery", () => {
+  it.each(["classcheck", "playtrek"])("exports the selected offering with canonical IDs for %s", async product => {
+    const district = await bootDistrict();
+    const path = `https://district.example/api/admin/roster-export/${product}/offerings/off_nf-bio-fall-p2`;
+    const download = (who: Parameters<typeof district.tokenFor>[0]) => district.app.fetch(new Request(path, {
+      headers: { authorization: `Bearer ${district.tokenFor(who)}` },
+    }));
+    const response = await download(NF.admin);
+    expect(response.status).toBe(200);
+    const zip = await readZip(new Uint8Array(await response.arrayBuffer()), LIMITS);
+    const users = new TextDecoder().decode(zip.files.get("users.csv"));
+    const classes = new TextDecoder().decode(zip.files.get("classes.csv"));
+    const manifest = new TextDecoder().decode(zip.files.get("manifest.csv"));
+    expect(manifest).toContain("manifest.version,1.0");
+    expect(manifest).toContain("oneroster.version,1.2");
+    expect(manifest).toContain("file.roles,bulk");
+    expect(new TextDecoder().decode(zip.files.get("roles.csv"))).toContain(NF.amara);
+    expect(users).toContain(NF.amara);
+    expect(users).not.toContain(NF.rivera);
+    expect(classes).toContain("off_nf-bio-fall-p2");
+    expect(classes).not.toContain("off_nf-eng9-fall-p3");
+    expect([403, 404]).toContain((await download(NF.rivera)).status);
+  });
+});

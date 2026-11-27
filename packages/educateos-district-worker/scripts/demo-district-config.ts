@@ -64,6 +64,16 @@ export function demoDistrictConfig(demo: DemoDistrict, admins: DemoDistrictAdmin
     },
     // A district with no roster builds its own classes; every other one is owned by its roster.
     ...demo.profile.roster === "local" ? { authority: "local" } : {},
+    ...(demo.slug === "riverbend" ? { mcp: {
+      mode: "builtin",
+      origin: "https://riverbend.educateos.io",
+      offeringBoundProducts: ["classcheck", "playtrek"],
+      productAudiences: {
+        classcheck: "https://classcheck.io/mcp",
+        playtrek: "https://playtrek.ai/mcp",
+        xapi: "https://xapi-riverbend.educateos.io/mcp",
+      },
+    } } : {}),
     demo: { showcase: DEMO_SHOWCASE },
   };
 }

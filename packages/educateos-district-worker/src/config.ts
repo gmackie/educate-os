@@ -16,6 +16,11 @@ import { DiscussionScreeningSettings } from "@educateos/discussions";
 
 const HttpsOrigin = z.url({ protocol: /^https$/ }).refine((value) => new URL(value).origin === value, "expected a bare https origin");
 
+const ProductAudience = z.url({ protocol: /^https$/ }).refine(value => {
+  const url = new URL(value);
+  return !url.username && !url.password && !url.hash && url.toString() === value;
+}, "expected a canonical HTTPS resource URL without credentials or a fragment");
+
 /**
  * Built-in Cloudflare-native MCP mode: the district Worker itself acts as the OAuth 2.1
  * authorization server (PKCE S256, Dynamic Client Registration, Client ID Metadata Documents,
@@ -37,6 +42,14 @@ export const BuiltInDistrictMcpSettings = z.strictObject({
    * choice. Personal `edum_*` tokens are bearer tokens either way.
    */
   requireDpop: z.boolean().optional(),
+  /** Products whose deployed version enforces the signed offering restriction on every tool. */
+  offeringBoundProducts: z.array(z.enum(["classcheck", "playtrek"])).max(2).optional(),
+  /** Product MCP resource URLs to which this district may delegate explicitly consented scopes. */
+  productAudiences: z.strictObject({
+    classcheck: ProductAudience.optional(),
+    playtrek: ProductAudience.optional(),
+    xapi: ProductAudience.optional(),
+  }).refine(a => new Set(Object.values(a)).size === Object.values(a).length, "Product audiences must be distinct").optional(),
   /**
    * Server-provided DPoP nonces (RFC 9449 §8 and §9). Absent or true, every DPoP proof must carry a
    * current nonce, which a client learns from a `use_dpop_nonce` answer's `DPoP-Nonce` header.
