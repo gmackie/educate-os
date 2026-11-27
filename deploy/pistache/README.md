@@ -17,8 +17,10 @@ deploy/pistache/register.sh --url http://localhost:8787 --username YOUR_USER
 
 Choose **Pistache Auto (experimental)** in a new chat. To remove the model from that account,
 run `pnpm cf-os api --username YOUR_USER delete-model pistache-auto` against the same instance.
-Northfield's production Workshop uses the same relay through the private `PISTACHE` Workers VPC
-binding. Its backend receives the relay credential as `PISTACHE_API_KEY` from the
+Northfield's production Workshop uses the same relay through the private `PISTACHE` service
+binding to `schoolos-pistache-private`. That Worker owns the VPC service binding. Deploy it
+with `pnpm exec wrangler deploy -c deploy/pistache/wrangler.jsonc` using a credential
+with access to the VPC service before deploying the backend. Its backend receives the relay credential as `PISTACHE_API_KEY` from the
 `educate-os` production stage. The model appears after the deployment has both the binding and
 credential. Personal demo workspaces fund it through the existing conservative rate book.
 The regular AI call guard applies to each request. Choose another model when billing a

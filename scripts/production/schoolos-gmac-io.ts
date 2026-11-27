@@ -27,7 +27,7 @@ export const SCHOOLOS_GMAC_IO: ProductionInstance = {
     "gatekeeper-classcheck", "gatekeeper-clever", "gatekeeper-context", "gatekeeper-google", "gatekeeper-scheduler",
     "gatekeeper-educateos", "gatekeeper-playtrek", "gatekeeper-websearch",
   ],
-  pistacheServiceId: "01a21e16-6696-7063-96c4-548e3fed5877",
+  pistacheWorker: "schoolos-pistache-private",
   kvNamespaces: {
     "workshop-backend": {
       BLUEPRINTS: "23044a01aab84a66b92f7c6bce327af8",
