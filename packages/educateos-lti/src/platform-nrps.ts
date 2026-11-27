@@ -45,6 +45,8 @@ export function platformRoleFilter(raw: string | null): PlatformLaunchRole | nul
 
 /** One member of a membership container: only what the deployment lets the tool see. */
 export interface PlatformMember {
+  /** District SIS identifier, only when the deployment permits roster reconciliation. */
+  readonly lis_person_sourcedid?: string;
   /** The person's opaque subject for the tool: the `sub` of their launches. */
   readonly user_id: string;
   readonly roles: readonly PlatformLaunchRole[];

@@ -170,12 +170,13 @@ describe("LtiPlatformNrpsService", () => {
   it("filters by role and pages in a stable order", async () => {
     const { tools, nrps, grant } = platform();
     const tool = await tools.registerTool(as(ADMIN), TOOL);
-    const deployment = await tools.deploy(as(ADMIN), { toolId: tool.id, offerings: [BIO], services: { nrps: true }, privacy: { name: true, email: false } });
+    const deployment = await tools.deploy(as(ADMIN), { toolId: tool.id, offerings: [BIO], services: { nrps: true }, privacy: { name: true, email: false, rosterIdentifiers: true } });
     const target = { deploymentId: deployment.id, offeringId: BIO };
     const g = await grant(tool.id);
 
     const learners = await nrps.memberships(g, target, { role: "Learner", limit: null, page: null });
     expect(learners.container.members.map((m) => m.name)).toEqual(["Amara Okafor", "Dmitri Novak", "Elena Sato", "Lucía Delgado"]);
+    expect(learners.container.members[0]?.lis_person_sourcedid).toBe("prn_nf-student-amara");
     expect(learners.container.id).toMatch(/\?role=Learner$/);
     const first = await nrps.memberships(g, target, { role: null, limit: "2", page: null });
     expect(first.container.members.map((m) => m.name)).toEqual(["Morgan Lee", "Amara Okafor"]);

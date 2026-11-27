@@ -143,6 +143,9 @@ export function platformLaunchClaims(ticket: PlatformLaunchTicket, request: Plat
       : { [LTI_CLAIM.messageType]: "LtiDeepLinkingRequest", [LTI_CLAIM.deepLinkingSettings]: platformDeepLinkingSettings(ticket.deepLinking) },
     [LTI_CLAIM.roles]: ticket.roles,
     [LTI_CLAIM.context]: { id: ticket.offeringId, label: context.offeringLabel, title: context.offeringTitle, type: [COURSE_OFFERING_CONTEXT_TYPE] },
+    ...context.privacy.rosterIdentifiers ? {
+      [LTI_CLAIM.lis]: { person_sourcedid: ticket.principalId, course_section_sourcedid: ticket.offeringId },
+    } : {},
     ...platformPersonClaims(context.person, context.privacy),
     ...context.membershipsUrl === undefined ? {} : platformNamesRoleServiceClaim(context.membershipsUrl),
   };

@@ -2242,6 +2242,28 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     },
     // OneRoster export for Apple School Manager: every active student and staff member, so decided
     // as the district export is (`admin.district.export`), and audited by that decision.
+    "admin.exportProductRoster": async (ctx, { params }) => {
+      await ctx.require("export", { kind: "district", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can export a product roster.");
+      const directory = ctx.snapshot;
+      const offering = directory.offerings.find(o => o.id === params.offeringId && o.districtId === districtId);
+      if (!offering) throw new EducateOsError("not-found", "The course offering does not exist in this district.");
+      const live = !offering.archivedAt && directory.terms.some(t =>
+        t.id === offering.termId && (t.state === "planned" || t.state === "active"));
+      const enrollments = live ? directory.enrollments.filter(e => e.offeringId === offering.id && e.status === "active") : [];
+      const members = new Set(enrollments.map(e => e.principalId));
+      const exported = oneroster.directoryToOneRoster({
+        district: directory.district,
+        offerings: [offering],
+        enrollments,
+        principals: directory.principals.filter(p => members.has(p.id) && p.status === "active"),
+        schools: directory.schools.filter(s => s.id === offering.schoolId),
+        terms: directory.terms.filter(t => t.id === offering.termId),
+        courses: directory.courses.filter(c => c.id === offering.courseId),
+        roleAssignments: [],
+      }, { now: now(), productSnapshot: true });
+      const zip = await oneroster.oneRosterZip(exported);
+      return { fileName: `${params.product}-${offering.id}.zip`, body: new Blob([zip]).stream() };
+    },
     "admin.exportOneRoster": async (ctx) => {
       const exported = await oneRosterExport(ctx);
       const zip = await oneroster.oneRosterZip(exported);

@@ -222,6 +222,7 @@ export class LtiPlatformNrpsService {
       members.push({
         user_id: await this.#options.subjects.subjectFor(tool.id, person.id),
         roles: [memberRole],
+        ...deployment.privacy.rosterIdentifiers ? { lis_person_sourcedid: person.id } : {},
         status: "Active",
         ...platformPersonClaims(person, deployment.privacy),
       });

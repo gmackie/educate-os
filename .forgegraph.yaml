@@ -48,6 +48,16 @@ stages:
     url: https://northfield.educateos.io
     sortOrder: 20
     targets:
+      - name: gatekeeper-classcheck
+        platform: cloudflare-workers
+        nodeId: bf11e7b1-b9de-45be-a89d-ae08049c7598
+        config:
+          workerName: gatekeeper-classcheck
+          appDir: packages/gatekeeper-classcheck
+          configPath: packages/gatekeeper-classcheck/wrangler.production.jsonc
+          buildCommand: node ../../scripts/production/stamp-commit.ts wrangler.production.jsonc && pnpm exec vp run --no-cache build:configurator
+          deployCommand: pnpm exec wrangler deploy -c wrangler.production.jsonc
+          healthCheckUrl: https://schoolos.gmac.io/healthz
       - name: gatekeeper-context
         platform: cloudflare-workers
         nodeId: e147e01c-158c-4162-aeb1-646ab00bda17  # hetzner-master

@@ -356,6 +356,55 @@
       "singleton": true,
       "vars": {}
     },
+    "gatekeeper-classcheck": {
+      "bindings": [],
+      "compatibilityDate": "2026-09-04",
+      "compatibilityFlags": [
+        "allow_irrevocable_stub_storage",
+        "global_fetch_strictly_public"
+      ],
+      "inputs": [
+        {
+          "help": "ClassCheck's MCP endpoint. The connector reaches this URL and nothing else: people never type one. Blank or unusable hides the connector.",
+          "kind": "var",
+          "label": "ClassCheck MCP endpoint",
+          "name": "CLASSCHECK_MCP_URL"
+        }
+      ],
+      "installable": true,
+      "kind": "gatekeeper",
+      "mainModule": "classcheck.js",
+      "migrations": [
+        {
+          "new_sqlite_classes": [
+            "McpAccount",
+            "McpGatekeeperImpl"
+          ],
+          "tag": "v0"
+        }
+      ],
+      "modules": [
+        {
+          "name": "classcheck.js",
+          "r2Key": "blobs/modules/8e4fade0684e03c34b7eb012a522688cffba2825c77658befcced7e5c1b6ea2f",
+          "sha256": "8e4fade0684e03c34b7eb012a522688cffba2825c77658befcced7e5c1b6ea2f",
+          "size": 63,
+          "type": "esm"
+        }
+      ],
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 1,
+        "logs": {
+          "invocation_logs": false
+        }
+      },
+      "shortName": "classcheck",
+      "vars": {
+        "BASE_URL": "$PUBLIC_BASE_URL/gatekeeper/classcheck",
+        "MCP_ALLOW_INSECURE": "false"
+      }
+    },
     "gatekeeper-clever": {
       "bindings": [
         {

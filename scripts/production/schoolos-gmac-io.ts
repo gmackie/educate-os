@@ -24,7 +24,7 @@ export const SCHOOLOS_GMAC_IO: ProductionInstance = {
   // PlayTrek's MCP endpoint below, which needs no client either: it registers itself with PlayTrek
   // (dynamic client registration) and each person signs in to their own PlayTrek account.
   gatekeepers: [
-    "gatekeeper-clever", "gatekeeper-context", "gatekeeper-google", "gatekeeper-scheduler",
+    "gatekeeper-classcheck", "gatekeeper-clever", "gatekeeper-context", "gatekeeper-google", "gatekeeper-scheduler",
     "gatekeeper-educateos", "gatekeeper-playtrek", "gatekeeper-websearch",
   ],
   kvNamespaces: {
@@ -62,6 +62,9 @@ export const SCHOOLOS_GMAC_IO: ProductionInstance = {
       CLEVER_LOGIN_HINT_FORM: "true",
     },
     // The connector's one endpoint: it reaches this URL and nothing else (#491).
+    "gatekeeper-classcheck": {
+      CLASSCHECK_MCP_URL: "https://classcheck.io/mcp",
+    },
     "gatekeeper-playtrek": {
       PLAYTREK_MCP_URL: "https://playtrek.ai/mcp",
     },

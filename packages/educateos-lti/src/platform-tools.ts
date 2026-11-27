@@ -126,6 +126,8 @@ export type PlatformToolService = keyof PlatformToolServices;
  * subject and their LTI role. Both are off unless an administrator allows them.
  */
 export const PlatformToolPrivacy = z.strictObject({
+  /** Allow this deployment to reconcile signed LTI identities with its SIS import. */
+  rosterIdentifiers: z.boolean().optional(),
   name: z.boolean().default(false),
   email: z.boolean().default(false),
 });

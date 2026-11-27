@@ -32,7 +32,7 @@ export class TestWorkshopReleases extends WorkerEntrypoint {
 }
 
 // Named rather than `export *`: the pool finds entrypoints from the module's named exports.
-export { DistrictPrincipalResolver, DistrictWorkshopCapabilityPolicy, DistrictApi, DistrictGuardDirectory, DistrictSchoolTools } from "../src/worker.ts";
+export { DistrictXapiRoster, DistrictPrincipalResolver, DistrictWorkshopCapabilityPolicy, DistrictApi, DistrictGuardDirectory, DistrictSchoolTools } from "../src/worker.ts";
 export { default } from "../src/worker.ts";
 
 /** The synthetic pages teachers import, by URL. Every other URL is a 404. */
