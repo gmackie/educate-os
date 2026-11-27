@@ -16,6 +16,13 @@ describe("readClassCheckConfig", () => {
       .toEqual({ endpoint: ENDPOINT });
   });
 
+  it("retains a configured district issuer and refuses a malformed issuer", () => {
+    const issuer = "https://riverbend.educateos.io";
+    const config = readClassCheckConfig(env({ CLASSCHECK_MCP_URL: ENDPOINT, EDUCATEOS_MCP_ISSUER: issuer }));
+    expect(classCheckServer(config!)).toMatchObject({ districtGrant: { issuer, scope: "mcp:tools attendance:read attendance:write" } });
+    expect(readClassCheckConfig(env({ CLASSCHECK_MCP_URL: ENDPOINT, EDUCATEOS_MCP_ISSUER: issuer + "/token" }))).toBeNull();
+  });
+
   it("drops a fragment, so configuration cannot smuggle in a scope", () => {
     expect(readClassCheckConfig(env({ CLASSCHECK_MCP_URL: `${ENDPOINT}#tool=x` }))?.endpoint)
       .toBe(ENDPOINT);

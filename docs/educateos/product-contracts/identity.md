@@ -144,3 +144,14 @@ The answer never says which person a token named or which record exists.
 `auth.missing-proof`, `auth.missing-tool-scope`, `auth.service-account`, and no token at all). Each
 variant differs from the baseline in exactly that one respect. It cannot check revocation, nonces or
 proof replay from outside. A product covers those in its own tests.
+
+## Built-in district issuer configuration
+
+In the built-in MCP configuration under `DISTRICT_CONFIG.mcp`, set `productAudiences` to the product endpoints approved by the district. The supported keys are `classcheck`, `playtrek`, and `xapi`. Each value is the exact HTTPS MCP resource URL. For Riverbend's xAPI receiver the audience is `https://xapi-riverbend.educateos.io/mcp`. Deployments requiring Attest mandate chains leave exchange disabled until the issuer can verify a chain for that product.
+
+1. Register the client at the district's `/oauth/register`, or use its supported HTTPS client metadata document. Start PKCE S256 authorization at `/oauth/authorize` with `resource=<district-origin>/mcp` and the scopes needed, such as `mcp:tools statements/read`. The person signs in through district Access, selects the IF-06 delegation scope and approves the consent screen.
+2. Exchange the code at `/oauth/token`, presenting a DPoP proof from the client's key. Retain the district access and refresh tokens. Both grants support the server's `DPoP-Nonce` challenge.
+3. POST the RFC 8693 grant from section 1 to the same token endpoint, supplying that access token as the subject token, its original client ID, the exact approved product resource, requested scope and a fresh token-endpoint proof from the same key. The returned product token lasts up to 300 seconds and cannot outlive its subject token or delegation.
+4. Present the product token using the DPoP scheme and a fresh proof over the product request. The xAPI receiver must enforce a signed `educateos_offering` claim by restricting every read to that exact class. The issuer can issue xAPI tokens for district and single-offering delegations. For a deployed ClassCheck or PlayTrek version verified to enforce that same restriction on every tool, enable the product in `DISTRICT_CONFIG.mcp.offeringBoundProducts` (an array of `classcheck` and/or `playtrek`). Otherwise those products require a whole-district delegation. School-scoped delegations are refused.
+
+The issuer grants only scopes explicitly requested at consent, approved for that product, and allowed by the live delegation ceiling and policy decision. Product grants are optional per district. Existing district-only access tokens need new consent before exchange.

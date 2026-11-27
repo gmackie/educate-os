@@ -67,6 +67,7 @@ export function demoDistrictConfig(demo: DemoDistrict, admins: DemoDistrictAdmin
     ...(demo.slug === "riverbend" ? { mcp: {
       mode: "builtin",
       origin: "https://riverbend.educateos.io",
+      offeringBoundProducts: ["classcheck", "playtrek"],
       productAudiences: {
         classcheck: "https://classcheck.io/mcp",
         playtrek: "https://playtrek.ai/mcp",

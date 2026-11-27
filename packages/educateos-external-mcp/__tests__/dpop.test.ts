@@ -109,7 +109,7 @@ describe("DPoP proofs (RFC 9449 §4.3)", () => {
   });
 });
 
-async function setup(options: { requireDpop?: boolean; dpopNonces?: boolean; mandateKey?: { publicJwk: AttestJwk }; storage?: InMemoryMcpOAuthStorage; now?: () => number } = {}) {
+async function setup(options: { productAudience?: string; offeringBound?: boolean; wholeDistrict?: boolean; requireDpop?: boolean; dpopNonces?: boolean; mandateKey?: { publicJwk: AttestJwk }; storage?: InMemoryMcpOAuthStorage; now?: () => number } = {}) {
   const stores = inMemoryDistrictStores(NORTHFIELD);
   const app = await createDistrictApp({
     stores,
@@ -127,9 +127,11 @@ async function setup(options: { requireDpop?: boolean; dpopNonces?: boolean; man
     delegations: stores.delegations,
     policy: app.engine,
     mcpTokens: stores.mcpTokens,
-    authenticateBrowser: async () => ({ principalId: MORGAN.id, districtId: MORGAN.districtId }),
+    authenticateBrowser: async () => ({ principalId: options.wholeDistrict ? NORTHFIELD.roleAssignments.find(a => a.role === "district-admin")!.principalId : MORGAN.id, districtId: MORGAN.districtId }),
     // A Client ID Metadata Document client: a mandate's delegate is an HTTPS client ID.
     fetchClientMetadata: async () => Response.json({ client_id: CLIENT, client_name: "Agent", redirect_uris: [REDIRECT] }),
+    ...(options.offeringBound ? { offeringBoundProducts: ["classcheck" as const] } : {}),
+    ...(options.productAudience ? { productAudiences: { classcheck: options.productAudience, xapi: "https://xapi.example/mcp" } } : {}),
     ...(options.requireDpop === undefined ? {} : { requireDpop: options.requireDpop }),
     ...(options.dpopNonces === undefined ? {} : { dpopNonces: options.dpopNonces }),
     ...(options.now === undefined ? {} : { now: options.now }),
@@ -169,7 +171,7 @@ async function setup(options: { requireDpop?: boolean; dpopNonces?: boolean; man
     const approved = await oauth.fetch(new Request(`${ORIGIN}/oauth/authorize`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ nonce, scopeId: `offering:${BIO.id}`, access: "read-only", durationHours: "24", decision: "approve" }).toString(),
+      body: new URLSearchParams({ nonce, scopeId: options.wholeDistrict ? "district" : `offering:${BIO.id}`, access: "read-only", durationHours: "24", decision: "approve" }).toString(),
     }));
     return new URL(approved.headers.get("location")!).searchParams.get("code")!;
   }
@@ -511,4 +513,64 @@ describe("Attest mandates over DPoP-bound tokens (ADR-0017)", () => {
     const outcome = await outcomeOf(await call(`Bearer ${tokens.access_token}`, undefined, { "attest.mandates": [await mandateFor((await proofKey()).jwk)] }));
     expect(outcome).toMatchObject({ status: "ok" });
   });
+});
+
+describe("RFC 8693 product exchange with live district delegation", () => {
+  it.each([true, false])("honors district-wide consent and refuses narrower consent (district=%s)", async wholeDistrict => {
+    const target = "https://classcheck.example/mcp";
+    const scope = "mcp:tools attendance:read";
+    const { code, tokenRequest, proof: sign, stores } = await setup({ productAudience: target, wholeDistrict });
+    const key = await proofKey();
+    const verifier = "v".repeat(64);
+    const response = await tokenRequest({
+      grant_type: "authorization_code", code: await code(verifier, { scope }), client_id: CLIENT,
+      redirect_uri: REDIRECT, code_verifier: verifier, resource: RESOURCE,
+    }, await sign(key, "POST", TOKEN_ENDPOINT));
+    const { access_token } = await response.json() as { access_token: string };
+    const exchange = async (extra: Record<string, string> = {}, proofKey = key) => tokenRequest({
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", subject_token: access_token,
+      subject_token_type: "urn:ietf:params:oauth:token-type:access_token", client_id: CLIENT,
+      resource: target, scope, ...extra,
+    }, await sign(proofKey, "POST", TOKEN_ENDPOINT));
+    const product = await exchange();
+    if (!wholeDistrict) {
+      expect(product.status).toBe(400);
+      expect(await product.json()).toMatchObject({ error: "invalid_scope" });
+      return;
+    }
+    expect(product.status).toBe(200);
+    const body = await product.json() as { access_token: string; token_type: string; expires_in: number };
+    expect(body.token_type).toBe("DPoP");
+    expect(body.expires_in).toBeLessThanOrEqual(300);
+    expect(decodeJwt(body.access_token)).toMatchObject({ aud: target, scope, cnf: { jkt: key.jkt },
+      iss: ORIGIN, district: NORTHFIELD.district.id, client_id: CLIENT, act: { sub: CLIENT } });
+    expect((await exchange({ audience: "https://other.example/mcp" })).status).toBe(400);
+    expect((await exchange({ scope: "mcp:tools attendance:write" })).status).toBe(400);
+    expect((await exchange({}, await proofKey())).status).toBe(400);
+    const [delegation] = await stores.delegations.list();
+    await stores.delegations.put({ ...delegation!, revoked: { by: delegation!.grantorPrincipalId, at: new Date().toISOString() } });
+    expect((await exchange()).status).toBe(400);
+  });
+  it.each([
+    ["https://xapi.example/mcp", "mcp:tools statements/read"],
+    ["https://classcheck.example/mcp", "mcp:tools attendance:read"],
+  ])("carries an offering ceiling to %s on the teacher's district-bound token", async (target, scope) => {
+    const { code, tokenRequest, proof: sign } = await setup({ productAudience: "https://classcheck.example/mcp", offeringBound: true });
+    const key = await proofKey();
+    const verifier = "v".repeat(64);
+    const issued = await tokenRequest({
+      grant_type: "authorization_code", code: await code(verifier, { scope }), client_id: CLIENT,
+      redirect_uri: REDIRECT, code_verifier: verifier, resource: RESOURCE,
+    }, await sign(key, "POST", TOKEN_ENDPOINT));
+    const subject = await issued.json() as { access_token: string };
+    const exchanged = await tokenRequest({
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", subject_token: subject.access_token,
+      subject_token_type: "urn:ietf:params:oauth:token-type:access_token", client_id: CLIENT,
+      resource: target, scope,
+    }, await sign(key, "POST", TOKEN_ENDPOINT));
+    expect(exchanged.status).toBe(200);
+    const { access_token } = await exchanged.json() as { access_token: string };
+    expect(decodeJwt(access_token)).toMatchObject({ sub: MORGAN.id, educateos_offering: BIO.id, scope, aud: target });
+  });
+
 });
