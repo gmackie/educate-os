@@ -166,6 +166,10 @@ export async function guardedFetch(
       ...init, method, body, headers, redirect: "manual", signal,
     });
     if (!REDIRECT_STATUSES.has(response.status)) return response;
+    if (init.redirect === "error" || headers.has("DPoP")) {
+      await response.body?.cancel();
+      throw new Error("The protected endpoint returned a redirect.");
+    }
 
     const location = response.headers.get("Location");
     if (!location || hop >= MAX_REDIRECTS) return response;

@@ -56,3 +56,7 @@ not admitted.
 | `src/playtrek.ts` | Vendor, account DO, user, verifier, gatekeeper facet, session, configurator RPC |
 | `src/config.ts` | Reading `PLAYTREK_MCP_URL` and refusing any other resource URL |
 | `src/configurator/` | The grant UI (all tools or chosen tools; compiled into `src/generated/`) |
+
+### District-delegated PlayTrek accounts
+
+Set `EDUCATEOS_MCP_ISSUER` to the district's exact HTTPS origin and `PLAYTREK_MCP_URL` to its registered PlayTrek resource. The district's built-in authorization server must allow that resource and the teacher's active IF-06 delegation must permit play reads. Connect or reconnect the account and sign in to the district to consent to `mcp:tools play:read`. The account keeps its own DPoP key. It exchanges the signed-in person's district grant at `/oauth/token` for the pinned PlayTrek resource before each protected request. The ordinary PlayTrek OAuth flow is used when the district issuer setting is absent.

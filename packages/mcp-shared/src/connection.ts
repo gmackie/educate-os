@@ -40,6 +40,8 @@ export type WithClientOptions = {
 export type McpConnection = {
   /** Bearer token, or null for a public server. */
   authorization: string | null;
+  /** District credentials stay in the account. Each HTTP request gets a new product proof. */
+  delegated?: boolean;
   /** Transport session id from a previous `initialize`, if one is cached. */
   sessionId: string | null;
   /**
@@ -60,6 +62,7 @@ export type ConnectionAccount = {
    * send the new server's bearer token to the old server.
    */
   getConnection(endpoint: string): Promise<McpConnection>;
+  productRequestAuthorization?(endpoint:string,generation:number,method:string,tool?:string): Promise<{token:string;proof:string}>;
   assertConnectionCurrent(endpoint: string, generation: number): Promise<void>;
   setMcpSessionId(
     endpoint: string,
@@ -101,7 +104,11 @@ export async function withClient<T>(
   }
   const { authorization, sessionId, generation } = connection;
   const client = new McpClient(
-    endpoint, async method => {
+    endpoint, async (method, tool) => {
+      if (connection.delegated) {
+        if (!account.productRequestAuthorization) throw new Error("Missing district delegation transport.");
+        return account.productRequestAuthorization(endpoint,generation,method,tool);
+      }
       if (method === "tools/call") {
         await account.assertConnectionCurrent(endpoint, generation);
       }

@@ -369,7 +369,7 @@ export function clampToolSummary(tool: McpWireTool | McpTool): McpTool {
 }
 
 /** Supplies a bearer token for an MCP method, or null for a public server. */
-export type AuthorizationProvider = (method: string) => Promise<string | null>;
+export type AuthorizationProvider = (method: string, tool?: string) => Promise<string | {token:string;proof:string} | null>;
 
 /**
  * A stateless-per-instance MCP client. Construct one per operation; the only state worth keeping
@@ -402,16 +402,21 @@ export class McpClient {
   // The credential most recently sent, kept only so it can be recognised if it comes back. See
   // `#quoteServerText`.
   #lastCredential: string | null = null;
+  #lastProof: string | null = null;
 
-  async #headers(method: string): Promise<Headers> {
+  async #headers(method: string, tool?: string): Promise<Headers> {
     const headers = new Headers({
       "Content-Type": "application/json",
       "Accept": "application/json, text/event-stream",
       "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
     });
-    const authorization = await this.#getAuthorization(method);
-    this.#lastCredential = authorization;
-    if (authorization) headers.set("Authorization", `Bearer ${authorization}`);
+    const authorization = await this.#getAuthorization(method, tool);
+    this.#lastProof = authorization && typeof authorization === "object" ? authorization.proof : null;
+    this.#lastCredential = typeof authorization === "object" && authorization ? authorization.token : authorization;
+    if (authorization && typeof authorization === "object") {
+      headers.set("Authorization", "DPoP " + authorization.token);
+      headers.set("DPoP", authorization.proof);
+    } else if (authorization) headers.set("Authorization", "Bearer " + authorization);
     if (this.sessionId) headers.set("Mcp-Session-Id", this.sessionId);
     return headers;
   }
@@ -422,7 +427,8 @@ export class McpClient {
       const method = typeof body === "object" && body !== null && "method" in body
         ? String((body as { method: unknown }).method)
         : "unknown";
-      headers = await this.#headers(method);
+      const tool = (body as {params?:{name?:string}} | null)?.params?.name;
+      headers = await this.#headers(method, tool);
     } catch (err) {
       throw new McpCallNotDispatchedError(
         err instanceof Error ? err.message : String(err), err);
@@ -528,7 +534,7 @@ export class McpClient {
   // that cap would lose the tail that made it matchable while the head stayed in the message.
   #quoteServerText(text: unknown): string {
     if (typeof text !== "string") return "no reason given";
-    return safeServerText(redactSecrets(text, [this.#lastCredential])) ?? "no reason given";
+    return safeServerText(redactSecrets(text, [this.#lastCredential, this.#lastProof])) ?? "no reason given";
   }
 
   async #notify(method: string, params?: unknown): Promise<void> {

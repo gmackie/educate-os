@@ -28,6 +28,7 @@ import {
   type StoredOAuthClientInformation,
 } from "@modelcontextprotocol/client";
 
+import {createProductKey, districtFetch, productAuthorization, type ProductKey} from "./product-auth.js";
 import { McpAuthRequiredError, McpClient, type McpServerInfo } from "./client.js";
 import { clientName, type ConnectionEnv, type McpConnection } from "./connection.js";
 import {
@@ -75,6 +76,8 @@ export type ConnectedServer = {
   provenance: "user" | "deployment";
   /** How to authenticate to it. */
   auth: ServerAuthKind;
+  /** Opt-in trusted district issuer and OAuth scopes on pinned product connectors. */
+  districtGrant?: {issuer:string;scope:string};
 };
 
 /**
@@ -206,6 +209,41 @@ export abstract class McpAccountBase<E extends AccountEnv, P = unknown>
    * because a Durable Object can only reach its own Worker's exports.
    */
   protected abstract mintAccount(): Fetcher<GatekeeperUser>;
+
+  #newKey?: Promise<ProductKey>;
+  async #productKey(): Promise<ProductKey> {
+    const stored = this.ctx.storage.kv.get<ProductKey>("districtProductKey");
+    if (stored) return stored;
+    return this.#newKey ??= createProductKey().then(key => {
+      this.ctx.storage.kv.put("districtProductKey",key);
+      return key;
+    }).finally(() => {this.#newKey = undefined;});
+  }
+
+  async #oauthFetch(server: ConnectedServer) {
+    return server.districtGrant ? districtFetch(server.districtGrant.issuer,await this.#productKey(),this.fetchOptions()) : sdkFetch(this.fetchOptions());
+  }
+
+  async #productHeader(server:ConnectedServer,subject:string,method:string,tool?:string) {
+    const config = server.districtGrant;
+    if (!config) throw new Error("Missing district grant.");
+    const attendanceWrite = method === "tools/call" && (tool === "record_attendance" || tool === "correct_attendance");
+    const scope = config.scope.includes("attendance:read")
+      ? "mcp:tools " + (attendanceWrite ? "attendance:write" : "attendance:read") : config.scope;
+    return productAuthorization(config.issuer,server.endpoint,scope,subject,await this.#productKey(),method === "DELETE" ? "DELETE" : "POST",this.fetchOptions());
+  }
+
+  /** Returns one sender-bound product credential for the connected generation. */
+  async productRequestAuthorization(endpoint:string,generation:number,method:string,tool?:string) {
+    await this.assertConnectionCurrent(endpoint,generation);
+    const server = this.requireServer();
+    if (!server.districtGrant) throw new Error("No district delegation on this account.");
+    const subject = await this.#getAuthorization(server,generation);
+    if (!subject) throw new Error("District connection expired.");
+    const result = await this.#productHeader(server,subject,method,tool);
+    await this.assertConnectionCurrent(endpoint,generation);
+    return result;
+  }
 
   /**
    * A bearer token this deployment was configured with, for an endpoint whose `auth` is `"token"`.
@@ -370,7 +408,7 @@ export abstract class McpAccountBase<E extends AccountEnv, P = unknown>
     // A plain reconnect leaves the live session alone with the live tokens it was opened under;
     // both are replaced together when the Workshop commits (see `commitReconnect`). A repoint drops
     // everything minted for the old endpoint, staged or live.
-    const endpointChanged = existing !== undefined && existing.endpoint !== server.endpoint;
+    const endpointChanged = existing !== undefined && (existing.endpoint !== server.endpoint || existing.districtGrant?.issuer !== server.districtGrant?.issuer || existing.districtGrant?.scope !== server.districtGrant?.scope);
     if (endpointChanged) {
       this.ctx.storage.kv.put("server", server);
       // The reconnect copies go too, or the flow would present the old endpoint's `client_id` to the
@@ -467,7 +505,9 @@ export abstract class McpAccountBase<E extends AccountEnv, P = unknown>
    */
   protected async probe(server: ConnectedServer, accessToken: string | null): Promise<Probed> {
     const token = accessToken ?? (server.auth === "token" ? this.staticToken(server) : null);
-    const client = new McpClient(server.endpoint, async () => token, null, this.fetchOptions());
+    if (server.districtGrant && !token) throw new McpAuthRequiredError("District authorization required.",null);
+    const client = new McpClient(server.endpoint, async (method,tool) => server.districtGrant && token
+      ? this.#productHeader(server,token,method,tool) : token, null, this.fetchOptions());
     const info = await client.initialize(clientName(this.env));
     return { info, sessionId: client.sessionId ?? null };
   }
@@ -534,6 +574,7 @@ export abstract class McpAccountBase<E extends AccountEnv, P = unknown>
       },
       saveTokens: (tokens, context) => {
         current();
+        if (server.districtGrant && tokens.token_type.toLowerCase() !== "dpop") throw new Error("District requires a sender-bound grant.");
         const stored: OAuthTokens = {
           ...tokens,
           issuer: context?.issuer,
@@ -619,9 +660,9 @@ export abstract class McpAccountBase<E extends AccountEnv, P = unknown>
         const provider =
           this.oauthProvider(server, generation, reconnect, url => { redirectUrl = url; });
         result = await auth(provider, {
-          serverUrl: server.endpoint,
+          serverUrl: server.districtGrant ? server.districtGrant.issuer+"/mcp" : server.endpoint,
           resourceMetadataUrl: resourceMetadataUrl ? new URL(resourceMetadataUrl) : undefined,
-          fetchFn: sdkFetch(this.fetchOptions()),
+          fetchFn: await this.#oauthFetch(server),
         });
       } catch (err) {
         throw this.redactedOAuthError(err, reconnect);
@@ -632,6 +673,11 @@ export abstract class McpAccountBase<E extends AccountEnv, P = unknown>
       if (result === "REDIRECT" && redirectUrl) {
         if (!isAllowedUrl(redirectUrl.toString(), this.fetchOptions())) {
           throw new Error("The authorization server returned an unsafe authorization URL.");
+        }
+        if (server.districtGrant) {
+          if (redirectUrl.origin !== server.districtGrant.issuer) throw new Error("Unexpected district authorization endpoint.");
+          redirectUrl.searchParams.set("dpop_jkt",(await this.#productKey()).thumbprint);
+          redirectUrl.searchParams.set("scope",server.districtGrant.scope);
         }
         return { kind: "redirect", url: redirectUrl.toString() };
       }
@@ -686,10 +732,10 @@ export abstract class McpAccountBase<E extends AccountEnv, P = unknown>
     let result: Awaited<ReturnType<typeof auth>>;
     try {
       result = await auth(this.oauthProvider(server, pending.generation, reconnect), {
-        serverUrl: server.endpoint,
+        serverUrl: server.districtGrant ? server.districtGrant.issuer+"/mcp" : server.endpoint,
         authorizationCode: code,
         iss: issuer,
-        fetchFn: sdkFetch(this.fetchOptions()),
+        fetchFn: await this.#oauthFetch(server),
       });
     } catch (err) {
       throw this.redactedOAuthError(err, reconnect, code);
@@ -896,7 +942,7 @@ export abstract class McpAccountBase<E extends AccountEnv, P = unknown>
         `This binding is for ${hostOf(endpoint)}, but the account is now connected to ` +
         `${hostOf(server.endpoint)}. Replace the binding before using it again.`);
     }
-    const authorization = await this.#getAuthorization(server, generation);
+    const authorization = server.districtGrant ? null : await this.#getAuthorization(server, generation);
     // `#getAuthorization` may await a token refresh. A reconnect can interleave there, so recheck
     // before returning the credential to a caller that still intends to contact the old endpoint.
     if (!this.isCurrentConnection(server, generation)) {
@@ -904,6 +950,7 @@ export abstract class McpAccountBase<E extends AccountEnv, P = unknown>
     }
     return {
       authorization,
+      ...(server.districtGrant ? {delegated:true} : {}),
       sessionId: this.ctx.storage.kv.get<string>("mcpSessionId") ?? null,
       generation,
     };
@@ -999,8 +1046,8 @@ export abstract class McpAccountBase<E extends AccountEnv, P = unknown>
         metadata: discovery.authorizationServerMetadata,
         clientInformation: client,
         refreshToken,
-        resource: new URL(server.endpoint),
-        fetchFn: sdkFetch(this.fetchOptions()),
+        resource: new URL(server.districtGrant ? server.districtGrant.issuer+"/mcp" : server.endpoint),
+        fetchFn: await this.#oauthFetch(server),
       });
       if (!this.isCurrentConnection(server, generation)) {
         throw new Error("Discarded credentials refreshed for a previous MCP connection.");

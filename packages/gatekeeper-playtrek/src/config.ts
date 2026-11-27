@@ -20,6 +20,8 @@ export const PLAYTREK_SERVER_ID = "playtrek";
 export type PlayTrekConfig = {
   /** PlayTrek's MCP endpoint URL (Streamable HTTP), normalized and without a fragment. */
   endpoint: string;
+  /** Optional district issuer for person-bound product grants. */
+  issuer?: string;
 };
 
 /**
@@ -43,7 +45,14 @@ export function readPlayTrekConfig(env: Env): PlayTrekConfig | null {
   }
   if (url.username || url.password) return null;
   url.hash = "";
-  return { endpoint: url.toString() };
+  const issuer = env.EDUCATEOS_MCP_ISSUER;
+  if (issuer) {
+    try {
+      const district = new URL(issuer);
+      if (district.protocol !== "https:" || district.origin !== issuer) return null;
+    } catch { return null; }
+  }
+  return { endpoint: url.toString(), ...(issuer ? {issuer} : {}) };
 }
 
 /**
@@ -73,6 +82,7 @@ export function playTrekServer(config: PlayTrekConfig): ConnectedServer {
     provenance: "deployment",
     // A guess `beginConnect` corrects to "none" if the endpoint turns out to be public.
     auth: "oauth",
+    ...(config.issuer ? {districtGrant:{issuer:config.issuer,scope:"mcp:tools play:read"}} : {}),
     serverId: PLAYTREK_SERVER_ID,
     serverName: PLAYTREK_NAME,
   };
