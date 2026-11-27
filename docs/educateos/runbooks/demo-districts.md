@@ -461,9 +461,30 @@ Create a dedicated **Riverbend Demo** ClassCheck district and PlayTrek organizat
 
 1. From the `gmackie/agent-inbox` checkout (on labtop, `~/work/agent-inbox`), load the `INBOX_TOKEN` secret from the app's ForgeGraph production stage. Keep it in process memory. Check the authenticated inbox by reading `GET https://agent-inbox.gmac.workers.dev/messages?to=admin%40agents.gmac.io&limit=1` with a Bearer header. A 200 verifies access. Discard the response body for this check. The public health endpoint only verifies that the Worker is running.
 2. For a district Access session, use the checkout's `scripts/access-sign-in.ts` with `INBOX_URL=https://agent-inbox.gmac.workers.dev`, the token, the Riverbend district URL and the administrator address. Its stdout contains the session credential. Capture it in memory or a mode-0600 temporary file. Keep OTPs, invitation URLs and session cookies out of logs. Verify the returned district principal and role. District admission is described under “Seeding without a sign-in” above.
-3. ClassCheck's district bootstrap requires an existing platform administrator with `school:manage`. Submit the demo display name and email through its supported onboarding flow and record the returned local district ID. For PlayTrek, use a staff administrator at `https://playtrek.ai/admin/tenants` to create the tenant through `tenantAdmin.create`. Record its returned organization ID and grant the agent identity district-admin access there. Possession of the mailbox verifies email delivery. Each product independently decides whether the signed-in person can create tenants.
-4. Read mail for the exact recipient, filtered to messages received since the invitation was sent. Verify the sender, product hostname and intended tenant before redeeming it. Confirm that the account can open the **new** tenant before configuring SIS or producer credentials. On a retry, look up the tenant already created and resume from its ID.
-5. Import the Riverbend offering's authorized OneRoster 1.2 ZIP and verify the class and membership counts. Record the issuer and canonical offering ID alongside the returned tenant and roster configuration IDs. ClassCheck uses the full statements URL `https://xapi-riverbend.educateos.io/xapi/statements`. PlayTrek takes the base `https://xapi-riverbend.educateos.io/xapi` and appends `/statements`. Use the corresponding product-specific write token from the `educateos-xapi` ForgeGraph production stage. Verify `/readyz`, then confirm the emitted synthetic statement is visible to a delegated teacher for that offering.
+3. Once the ClassCheck Riverbend review is deployed, an existing ClassCheck platform administrator with `school:manage` selects **Create district and send invitation** for the fixed recipient **EducateOS demo automation** (`admin@agents.gmac.io`). Record the returned **local ClassCheck district ID**. If the slug exists, look up the existing district before retrying. [ClassCheck owner review](https://classcheck.io/sign-in?next=%2Fadmin%2Fdistricts%3Friverbend%3Dreview)
+4. The invited agent reads messages to that exact recipient received after confirmation, checks the sender and destination, accepts the invitation, and signs in to **Riverbend Demo**. Upload the district-admin export for `off_nf-bio-fall-p2`, inspect its OneRoster 1.2 preview and apply it. Verify the class and active student and teacher memberships. [ClassCheck import management](https://classcheck.io/sign-in?next=%2Fmanage%2Fimports)
+5. Once the PlayTrek Riverbend setup page is deployed, an existing PlayTrek staff administrator reviews and confirms the fixed synthetic import. Record its returned organization ID, deployment and import counts. Agent membership remains pending until `admin@agents.gmac.io` has a verified PlayTrek account and the setup reports membership granted. Confirm the agent can open that tenant. [PlayTrek owner review](https://playtrek.ai/admin/tenants/riverbend-demo)
+
+#### ClassCheck Worker configuration
+
+After owner confirmation, set the bindings for the Riverbend installation using the local ID returned in step 3.
+
+| Binding | Riverbend value |
+| --- | --- |
+| `EDUCATEOS_DISTRICT` | `dst_riverbend` |
+| `EDUCATEOS_LOCAL_DISTRICT` | Returned ClassCheck district ID |
+| `EDUCATEOS_ISSUER` | `https://riverbend.educateos.io` |
+| `EDUCATEOS_JWKS_URL` | `https://riverbend.educateos.io/.well-known/jwks.json` |
+| `EDUCATEOS_LTI_CLIENT_ID` | `ltt_-7-SIPPCfMp3zdudv4jUxk` |
+| `EDUCATEOS_LTI_DEPLOYMENT` | `ltd_et8txoDniFYsLGZJxA_yF8` |
+| `EDUCATEOS_LTI_AUTHORIZATION_URL` | `https://riverbend.educateos.io/lti/platform/auth` |
+| `EDUCATEOS_LTI_JWKS_URL` | `https://riverbend.educateos.io/lti/platform/jwks` |
+
+Configure the four attendance delivery bindings together after verifying the roster. Set `ATTENDANCE_XAPI_DISTRICT` to the **same local ClassCheck district ID**, `ATTENDANCE_XAPI_ISSUER` to `https://riverbend.educateos.io`, and `ATTENDANCE_XAPI_ENDPOINT` to `https://xapi-riverbend.educateos.io/xapi/statements`. Transfer the `educateos-xapi` ForgeGraph production secret `CLASSCHECK_WRITE_TOKEN` privately into ClassCheck's `ATTENDANCE_XAPI_TOKEN`. Keep the value out of shell arguments, tickets and logs.
+
+#### PlayTrek delivery
+
+PlayTrek's receiver base is `https://xapi-riverbend.educateos.io/xapi`; PlayTrek appends `/statements`. The Riverbend-scoped `RIVERBEND_XAPI_WRITE_TOKEN` has been transferred to the PlayTrek ForgeGraph stage. After owner confirmation, verify that the deployment includes the scoped producer credential and that the Riverbend-only `RIVERBEND_DEMO_PLAY_DELIVERY_ENABLED` flag is enabled. [PlayTrek setup change](https://git.forgegraf.com/gmackie/playtrek/pulls/457)
 
 ## Riverbend product integration
 
@@ -484,3 +505,12 @@ To verify district access with the synthetic accounts:
 2. With the teacher session, `GET /api/lti/offerings/off_nf-bio-fall-p2/platform-tools` lists both deployments. `POST /api/lti/platform-launches` with that offering and either deployment returns a short-lived `loginUrl`. Follow the launch in the browser to verify the product-side installation.
 3. For delegated MCP, follow the [built-in district issuer flow](../product-contracts/identity.md#built-in-district-issuer-configuration). Select the fall Biology offering at consent. For xAPI request `mcp:tools statements/read`; for ClassCheck reads use `mcp:tools attendance:read`; for PlayTrek reads use `mcp:tools play:read`.
 4. On 2026-11-27 the deployed xAPI `query_student_events` returned 200 for Amara in the fall course and 403 for the same teacher and student in spring with the same fall-restricted token. Revoke the acceptance client's refresh token at `/oauth/revoke` after verification. At this checkpoint the district issued valid tokens for both products, and their public MCP endpoints still returned 401 pending product-side activation.
+
+### Product acceptance after owner confirmation
+
+Run these checks after each product reports its tenant and roster ready. Record the product version, tenant ID, offering, time and outcome for each check.
+
+1. Launch each product as Morgan and as a synthetic student through the district's Biology tool listing. Complete the browser login redirect and verify the product displays that person's role and the expected class. Use ClassCheck's launch-only deployment for this check.
+2. In PlayTrek, request the deployed section's NRPS membership through the LTI connection. Verify role, active membership and canonical LIS IDs against the district export. Submit one synthetic score through AGS. Inspect the district's pending score as the teacher, approve it and confirm the expected gradebook result.
+3. Through ClassCheck's delegated MCP connection, propose one attendance mark. Have the teacher approve it in ClassCheck. Verify the approved roll and the corresponding attendance event in the standalone receiver. In PlayTrek, complete a synthetic activity in the same section and verify its learning event was delivered with the correct student and offering IDs.
+4. Query each event as Morgan using a fresh fall Biology DPoP grant. Match the product-issued statement ID and confirm a spring-class query with the same token returns 403. Revoke the acceptance refresh token and discard temporary session credentials.
