@@ -90,6 +90,12 @@
   "ai": {
     "binding": "WORKERS_AI"
   },
+  "vpc_services": [
+    {
+      "binding": "PISTACHE",
+      "service_id": "01a21e16-6696-7063-96c4-548e3fed5877"
+    }
+  ],
   "services": [
     {
       "binding": "GATEKEEPER_CLEVER",

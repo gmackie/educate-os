@@ -1,0 +1,18 @@
+[Unit]
+Description=School OS experimental Pistache inference
+After=pistache.service
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/schoolos-pistache
+EnvironmentFile=/etc/pistache/runtime.env
+EnvironmentFile=/etc/pistache/schoolos.env
+ExecStart=/opt/pistache/.venv/bin/uvicorn relay:app --host 127.0.0.1 --port 18891 --no-access-log
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

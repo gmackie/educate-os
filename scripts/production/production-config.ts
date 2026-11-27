@@ -76,7 +76,7 @@ export const MAX_VAR_BYTES = 5000;
  * secret and a var cannot share a name), so it is refused.
  */
 const SECRET_NAMES = new Set([
-  "ADMINS", "AI_GUARD_CONFIG", "CF_ACCESS_AUD", "CF_ACCESS_ISS", "CF_AI_GATEWAY_API_TOKEN", "HALL_MONITOR_SIGNING_KEY",
+  "ADMINS", "PISTACHE_API_KEY", "AI_GUARD_CONFIG", "CF_ACCESS_AUD", "CF_ACCESS_ISS", "CF_AI_GATEWAY_API_TOKEN", "HALL_MONITOR_SIGNING_KEY",
   "AI_GATEWAY_LOGS_TOKEN", "CLIENT_ID", "CLIENT_SECRET", "CLEVER_DISTRICT_TOKENS", "DISTRICT_CONFIG", "DEVICE_TOKEN_SECRET", "DEMO_OPERATOR_TOKEN",
 ]);
 
@@ -133,6 +133,8 @@ export interface ProductionInstance {
   gatekeepers: string[];
   /** KV namespace ids, by package and then binding. */
   kvNamespaces: Record<string, Record<string, string>>;
+  /** Private inference relay reached by the Workshop over Workers VPC. */
+  pistacheServiceId?: string;
   /** R2 bucket names, by package and then binding. */
   r2Buckets: Record<string, Record<string, string>>;
   /** Plain-text vars added to a package's own, by package. Never secrets. */
@@ -234,6 +236,8 @@ interface R2Bucket {
 export interface ProductionConfig extends Omit<StagingConfig, "previews" | "routes" | "kv_namespaces" | "r2_buckets" | "assets"> {
   /** Static assets; a one-origin router runs first for every path (`run_worker_first: true`). */
   assets?: Omit<NonNullable<StagingConfig["assets"]>, "run_worker_first"> & { run_worker_first?: string[] | true };
+  /** Private HTTP services available to this Worker. */
+  vpc_services?: { binding: string; service_id: string }[];
   /** KV namespaces, with the instance's ids. */
   kv_namespaces?: KvNamespace[];
   /** R2 buckets, with the instance's bucket names. */
@@ -572,6 +576,9 @@ export function buildProductionConfigs({
             "manifest-lib.ts does); declaring it too would bind it twice");
       }
       config.ai = { binding: "WORKERS_AI" };
+      if (instance.pistacheServiceId) {
+        config.vpc_services = [{ binding: "PISTACHE", service_id: instance.pistacheServiceId }];
+      }
       config.services = [...backendGatekeeperServices(gatekeepers, baseUrl), backendAiGuardBinding(),
         ...principalServices(instance), ...capabilityPolicyServices(instance)];
       // Every instance binds the guard, so losing the binding must deny model calls rather than
