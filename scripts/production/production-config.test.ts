@@ -106,6 +106,7 @@ test("the backend binds the gatekeepers' vendor entrypoint, the guard, Workers A
     { binding: "GATEKEEPER_WEBSEARCH", service: "gatekeeper-websearch", entrypoint: "GatekeeperVendor" },
     { binding: "AI_CALL_GUARD", service: AI_GUARD_PACKAGE, entrypoint: "EducateOsAiCallGuard" },
     { binding: "PRINCIPAL_MIGRATION", service: "schoolos-district-worker", entrypoint: "DistrictPrincipalResolver" },
+    { binding: "PISTACHE", service: "schoolos-pistache-private" },
   ]);
   assert.deepEqual(backend.ai, { binding: "WORKERS_AI" });
   assert.deepEqual(backend.kv_namespaces, [
@@ -282,12 +283,13 @@ test("every Worker that owns Durable Objects keeps the name it is deployed under
   }
 });
 
-test("every service binding reaches a Worker the instance deploys, or Hall Monitor", () => {
+test("every service binding reaches a Worker the instance deploys, or an explicitly configured external Worker", () => {
   const configs = build();
   const deployed = new Set([...configs.values()].map(({ name }) => name));
   for (const [pkgName, config] of configs) {
     for (const { binding, service } of config.services ?? []) {
-      assert.ok(deployed.has(service) || service === SCHOOLOS_GMAC_IO.aiGuard.hallMonitorService,
+      assert.ok(deployed.has(service) || service === SCHOOLOS_GMAC_IO.aiGuard.hallMonitorService ||
+          service === SCHOOLOS_GMAC_IO.pistacheWorker,
           `${pkgName}'s ${binding} binds ${service}, which nothing deploys`);
     }
   }
