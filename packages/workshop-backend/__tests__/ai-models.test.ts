@@ -93,6 +93,26 @@ describe("getModel AI Gateway routing", () => {
     capturedRequests.length = 0;
   });
 
+  it("sends Pistache only through the bound inference relay with its deployment key", async () => {
+    const config: AiModelConfig = {
+      provider: "openai", model: "pistache-auto", apiToken: "wrong-token",
+      apiUrl: "https://unused.invalid", extraHeaders: { Authorization: "wrong-header" },
+    };
+    const environment = env({ PISTACHE: { fetch: fetchStub } as Fetcher, PISTACHE_API_KEY: "relay-key" });
+    const handle = getModel(environment, config, INITIATOR);
+    const stream = await handle.stream(handle.model, {
+      messages: [{ role: "user", content: "hello", timestamp: 0 }],
+    }, { maxRetries: 0 });
+    await stream.result();
+    const [request] = capturedRequests;
+    expect(request.url).toBe("http://pistache/v1/responses");
+    expect(request.headers.get("authorization")).toBe("Bearer relay-key");
+    expect(JSON.parse(request.body).model).toBe("pistache-auto");
+    expect(() => getModel(environment, config, INITIATOR, {
+      userGateway: { accountId: "personal", apiKey: "personal-key" },
+    })).toThrow("cannot bill a personal Cloudflare account");
+  });
+
   it("routes non-Workers providers through the platform gateway", async () => {
     const handle = getModel(env(), ANTHROPIC_CONFIG, INITIATOR, {
       metadata: { source: "chat", gadgetId: "gadget-123", chatId: 7 },

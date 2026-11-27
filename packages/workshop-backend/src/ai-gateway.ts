@@ -85,7 +85,14 @@ export function gatewayRunConfig(model: AdminModel, reasoning: ReasoningLevel | 
   };
 }
 
+/** The experimental model offered only on deployments with a private Pistache service. */
+export const PISTACHE_MODEL = {
+  provider: "openai", id: "pistache-auto", name: "Pistache Auto (experimental)",
+  contextWindow: 200_000, outputLimit: 8192,
+} as const satisfies GatewayModel;
+
 export class AiGatewayConfig {
+  readonly hasPistache: boolean;
   readonly gateway: string;
   /**
    * The gateway name for Workers-AI-binding calls (webFetch's toMarkdown): binding calls only
@@ -115,6 +122,7 @@ export class AiGatewayConfig {
   readonly quickModelId: string;
 
   constructor(env: Cloudflare.Env) {
+    this.hasPistache = Boolean(env.PISTACHE && env.PISTACHE_API_KEY);
     this.gateway = env.CF_AI_GATEWAY!;
     if (!env.CF_AI_GATEWAY_ACCOUNT_ID) {
       throw new Error("CF_AI_GATEWAY_ACCOUNT_ID is required when CF_AI_GATEWAY is set.");
@@ -263,6 +271,7 @@ export class GatewayModels {
       this.#byId.set(
           model.id, { ...model, mode, defaultMode, added, ...(settings && { settings }) });
     };
+    if (gateway.hasPistache) add(PISTACHE_MODEL, "enabled", false);
     // With no provider Auto Router routes to on, its model would fail every request, so it is
     // not offered.
     let routable = [...this.providers]
@@ -291,7 +300,8 @@ export class GatewayModels {
       let at = listed.indexOf(model.id);
       return at === -1 ? listed.length : at;
     };
-    let providerRank = (model: AdminModel) => this.#providerOrder.indexOf(model.provider);
+    let providerRank = (model: AdminModel) => gateway.hasPistache && model.id === PISTACHE_MODEL.id
+        ? this.#providerOrder.length : this.#providerOrder.indexOf(model.provider);
     this.all = [...this.#byId.values()]
         .toSorted((a, b) => providerRank(a) - providerRank(b) || rank(a) - rank(b));
   }

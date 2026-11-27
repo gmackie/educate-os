@@ -199,6 +199,19 @@ describe("GatewayModels", () => {
           .providerSettings.filter(({ needsApiToken }) => needsApiToken)
           .map(({ provider }) => provider);
 
+  it("appends Pistache only when its private service and key are installed", () => {
+    const deployment = gatewayEnv("cloudflare");
+    const catalog = (extra: Partial<Cloudflare.Env>, config = NO_CONFIG) => new GatewayModels(
+        new AiGatewayConfig({ ...deployment, ...extra }), config);
+    const service = { PISTACHE: {} as Fetcher };
+    expect(catalog(service).get("pistache-auto")).toBeUndefined();
+    expect(catalog({ PISTACHE_API_KEY: "key" }).get("pistache-auto")).toBeUndefined();
+    const installed = { ...service, PISTACHE_API_KEY: "key" };
+    expect(catalog(installed).list("language").at(-1)?.id).toBe("pistache-auto");
+    expect(catalog(installed, { ...NO_CONFIG, modelModes: { "pistache-auto": "disabled" } })
+        .resolve("pistache-auto")).toBeUndefined();
+  });
+
   it("offers each catalog model in its default mode, on enabled providers only", () => {
     const models = gatewayModels();
     expect(models.get("claude-opus-5-5")).toStrictEqual({

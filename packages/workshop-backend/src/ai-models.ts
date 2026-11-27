@@ -35,7 +35,7 @@ import {
 } from "@gadgets/workshop-shared/api";
 import { traceChat } from "./agent-tracing.js";
 import {
-  AUTO_ROUTER_PROVIDER_NAMES, AiGatewayConfig, getAiGatewayConfig, getGatewayModels, refuseRetiredModel,
+  AUTO_ROUTER_PROVIDER_NAMES, PISTACHE_MODEL, AiGatewayConfig, getAiGatewayConfig, getGatewayModels, refuseRetiredModel,
   type AiGatewayLogRoute,
 } from "./ai-gateway.js";
 import { completeText } from "./ai-invoke.js";
@@ -835,6 +835,15 @@ export function getModel(env: Cloudflare.Env, config: AiModelConfig,
 
 function routeModel(env: Cloudflare.Env, config: AiModelConfig, initiator: AiChatAuthorInfo,
                     options: ModelRoutingOptions): ModelHandle {
+  const pistache = env.PISTACHE;
+  if (env.CF_AI_GATEWAY && (pistache || env.PISTACHE_API_KEY) && config.provider === PISTACHE_MODEL.provider &&
+      config.model === PISTACHE_MODEL.id) {
+    if (!pistache || !env.PISTACHE_API_KEY) throw new Error("Pistache inference is not configured.");
+    if (options.userGateway) throw new Error("Pistache cannot bill a personal Cloudflare account.");
+    return getModelDirect({
+      ...config, apiUrl: "http://pistache/v1", apiToken: env.PISTACHE_API_KEY, extraHeaders: undefined,
+    }, options.sessionAffinity, (input, init) => pistache.fetch(input, init));
+  }
   // BYOK: a connected user's own Cloudflare account pays for everything (all providers, including
   // Workers AI), routed through the user's own AI Gateway with unified billing. Honored regardless
   // of whether a platform AI Gateway is configured, so connected users are always billed correctly.
@@ -1018,7 +1027,7 @@ function directAuth(config: AiModelConfig, keyHeader: string): Pick<HandleArgs, 
 }
 
 // Direct provider access using the credentials in the model config itself (no AI Gateway).
-function getModelDirect(config: AiModelConfig, sessionAffinity?: string): ModelHandle {
+function getModelDirect(config: AiModelConfig, sessionAffinity?: string, fetch?: FetchFunction): ModelHandle {
   const catalog = catalogModel(config.provider, config.model);
   const window = modelTokenWindow(config, catalog);
   switch (config.provider) {
@@ -1144,6 +1153,8 @@ function getModelDirect(config: AiModelConfig, sessionAffinity?: string): ModelH
           thinkingLevelMap: catalog?.thinkingLevelMap,
           compat: catalog?.compat,
         },
+        fetch,
+        reasoning: fetch ? config.reasoning : undefined,
         ...directAuth(config, "Authorization"),
         sessionAffinity,
       });

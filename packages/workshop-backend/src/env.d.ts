@@ -28,6 +28,9 @@ declare global {
 
       // Workers AI binding (injected by generate-wrangler-prod / run-dev-server; not in base wrangler.jsonc).
       WORKERS_AI: Ai;
+      /** Private, inference-only Responses service and its deployment credential. */
+      PISTACHE?: Fetcher;
+      PISTACHE_API_KEY?: string;
 
       // AI Gateway mode: when CF_AI_GATEWAY is set, supported providers are routed through
       // Cloudflare AI Gateway with server-managed keys. Users don't need their own keys.

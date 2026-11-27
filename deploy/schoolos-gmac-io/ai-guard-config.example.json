@@ -58,6 +58,10 @@
         {
           "provider": "cloudflare",
           "modelId": "@cf/zai-org/glm-5.3"
+        },
+        {
+          "provider": "openai",
+          "modelId": "pistache-auto"
         }
       ]
     },
@@ -103,6 +107,11 @@
       "provider": "cloudflare",
       "modelId": "@cf/zai-org/glm-5.3",
       "mode": "enabled"
+    },
+    {
+      "provider": "openai",
+      "modelId": "pistache-auto",
+      "mode": "enabled"
     }
   ],
   "policy": {
@@ -147,6 +156,17 @@
       "cacheWriteUsdNanoPerMTok": "1000000000",
       "reserveInputTokens": 1048576,
       "defaultMaxOutputTokens": 32768
+    },
+    {
+      "provider": "openai",
+      "modelId": "pistache-auto",
+      "priceBookId": "educateos-demo-conservative-2026-10",
+      "inputUsdNanoPerMTok": "1000000000",
+      "outputUsdNanoPerMTok": "4000000000",
+      "cacheReadUsdNanoPerMTok": "200000000",
+      "cacheWriteUsdNanoPerMTok": "1000000000",
+      "reserveInputTokens": 200000,
+      "defaultMaxOutputTokens": 8192
     }
   ],
   "moderation": {
