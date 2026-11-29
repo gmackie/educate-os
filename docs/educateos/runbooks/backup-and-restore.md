@@ -51,8 +51,10 @@ Three limits apply to all of the platform mechanisms: they recover within the sa
 do not cover deleting the Worker (which deletes its Durable Objects' data), deleting the account,
 or anything older than 30 days. The **district export** (`admin.exportDistrict`,
 [educateos-archive-format.md](../educateos-archive-format.md#district-export)) is a copy of the
-district's records the district can keep anywhere, but EducateOS has no importer for it yet, so it
-is a record of the data, not a backup EducateOS can restore from (SCHO-396).
+district's records the district can keep anywhere. Since #547 it can be imported into an empty
+district ([district import runbook](district-import.md)), except for the records that runbook lists
+as not restored (guardian relationships, the course library's index, grade routes). The scheduled,
+locked export is still to do (SCHO-396).
 
 ## Recovery targets
 
@@ -66,7 +68,7 @@ They are not a service commitment by Gmacko Ventures LLC, which does not operate
 | Workshop, AI guard or gatekeeper data damaged | Not committed | Not committed | The platform keeps 30 days of history for each object, but EducateOS has no way to restore them yet (SCHO-397). Gatekeeper credentials can be reconnected. |
 | KV or R2 content lost | Not committed | Not committed | No platform backup (SCHO-397). |
 | A Worker's code or settings broken | None lost | 1 business hour | Reinstall the release, or the installer's rollback. No data is involved. |
-| District Worker deleted, Cloudflare account lost, or damage found after 30 days | Not covered | Not covered | Platform recovery does not reach these, and there is no importer for the district export yet (SCHO-396). Until then, a district that keeps regular district exports keeps a copy of its records, not a way to restore them into EducateOS. |
+| District Worker deleted, Cloudflare account lost, or damage found after 30 days | Not covered | Not covered | Platform recovery does not reach these. A district that keeps regular district exports can import the latest into a new, empty installation ([district import](district-import.md)), so it loses what changed since that export and the records the import does not restore. No target is committed until exports are scheduled (SCHO-396) and an import has been rehearsed live. |
 
 ## Restore the district object to a point in time
 
@@ -161,7 +163,8 @@ have. No production or demo district was touched.
 | Recovery routes over the real district object | `packages/educateos-district-worker/__tests__/recovery.test.ts` in workerd, through the Worker's fetch handler, with a signed Access assertion and the token | 3.5 s for the file | The current bookmark is read, and moves forward after the district starts and writes. `getBookmarkForTime` and a restore answer `501 recovery-unavailable`, the local refusal; nothing is scheduled and the district keeps serving. A missing Access sign-in is `401`. |
 | Restore order and refusals | The same file, over a recording storage | included above | No token, a short token or none set: `404`. Missing or wrong token, or no Access sign-in: `401`, and the token is never in an event. Wrong district `409`, bad body or bookmark `400`, a time outside 30 days or in the future `400`. A restore is scheduled, its `undoBookmark` answered, and only then the object restarted; a platform refusal restarts nothing. |
 | Whole-district snapshot and restore of the stores | `packages/educateos-pilot-gate/__tests__/restore.test.ts` (in memory) | 4.3 s for the file | Directory, artifacts, submissions, the AI ledger, configuration revisions and every API view equal after restore into fresh stores; the gaps it already records still stand ([pilot-gate.md](../pilot-gate.md), "Restore rehearsal"). |
-| District export of a seeded district | `packages/educateos-harness/__tests__/district-export.test.ts` (Northfield showcase plus more than 32 MiB of uploads) | 7.5 s for the file | Every record and upload comes back whole, checked against the API's views. There is no importer, so this is a record copy, not a restore. |
+| District export of a seeded district | `packages/educateos-harness/__tests__/district-export.test.ts` (Northfield showcase plus more than 32 MiB of uploads) | 7.5 s for the file | Every record and upload comes back whole, checked against the API's views. |
+| District export, imported and exported again | `packages/educateos-district-app/__tests__/district-import.test.ts` (each of the six demo districts, in memory) | see the test run | Imported into fresh stores, the second export is the first byte for byte except `exportedAt` and `exportedBy`; the import runs again as a no-op and refuses a wrong district, a non-empty target, wrong counts and tampered content. |
 
 Not rehearsed: a restore against Cloudflare's storage, the deferred restart (`ctx.abort()` 250 ms
 after the answer) taking effect, the undo, D1 Time Travel, and the end-to-end timing behind the RTO.

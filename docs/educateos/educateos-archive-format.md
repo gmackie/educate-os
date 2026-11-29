@@ -453,6 +453,59 @@ and marketplace files against their counts. `packages/educateos-district-app/__t
 checks that no held content is read before the stream reaches it, that a failed read errors the
 stream, and that weekly notes are found.
 
+### District import
+
+`importDistrictExport` (`packages/educateos-district-app/src/district-import.ts`, #547) writes a
+district export back into a district's stores, through each store's own interface, and the LMS
+records through the `LmsProvider` port's `restore` (ADR-0018). It has no HTTP route; an operator
+calls it from code that holds the target's stores ([district import runbook](runbooks/district-import.md)).
+
+Before writing anything it reads the archive with `@educateos/zip`'s bounded reader
+(`DISTRICT_IMPORT_LIMITS` by default, so no ZIP64), and refuses with `DistrictImportRefusedError`
+(`validation-failed`, every problem listed) unless: the format is `educateos.district-export/v2`;
+the manifest, `directory.json` and the caller's `districtId` name the same district; the archive
+holds exactly the files the manifest names; every record file passes its schema; every
+`content/<hex>` file's SHA-256 is its name, every held reference has its file, every file is named
+by a record and `notCopied` lists exactly the content held elsewhere; and every manifest count
+matches the records.
+
+It then compares each file with what the target's own export would write for it, under the
+archive's directory. A file the target already writes byte for byte is left alone; one it writes
+empty is restored; anything else refuses the import (`conflict`) before anything is written. The
+directory is written only if its store has not been committed to since it was seeded, and the
+workspace and artifact stores must be empty whole, personal records included. Activities, rubric
+releases and weekly notes, which their stores cannot list, are checked under the keys the archive
+names. So an import runs again as a no-op, and one interrupted part-way can be run again. After
+writing, it exports the target again and refuses to report success unless every restored file comes
+back byte for byte.
+
+Two store writes count rather than set a revision, so the import repeats them: a gradebook's settings
+are saved as many times as its exported `revision`, and a Content Studio item is stored at each
+revision up to its exported one. The stores keep only the latest of either, so what they hold
+afterwards is what was exported.
+
+What it does not restore, as `DISTRICT_IMPORT_NOT_RESTORED` lists, and the result's `notRestored`
+repeats for the records an archive actually holds:
+
+| File | Records | Why |
+| --- | --- | --- |
+| `guardians.json` | Guardian relationships | The store's only write records a relationship together with an audit event of what an administrator did to it, and the export holds none of a relationship's history: restoring one would write a history that did not happen. An administrator records them again |
+| `course-library.json` | The course library's index (`courses`) | Each index entry names a signed course package the export leaves out, so a restored entry would offer teachers a course that cannot be installed. Importing the signed bundles again writes the index. Each class's installs (`installs`) are restored |
+| `grade-routes.json` | Grade routes | They are kept by the district Worker's LTI stores, outside the district application's stores, and a route that returns grades to an LMS needs the platform services the export leaves out. The LMS's next launch, or an administrator, sets them again |
+
+Workspace promotions and the workspace outbox are not in the export, so a restored district starts
+with neither.
+
+`packages/educateos-district-app/__tests__/district-import.test.ts` seeds each of the six demo
+districts with a class's LMS records through the district API (an essay assignment with starter
+material, submissions with text and image content, feedback and a grade, gradebook settings saved
+twice and a marker, a module with a page, a discussion, a quiz attempt, an announcement and a weekly
+note), exports it, imports it into fresh stores seeded with only the district, and exports again.
+Every file of the second export is the first's byte for byte, and its manifest differs only in
+`exportedAt` and `exportedBy`, which are compared separately; exported by the same person at the same
+moment, the whole ZIP is the same bytes. The test also checks the import's refusals and that a
+guardian relationship is reported as not restored.
+
 ## Versioning
 
 `formatVersion` changes whenever a reader of the old version could misread an archive written in

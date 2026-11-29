@@ -1,8 +1,19 @@
-import { assessmentRecordQueries, type AssessmentRecordQueries, type AssessmentState, type AssignmentBinding } from "@educateos/assessment";
-import type { CourseOutline } from "@educateos/curriculum";
-import type { DiscussionBoard } from "@educateos/discussions";
+import { z } from "zod";
+import {
+  assessmentRecordQueries,
+  AssessmentState,
+  GradebookSettings,
+  GradebookUpdate,
+  GradeMarkerRecord,
+  type AssessmentRecordQueries,
+  type AssignmentBinding,
+} from "@educateos/assessment";
+import { CourseOutline } from "@educateos/curriculum";
+import { DiscussionBoard } from "@educateos/discussions";
+import { QuizBook } from "@educateos/quizzes";
+import { Announcement } from "./communication/model.ts";
 import type { DistrictAppStores } from "./stores.ts";
-import type { DistrictId, GradeAuthority, GradeRouteReader, GradeRouteSummary, OfferingId, PrincipalId } from "@educateos/contracts";
+import { EducateOsError, type DistrictId, type GradeAuthority, type GradeRouteReader, type GradeRouteSummary, type OfferingId, type PrincipalId } from "@educateos/contracts";
 
 /**
  * The LMS seam (ADR-0018). Code outside LMS-lite's own services reaches the LMS's course records
@@ -14,8 +25,23 @@ export interface LmsProvider {
   readonly kind: "lms-lite";
   /** The LMS's course records: lookups and narrow queries. */
   readonly records: LmsRecords;
+  /** Writes an export's course records back, for the whole-district import only. */
+  readonly restore: LmsRestore;
   /** Where one offering's course records live and where its teacher-approved grades go. */
   bindingFor(offeringId: OfferingId): Promise<LmsBinding>;
+}
+
+/**
+ * The inverse of {@link LmsRecords.exportAssessment} and {@link LmsRecords.exportOffering}, for the
+ * whole-district import only (district-import.ts). Each record is written only into an LMS that
+ * holds none of it: a record already held exactly as given is left alone, so an import can run
+ * again, and anything else is refused with `conflict` before it is touched.
+ */
+export interface LmsRestore {
+  /** Stores the whole assessment record, as `exportAssessment` gave it. */
+  importAssessment(state: AssessmentState): Promise<void>;
+  /** Stores one offering's records, as `exportOffering` gave them. Each file is checked by its schema first. */
+  importOffering(offeringId: OfferingId, files: LmsOfferingExport): Promise<void>;
 }
 
 /** Where one offering's course records live and where its teacher-approved grades go (ADR-0018). */
@@ -139,6 +165,116 @@ export function lmsLiteProvider(stores: LmsLiteStores, gradeRoutes?: GradeRouteR
         };
         return Object.fromEntries(Object.entries(files).filter(([, value]) => value !== undefined));
       },
+    },
+    restore: lmsLiteRestore(stores),
+  };
+}
+
+/** An offering's gradebook as `exportOffering` writes it. */
+const ExportedGradebook = z.strictObject({
+  revision: z.int().nonnegative(),
+  settings: GradebookSettings.optional(),
+  updated: GradebookUpdate.optional(),
+  markers: z.array(GradeMarkerRecord),
+});
+
+/**
+ * The schema of each of LMS-lite's offering files, as `exportOffering` writes them. The district
+ * import checks an archive's files against them before it writes anything.
+ */
+export const LMS_LITE_OFFERING_FILES = {
+  "course-content": CourseOutline,
+  discussions: DiscussionBoard,
+  quizzes: QuizBook,
+  gradebook: ExportedGradebook,
+  announcements: z.array(Announcement),
+} as const satisfies Record<keyof LmsOfferingExport, z.ZodType>;
+
+/** `value`, refused with `validation-failed` naming `what` unless `schema` accepts it. Written as given, never as parsed. */
+function checked<S extends z.ZodType>(schema: S, value: unknown, what: string): z.infer<S> {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new EducateOsError("validation-failed", `${what} is malformed: ${z.prettifyError(result.error).slice(0, 1000)}`);
+  return value as z.infer<S>;
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Writes `wanted` through `write` if `held` is nothing, leaves it if it is `wanted` already, and
+ * refuses anything else: the restore never writes over a record it did not write.
+ */
+async function restoreOnce<T>(what: string, held: T | undefined, wanted: T, write: () => Promise<void>): Promise<void> {
+  if (held !== undefined && same(held, wanted)) return;
+  if (held !== undefined) throw new EducateOsError("conflict", `${what} already holds other records; import only into an empty district.`);
+  await write();
+}
+
+/** {@link LmsRestore} over LMS-lite's stores, through each store's own write. */
+function lmsLiteRestore(stores: LmsLiteStores): LmsRestore {
+  return {
+    async importAssessment(raw) {
+      const state = checked(AssessmentState, raw, "assessment.json");
+      const { version, state: held } = await stores.assessment.load();
+      const empty = Object.values(held).every((records) => records.length === 0);
+      await restoreOnce("The assessment record", empty ? undefined : held, state, () => stores.assessment.commit(state, version));
+    },
+
+    async importOffering(offeringId, files) {
+      const at = (name: keyof LmsOfferingExport) => `offerings/${offeringId}/${name}.json`;
+      const owned = <T extends { offeringId: string }>(value: T, name: keyof LmsOfferingExport): T => {
+        if (value.offeringId !== offeringId) throw new EducateOsError("validation-failed", `${at(name)} belongs to another offering.`);
+        return value;
+      };
+
+      if (files["course-content"] !== undefined) {
+        const outline = owned(checked(CourseOutline, files["course-content"], at("course-content")), "course-content");
+        await restoreOnce(at("course-content"), await stores.courseContent.load(offeringId), outline, () => stores.courseContent.commit(outline, 0));
+      }
+      if (files.discussions !== undefined) {
+        const board = owned(checked(DiscussionBoard, files.discussions, at("discussions")), "discussions");
+        await restoreOnce(at("discussions"), await stores.discussions.load(offeringId), board, () => stores.discussions.commit(offeringId, {
+          revision: board.revision,
+          settings: board.settings,
+          topics: board.topics,
+          deletedTopicIds: [],
+          posts: board.posts,
+          moderation: board.moderation,
+        }, 0));
+      }
+      if (files.quizzes !== undefined) {
+        const book = owned(checked(QuizBook, files.quizzes, at("quizzes")), "quizzes");
+        await restoreOnce(at("quizzes"), await stores.quizzes.load(offeringId), book, () => stores.quizzes.commit(offeringId, {
+          revision: book.revision,
+          quizzes: book.quizzes,
+          deletedQuizIds: [],
+          attempts: book.attempts,
+          releases: book.releases,
+          accommodations: book.accommodations,
+        }, 0));
+      }
+      if (files.gradebook !== undefined) {
+        const gradebook = checked(ExportedGradebook, files.gradebook, at("gradebook"));
+        if ((gradebook.revision > 0) !== (gradebook.settings !== undefined && gradebook.updated !== undefined)) {
+          throw new EducateOsError("validation-failed", `${at("gradebook")} has settings without a revision, or a revision without settings.`);
+        }
+        const held = await stores.gradebooks.load(offeringId);
+        await restoreOnce(at("gradebook"), held.revision === 0 && held.markers.length === 0 ? undefined : held, gradebook, async () => {
+          // The store counts settings saves and takes no revision, so the save is made as many times
+          // as the exported revision counts: the settings come back under the same revision.
+          for (let revision = 0; revision < gradebook.revision; revision++) {
+            await stores.gradebooks.saveSettings(offeringId, gradebook.settings!, gradebook.updated!, revision);
+          }
+          for (const marker of gradebook.markers) await stores.gradebooks.setMarker(offeringId, marker.assignmentId, marker.studentPrincipalId, marker);
+        });
+      }
+      if (files.announcements !== undefined) {
+        const announcements = checked(z.array(Announcement), files.announcements, at("announcements"));
+        for (const announcement of announcements) owned(announcement, "announcements");
+        const held = await stores.communication.announcements.list(offeringId);
+        await restoreOnce(at("announcements"), held.length === 0 ? undefined : held, announcements, async () => {
+          for (const announcement of announcements) await stores.communication.announcements.put(announcement);
+        });
+      }
     },
   };
 }
