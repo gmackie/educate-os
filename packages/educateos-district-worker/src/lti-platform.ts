@@ -52,6 +52,7 @@ import {
   LtiPlatformToolService,
   PLATFORM_LAUNCH_TICKET_TTL_MS,
   type LtiDistrictStores,
+  type PlatformGradePublisher,
   type PlatformLaunchForm,
 } from "@educateos/lti-district";
 import type { PolicyDecider } from "@educateos/policy";
@@ -129,6 +130,8 @@ export interface LtiAdminRoute {
 
 /** The district's LTI Platform: its public endpoints and its signed-in routes. */
 export interface DistrictLtiPlatform {
+  /** Restores gradebook entries for scores approved before the gradebook integration. */
+  restoreGradebook(): Promise<void>;
   /** Serves a path under {@link LTI_PLATFORM_PREFIX}, or returns `undefined` for no such endpoint. */
   serve(request: Request): Promise<Response | undefined>;
   /** The signed-in routes, relative to `/api/lti/`: its administrators' and the launch's. */
@@ -146,6 +149,7 @@ export interface DistrictLtiPlatformOptions {
   /** The district's policy engine, which decides every route and service call. */
   readonly authorizer: Authorizer & PolicyDecider;
   readonly stores: LtiDistrictStores;
+  readonly publishGrade: PlatformGradePublisher;
   /** The district directory, which a deployment's offerings are checked against. */
   readonly directory: () => Promise<DistrictDirectorySnapshot>;
   /** Reads a request's JSON body, refusing anything but `application/json` (lti.ts's `jsonBody`). */
@@ -182,6 +186,7 @@ export function startDistrictLtiPlatform(options: DistrictLtiPlatformOptions): D
     policy: authorizer,
     stores,
     directory: options.directory,
+    publishGrade: options.publishGrade,
     jsonBody,
     agsUrl: `${options.origin}${LTI_PLATFORM_PREFIX}ags`,
     verify: (request) => tokens.verifyRequest(request),
@@ -334,6 +339,13 @@ export function startDistrictLtiPlatform(options: DistrictLtiPlatformOptions): D
   }
 
   return {
+    async restoreGradebook() {
+      try {
+        await ags.service.restoreGradebook();
+      } catch (error) {
+        log.warn("could not reconcile historical AGS grades", { event: "lti.platform.ags.gradebook.restore-failed", error });
+      }
+    },
     async serve(request) {
       const path = new URL(request.url).pathname.slice(LTI_PLATFORM_PREFIX.length);
       if (path === "jwks" && request.method === "GET") {

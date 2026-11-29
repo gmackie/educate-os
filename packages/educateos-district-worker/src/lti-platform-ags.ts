@@ -11,7 +11,7 @@
 import { ERROR_STATUS } from "@educateos/academics";
 import { EducateOsError, type Authorizer, type DistrictDirectorySnapshot, type DistrictId } from "@educateos/contracts";
 import { AGS_MEDIA_TYPES, type PlatformServiceGrant } from "@educateos/lti";
-import { LtiPlatformAgsService, type LtiDistrictStores } from "@educateos/lti-district";
+import { LtiPlatformAgsService, type LtiDistrictStores, type PlatformGradePublisher } from "@educateos/lti-district";
 import type { PolicyDecider } from "@educateos/policy";
 import { createLogger } from "@gadgets/observability/logger";
 import type { LtiAdminRoute } from "./lti-platform.ts";
@@ -36,6 +36,7 @@ export interface PlatformAgsOptions {
   readonly districtId: DistrictId;
   readonly policy: Authorizer & PolicyDecider;
   readonly stores: LtiDistrictStores;
+  readonly publishGrade: PlatformGradePublisher;
   readonly directory: () => Promise<DistrictDirectorySnapshot>;
   /** Reads a request's JSON body, refusing anything but `application/json` (lti.ts's `jsonBody`). */
   readonly jsonBody: (request: Request) => Promise<unknown>;
@@ -66,6 +67,7 @@ export function startPlatformAgs(options: PlatformAgsOptions): PlatformAgs {
     subjects: stores.platformSubjects,
     store: stores.platformAgs,
     approvals: stores.platformScoreApprovals,
+    publishGrade: options.publishGrade,
     agsUrl: options.agsUrl,
   });
 

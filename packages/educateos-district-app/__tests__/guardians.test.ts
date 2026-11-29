@@ -1,6 +1,7 @@
 // Guardian access over the HTTP surface (ADR-0012, SCHO-188): onboarding through an invitation,
 // and isolation of everything a guardian is not allowed to read or do.
 import { describe, expect, it } from "vitest";
+import { OfferingId, PrincipalId } from "@educateos/contracts";
 import { bootDistrict, expectError, NF, NORTHFIELD, RIVERBEND, studentSubmitsEssay, teacherSetsUpEssay, type TestDistrict } from "./support.ts";
 
 /** A district on a clock the test moves. */
@@ -126,6 +127,28 @@ describe("guardian onboarding over HTTP", () => {
 });
 
 describe("what a guardian sees", () => {
+  it("shows an approved tool score only under a relationship that allows official grades", async () => {
+    const d = await district();
+    const { guardian, relationshipId } = await onboard(d, NF.amara, "lti-grade-guardian");
+    const course = () => d.ok(guardian, "guardian.childCourse", { params: { studentId: NF.amara, offeringId: NF.eng9 } });
+    await d.app.recordApprovedLtiGrades([{
+      offeringId: OfferingId.parse(NF.eng9),
+      studentPrincipalId: PrincipalId.parse(NF.amara),
+      score: { points: 12, maxPoints: 10 },
+      approval: { approvedBy: PrincipalId.parse(NF.rivera), approvedAt: "2026-11-05T12:00:00.000Z", channel: "http" },
+      lti: {
+        lineItemId: "lli_ABCDEFGHIJKLMNOPQRSTUV", title: "Tool reading check",
+        correlationId: "tool-reading-check", scoreTimestamp: "2026-11-05T11:00:00.000Z",
+      },
+    }]);
+    expect((await course())).toMatchObject({ toolGrades: [{ title: "Tool reading check", score: { points: 12, maxPoints: 10 } }] });
+
+    await d.ok(d.tokenFor(NF.admin), "admin.updateGuardianScope", {
+      params: { relationshipId }, body: { readableKinds: ["offering", "activity"] },
+    });
+    expect((await course())).not.toHaveProperty("toolGrades");
+  });
+
   it("shows the child's classes, assignments and due dates, and feedback and grades only once the child has them", async () => {
     const d = await district();
     const { guardian, guardianId, relationshipId } = await onboard(d, NF.amara, "gina");

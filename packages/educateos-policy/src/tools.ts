@@ -40,6 +40,13 @@ import type { AttestMandateGate, VerifiedClientGrant } from "./mandate-gate.ts";
  */
 export type ToolChannel = "mcp-tool" | "agent" | "lti-service";
 
+/** The applied action a transactional tool writes along with its domain records. */
+type AppliedToolAction = PendingToolAction & {
+  state: "applied";
+  decidedBy: VerifiedPrincipal["principalId"];
+  decidedAt: string;
+};
+
 /** The trusted context of one tool invocation. */
 export interface SchoolToolContext {
   /** The verified principal the call acts for. A principal named in the input is only a selector. */
@@ -56,6 +63,8 @@ export interface SchoolToolContext {
    * approved) reads this.
    */
   approvedBy?: VerifiedPrincipal;
+  /** The decision to commit when the runner uses {@link ToolApprovalOptions.commitInHandler}. */
+  appliedApproval?: AppliedToolAction;
 }
 
 /** The resource a call acts on, built from stored records, with its term's state if it has one. */
@@ -227,6 +236,11 @@ export type SchoolToolOutcome =
 export interface ToolApprovalOptions {
   /** Where queued actions are kept. */
   store: ToolApprovalStore;
+  /**
+   * The handler commits the verified decision and its domain writes in the same transaction.
+   * It must compare-and-set the action from pending to applied and throw if it changed.
+   */
+  commitInHandler?: boolean;
   /** How long a queued action stays approvable. Defaults to {@link DEFAULT_APPROVAL_TTL_MS}. */
   ttlMs?: number;
   /** The clock. Defaults to the system clock. */
@@ -328,7 +342,7 @@ export class SchoolToolRunner {
     this.#engine = options.engine;
     this.#approvals = options.approvals === undefined
       ? undefined
-      : { ttlMs: DEFAULT_APPROVAL_TTL_MS, now: () => new Date(), ...options.approvals };
+      : { ttlMs: DEFAULT_APPROVAL_TTL_MS, now: () => new Date(), commitInHandler: false, ...options.approvals };
     this.#overlay = options.overlay;
     this.#mandates = options.mandates;
     this.#audit = options.audit;
@@ -559,27 +573,31 @@ export class SchoolToolRunner {
     }
 
     const approvals = this.#queue();
-    const claimed = { ...action, state: "claimed" as const };
-    if (!(await approvals.store.transition(action.id, "pending", claimed))) {
+    const applyingState = approvals.commitInHandler ? "pending" : "claimed";
+    if (applyingState === "claimed" && !(await approvals.store.transition(action.id, "pending", { ...action, state: "claimed" }))) {
       return await this.#settled(action.id, correlationId);
     }
+    const applied = (): AppliedToolAction => ({
+      ...action, state: "applied", decidedBy: session.principal.principalId, decidedAt: approvals.now().toISOString(),
+    });
     let value: unknown;
     try {
-      value = await tool.handler(input, context);
+      value = await tool.handler(input, approvals.commitInHandler ? { ...context, appliedApproval: applied() } : context);
     } catch (error) {
       // As in gatekeeper-kit, a handler that throws is retryable: the action waits again, unless
       // the recheck says it can no longer be made here at all.
       const settled = (await this.#recheckRefusal(tool, input, context)) === undefined
         ? action
         : { ...action, state: "declined" as const, decidedAt: approvals.now().toISOString(), declineReason: "The change can no longer be made here." };
-      await approvals.store.transition(action.id, "claimed", settled);
+      if (!(await approvals.store.transition(action.id, applyingState, settled)) && approvals.commitInHandler) {
+        return await this.#settled(action.id, correlationId);
+      }
       const stillPending = settled === action ? { stillPending: true as const } : {};
       if (error instanceof EducateOsError) return { status: "error", error: { ...error.toBody(), correlationId }, ...stillPending };
       console.error("approved school tool failed", { tool: tool.name, correlationId, error });
       return { ...failure("unavailable", "The change could not be applied. It is still waiting for a decision.", correlationId), ...stillPending };
     }
-    const applied: PendingToolAction = { ...action, state: "applied", decidedBy: session.principal.principalId, decidedAt: approvals.now().toISOString() };
-    await approvals.store.transition(action.id, "claimed", applied);
+    if (applyingState === "claimed") await approvals.store.transition(action.id, "claimed", applied());
     return { status: "applied", approvalId: action.id, value, correlationId };
   }
 

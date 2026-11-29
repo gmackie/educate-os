@@ -6,6 +6,7 @@ import {
   csvField,
   DEFAULT_GRADEBOOK_SETTINGS,
   gradebookCsv,
+  GradebookRow,
   GradebookSettings,
   GradeScale,
   letterFor,
@@ -95,6 +96,18 @@ describe("gradebook columns", () => {
 });
 
 describe("gradebook cells", () => {
+  it("preserves an approved tool score whose percentage cannot be represented", () => {
+    const { submissionId: _id, submissionDigest: _digest, ...fields } = grade("tool", AMARA, 1, Number.MIN_VALUE);
+    const toolGrade: OfficialGradeVersion = {
+      ...fields,
+      lti: { lineItemId: "lli_ABCDEFGHIJKLMNOPQRSTUV", title: "Tool grade", correlationId: "tool-score", scoreTimestamp: "2026-10-01T00:00:00.000Z" },
+    };
+    const result = computeGradebook(input({ assignments: [], versions: [toolGrade] }));
+    const row = GradebookRow.parse(rowOf(result, AMARA));
+    expect(row.cells[0]).toMatchObject({ score: { points: 1, maxPoints: Number.MIN_VALUE }, percent: null });
+    expect(row.totals.final).toBeNull();
+  });
+
   it("show only the latest official version of each grade", () => {
     const result = computeGradebook(input({ versions: [grade("hw1", AMARA, 4, 10, 1), grade("hw1", AMARA, 9, 10, 2)] }));
     expect(rowOf(result, AMARA).cells[0]).toStrictEqual({ assignmentId: id("hw1"), score: { points: 9, maxPoints: 10 }, version: 2, percent: 90, counted: true, dropped: false });

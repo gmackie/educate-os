@@ -79,7 +79,7 @@ export type GradeSummary = {
     totals?: { final: number | null; letter: string | null };
     cells?: { assignmentId: string; score?: { points: number; maxPoints: number }; percent: number | null; dropped?: boolean }[];
   };
-  columns?: { assignmentId: string; title: string; dueAt: string }[];
+  columns?: { assignmentId: string; title: string; dueAt?: string; source?: 'lti' }[];
 };
 export type Announcement = {
   announcement: { id: string; title: string; body: string; publishAt: string; offeringId: string };
@@ -104,6 +104,8 @@ export type GuardianCourse = ClassItem & {
     /** Older districts leave it out. */
     feedback?: GuardianFeedback[];
   }[];
+  /** Official grades for work graded by an LTI tool. */
+  toolGrades?: { assignmentId: string; title: string; score: { points: number; maxPoints: number }; approvedAt: string }[];
   /** Bare announcements here, unlike the student routes' `{ announcement, courseLabel }`. */
   announcements?: Announcement['announcement'][];
 };

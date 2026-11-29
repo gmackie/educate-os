@@ -21,10 +21,9 @@ import { GuidanceRecord, guidanceConflict, type GuidanceStore } from "./guidance
 // it needs structurally and imports nothing from `cloudflare:workers`, so it compiles and tests
 // under the web-standard surface (ADR-0009) and the Worker chooses its own Durable Object class.
 //
-// Each store keeps its own tables (all prefixed, so none collide) and makes each of its writes in
-// one `transactionSync`. No transaction spans two stores: an operation that writes two of them
-// (a submission writes artifact records and then assessment records) commits each in turn, as it
-// does over the in-memory stores. See `DistrictObject` in `@educateos/district-worker`.
+// Each store keeps its own tables (all prefixed, so none collide) and writes in a
+// `transactionSync`. Most operations commit each store in turn. An LTI grade and its AGS result
+// share the assessment transaction so the two views of the approved score change together.
 //
 // Nothing here uses D1 or R2: the hosted deploy service does not yet accept the placeholders a
 // service Worker's D1 database or R2 bucket would need (SCHO-138), so revision content that would

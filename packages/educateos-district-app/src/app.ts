@@ -404,6 +404,8 @@ export interface DistrictApp {
    * records, instead of reading LMS-lite's stores. Lookups only; callers authorize first.
    */
   readonly lms: LmsProvider;
+  /** Publishes a verified LTI approval through the district's official-grade store. Internal only. */
+  readonly recordApprovedLtiGrades: AssessmentService["recordApprovedLtiGrades"];
   /** The communication jobs (SCHO-189). Not on the `/api` surface. */
   readonly communication: CommunicationJobs;
   /** The roster sync job (SCHO-203). Not on the `/api` surface. */
@@ -2920,6 +2922,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     catalog,
     stores,
     lms,
+    recordApprovedLtiGrades: (grades, writeResult) => systemAssessment(jobDecider).recordApprovedLtiGrades(grades, writeResult),
     communication: {
       runNotificationJob: async () => communicationFor(jobDecider).runNotificationJob(await notificationScreen()),
       runWeeklyDigest: () => familyDigest(communicationFor(jobDecider)).runWeeklyJob(),

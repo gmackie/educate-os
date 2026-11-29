@@ -12,13 +12,18 @@ import { env, evictDurableObject, runInDurableObject, SELF } from "cloudflare:te
 import { importJWK, SignJWT, type JWK } from "jose";
 import { describe, expect, it } from "vitest";
 import { NORTHFIELD } from "@educateos/fixtures";
+import { OfferingId, PrincipalId } from "@educateos/contracts";
 import { FakeLtiTool, LTI_SCOPES, PlatformKeyRing, type FakeLtiToolScore } from "@educateos/provider-fakes";
+import { PLATFORM_AGS_COLLECTIONS, TablePlatformAgsStore, TablePlatformScoreApprovalStore } from "@educateos/lti-district";
+import { DurableObjectRecordTable, LTI_RECORDS_TABLE } from "@educateos/lti-district/durable-object";
+import { PlatformLineItemId } from "@educateos/lti";
 import { POLICY_AUDIT_TABLE } from "@educateos/policy/durable-object-audit-sink";
 import { startDistrict } from "../src/district.ts";
 import { ACCESS_AUDIENCE, ACCESS_AUDIENCES, ACCESS_ISSUER, LTI_TOOL_ORIGIN, PLATFORM_TOOL_JWKS_URL, TEST_CONFIG } from "./fixtures.ts";
 
 const ADMIN = "prn_nf-district-admin";
 const AMARA = "prn_nf-student-amara";
+const DMITRI = "prn_nf-student-dmitri";
 const MORGAN = "prn_nf-morgan-lee";
 const RIVERA = "prn_nf-teacher-rivera";
 const OFFERING = "off_nf-bio-fall-p2";
@@ -125,12 +130,12 @@ function score(userId: string, scoreGiven: number, overrides: Partial<FakeLtiToo
 }
 
 /** A tool, deployed with AGS, with a line item for the resource link Amara launched from. */
-async function withLineItem() {
+async function withLineItem(label = "Cell structure quiz") {
   const { tool, deploymentId } = await deployedTool();
   const learner = await launch(tool, AMARA, deploymentId);
   const token = await tool.serviceToken(AGS_SCOPES);
   const created = await tool.createLineItem(learner.ags!.lineitems!, token, {
-    label: "Cell structure quiz",
+    label,
     scoreMaximum: 10,
     resourceLinkId: (learner.claims[RESOURCE_LINK] as { id: string }).id,
   });
@@ -190,6 +195,8 @@ describe("the district's LTI Platform Assignment and Grade Services", () => {
     expect(posted.headers.get("cache-control")).toBe("no-store");
     // Pending is not a result.
     expect(await results(tool, lineItem, token)).toEqual([]);
+    expect((await api(AMARA, "GET", `/api/student/offerings/${OFFERING}/grade-summary`)).body.columns)
+      .not.toContainEqual(expect.objectContaining({ title: "Cell structure quiz" }));
 
     await evictDurableObject(district());
     const queue = await api(MORGAN, "GET", "/api/lti/platform-scores");
@@ -214,6 +221,28 @@ describe("the district's LTI Platform Assignment and Grade Services", () => {
     expect(approved).toEqual({ status: 200, body: { status: "applied" } });
     expect((await api(MORGAN, "POST", `/api/lti/platform-scores/${pending.approvalId}/approve`, {})).body).toEqual({ status: "already-applied" });
 
+    const gradebook = await api(MORGAN, "GET", `/api/teacher/offerings/${OFFERING}/gradebook`);
+    expect(gradebook.status).toBe(200);
+    const column = gradebook.body.columns.find((entry: { title: string }) => entry.title === "Cell structure quiz");
+    expect(column).toMatchObject({ offeringId: OFFERING, pointsPossible: 10 });
+    expect(gradebook.body.rows).toContainEqual(expect.objectContaining({
+      studentPrincipalId: AMARA,
+      cells: expect.arrayContaining([expect.objectContaining({
+        assignmentId: column.assignmentId, score: { points: 8, maxPoints: 10 }, version: 1,
+      })]),
+    }));
+    const learner = await api(AMARA, "GET", `/api/student/assignments/${column.assignmentId}/grades`);
+    expect(learner).toMatchObject({ status: 200, body: [{
+      version: 1, score: { points: 8, maxPoints: 10 }, approval: { approvedBy: MORGAN },
+    }] });
+    const summary = await api(AMARA, "GET", `/api/student/offerings/${OFFERING}/grade-summary`);
+    expect(summary.body.row.cells).toContainEqual(expect.objectContaining({
+      assignmentId: column.assignmentId, score: { points: 8, maxPoints: 10 },
+    }));
+    const classmate = await api(DMITRI, "GET", `/api/student/offerings/${OFFERING}/grade-summary`);
+    expect(classmate.status).toBe(200);
+    expect(classmate.body.columns).not.toContainEqual(expect.objectContaining({ assignmentId: column.assignmentId }));
+
     expect(await results(tool, lineItem, token)).toEqual([{
       id: `${lineItem}/results?user_id=${encodeURIComponent(amara)}`,
       scoreOf: lineItem,
@@ -224,6 +253,89 @@ describe("the district's LTI Platform Assignment and Grade Services", () => {
     }]);
     // A line item with an official result stays.
     expect((await fetchWorker(lineItem, { method: "DELETE", headers: { authorization: `Bearer ${token}` } })).status).toBe(409);
+  });
+
+  it("rolls back both records if finalizing the teacher decision fails and lets the teacher retry", async () => {
+    const label = "Retryable lab";
+    const { tool, token, lineItem, amara } = await withLineItem(label);
+    expect((await tool.postScore(lineItem, token, score(amara, 8))).status).toBe(204);
+    const { scores } = (await api(MORGAN, "GET", "/api/lti/platform-scores")).body;
+    const pending = scores.find((entry: { lineItem: { id: string } }) => lineItem.endsWith(entry.lineItem.id));
+    const approve = () => api(MORGAN, "POST", `/api/lti/platform-scores/${pending.approvalId}/approve`, { digest: pending.digest });
+
+    await runInDurableObject(district(), (_instance, ctx) => {
+      ctx.storage.sql.exec(`
+        CREATE TRIGGER fail_lti_score_approval BEFORE UPDATE ON ${LTI_RECORDS_TABLE}
+        WHEN NEW.collection = '${PLATFORM_AGS_COLLECTIONS.approvals}' AND json_extract(NEW.value_json, '$.action.state') = 'applied'
+        BEGIN SELECT RAISE(ABORT, 'approval store unavailable'); END
+      `);
+    });
+    try {
+      expect((await approve()).status).toBe(503);
+      expect(await results(tool, lineItem, token)).toEqual([]);
+      expect((await api(MORGAN, "GET", `/api/teacher/offerings/${OFFERING}/gradebook`)).body.columns)
+        .not.toContainEqual(expect.objectContaining({ title: label }));
+      expect((await api(MORGAN, "GET", "/api/lti/platform-scores")).body.scores).toContainEqual(pending);
+    } finally {
+      await runInDurableObject(district(), (_instance, ctx) => {
+        ctx.storage.sql.exec("DROP TRIGGER fail_lti_score_approval");
+      });
+    }
+    const concurrent = await Promise.all([approve(), approve()]);
+    expect(concurrent.map(({ body }) => body.status).toSorted()).toEqual(["already-applied", "applied"]);
+    expect(await results(tool, lineItem, token)).toMatchObject([{ resultScore: 8 }]);
+  });
+
+  it("recovers a previously approved result with its original teacher and timestamp after restart", async () => {
+    const label = "Previously approved lab";
+    const { tool, token, lineItem, amara } = await withLineItem(label);
+    const prior = score(amara, 9);
+    expect((await tool.postScore(lineItem, token, prior)).status).toBe(204);
+    const { scores } = (await api(MORGAN, "GET", "/api/lti/platform-scores")).body;
+    const pending = scores.find((entry: { lineItem: { id: string } }) => lineItem.endsWith(entry.lineItem.id));
+    const lineItemId = PlatformLineItemId.parse(pending.lineItem.id);
+    const decidedAt = "2026-11-05T12:30:00.000Z";
+    await runInDurableObject(district(), async (_instance, ctx) => {
+      const table = new DurableObjectRecordTable(ctx.storage);
+      table.delete(PLATFORM_AGS_COLLECTIONS.migrations, "gradebook-v1");
+      const store = new TablePlatformAgsStore(table);
+      const approvals = new TablePlatformScoreApprovalStore(table);
+      const action = (await approvals.get(pending.approvalId))!;
+      store.recordResult({
+        lineItemId, offeringId: OfferingId.parse(OFFERING), studentId: PrincipalId.parse(AMARA),
+        scoreGiven: 9, scoreMaximum: 10, timestamp: prior.timestamp, correlationId: action.correlationId,
+      }, 1);
+      await approvals.transition(action.id, "pending", {
+        ...action, state: "applied", decidedBy: PrincipalId.parse(MORGAN), decidedAt,
+      });
+    });
+    await evictDurableObject(district());
+    const gradebook = (await api(MORGAN, "GET", `/api/teacher/offerings/${OFFERING}/gradebook`)).body;
+    const column = gradebook.columns.find((entry: { title: string }) => entry.title === label);
+    expect(column).toBeDefined();
+    const learner = await api(AMARA, "GET", `/api/student/assignments/${column.assignmentId}/grades`);
+    expect(learner).toMatchObject({ status: 200, body: [{
+      version: 1, score: { points: 9, maxPoints: 10 }, approval: { approvedBy: MORGAN, approvedAt: decidedAt },
+    }] });
+    const stale = score(amara, 8);
+    const regrade = score(amara, 12);
+    expect((await tool.postScore(lineItem, token, stale)).status).toBe(204);
+    expect((await tool.postScore(lineItem, token, regrade)).status).toBe(204);
+    const { scores: review } = (await api(MORGAN, "GET", "/api/lti/platform-scores")).body;
+    const decide = (timestamp: string) => {
+      const action = review.find((entry: { timestamp: string }) => entry.timestamp === timestamp);
+      return api(MORGAN, "POST", `/api/lti/platform-scores/${action.approvalId}/approve`, { digest: action.digest });
+    };
+    expect(await decide(regrade.timestamp)).toMatchObject({ status: 200, body: { status: "applied" } });
+    expect((await decide(stale.timestamp)).status).toBe(409);
+    expect(await results(tool, lineItem, token)).toMatchObject([{ resultScore: 12, resultMaximum: 10 }]);
+    await evictDurableObject(district());
+    expect(await api(AMARA, "GET", `/api/student/assignments/${column.assignmentId}/grades`)).toMatchObject({
+      status: 200, body: [
+        { version: 1, score: { points: 9, maxPoints: 10 }, approval: { approvedAt: decidedAt } },
+        { version: 2, score: { points: 12, maxPoints: 10 }, approval: { approvedBy: MORGAN } },
+      ],
+    });
   });
 
   it("decides each call as the tool through its deployment, and keeps working after its administrator leaves", async () => {
@@ -247,13 +359,16 @@ describe("the district's LTI Platform Assignment and Grade Services", () => {
   });
 
   it("leaves nothing official when the teacher declines a score", async () => {
-    const { tool, token, lineItem, amara } = await withLineItem();
+    const label = "Declined lab";
+    const { tool, token, lineItem, amara } = await withLineItem(label);
     expect((await tool.postScore(lineItem, token, score(amara, 3))).status).toBe(204);
     const pending = (await api(MORGAN, "GET", "/api/lti/platform-scores")).body.scores.find((s: { lineItem: { id: string } }) => lineItem.endsWith(s.lineItem.id));
     expect((await api(MORGAN, "POST", `/api/lti/platform-scores/${pending.approvalId}/decline`, {})).status).toBe(400);
     expect((await api(MORGAN, "POST", `/api/lti/platform-scores/${pending.approvalId}/decline`, { reason: "Retake scheduled." })).body).toEqual({ status: "declined" });
     expect((await api(MORGAN, "POST", `/api/lti/platform-scores/${pending.approvalId}/approve`, {})).status).toBe(409);
     expect(await results(tool, lineItem, token)).toEqual([]);
+    expect((await api(MORGAN, "GET", `/api/teacher/offerings/${OFFERING}/gradebook`)).body.columns)
+      .not.toContainEqual(expect.objectContaining({ title: label }));
     expect((await api(MORGAN, "GET", "/api/lti/platform-scores")).body.scores.some((s: { approvalId: string }) => s.approvalId === pending.approvalId)).toBe(false);
   });
 

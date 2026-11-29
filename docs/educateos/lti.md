@@ -899,12 +899,21 @@ At approval the runner re-decides the tool's call as the tool, so a score whose 
 was revoked, or whose deployment lost `agsScores`, is declined by the policy; it resolves the target
 again and declines it if the line item has changed since (another revision) or is gone; the score tool's recheck declines
 it if the deployment no longer allows `agsScores`, the learner left the offering, or a later score
-is already official. An approved score is the learner's official result for the line item
-(`PlatformAgsResult` in `lti.platform-ags-result`, versioned, with the queued call's correlation
-ID). These results are the platform's own record of the tool's column: they do not yet appear in
-the EducateOS gradebook, whose official grades (`OfficialGradeVersion`) belong to a submission,
-and `TableGradeColumnStore` binds a column to an EducateOS assignment for passback the other way.
-Bringing approved results into the EducateOS gradebook is follow-up SCHO-315.
+is already official. Teachers can review and decide these scores in Teacher Studio under
+**AI & MCP access** or in a class's **Learning Tools** view. The approval commits the queue
+decision, the versioned AGS result, and the learner's official grade together. Pending and
+declined scores create no official gradebook entries.
+
+Each line item gets a stable column in its offering's gradebook after its first approval. Grades
+in that column carry the LTI line item, score timestamp and approval correlation ID as their
+provenance. They preserve the score's original point scale, including extra credit. A later
+approved score appends a version to the same column for the learner. Teacher gradebooks, CSV
+exports and learner grade summaries use those versions. Family class views show approved tool
+grades when the guardian's relationship permits reading official grades in the offering.
+
+On upgrade, the district imports the latest historical AGS result for each learner and line item
+when the result matches an applied teacher approval. It retains that teacher and decision time.
+Historical superseded results are outside the import unless the gradebook already holds a version.
 
 **Logs** (`educateos.lti.platform`) record line items listed, created, replaced and removed, scores
 queued or recorded as progress, results read (with a count), decisions, and refusals with their

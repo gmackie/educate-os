@@ -343,6 +343,12 @@ export const GradeScore = z.strictObject({
 /** A grade score. */
 export type GradeScore = z.infer<typeof GradeScore>;
 
+/** The recorded score a gradebook displays. An LTI tool can award extra credit. */
+export const RecordedGradeScore = z.strictObject({
+  points: z.number().nonnegative().max(1_000_000),
+  maxPoints: z.number().positive().max(1_000_000),
+});
+
 /** A teacher's refusal of a grade proposal, with their reason. */
 export const GradeProposalDecline = z.strictObject({
   declinedBy: PrincipalId,
@@ -410,23 +416,41 @@ export function isPendingProposal(proposal: GradeProposal): boolean {
  *   version approved. No agent, tool, evaluator or AI suggestion can produce one.
  * - `proposal` is present when the teacher approved a {@link GradeProposal} rather than entering
  *   the grade themselves; it names who proposed it and through which channel.
- * - `submissionId` and `submissionDigest` name the exact work the grade is for.
+ * - A submission grade names the exact work by ID and digest. An LTI grade identifies the
+ *   approved score and line item.
  */
-export const OfficialGradeVersion = z.strictObject({
+const gradeVersionFields = {
   format: recordFormat("official-grade.v1"),
   districtId: DistrictId,
   offeringId: OfferingId,
   assignmentId: AssignmentId,
   studentPrincipalId: PrincipalId,
-  submissionId: SubmissionId,
-  submissionDigest: ContentDigest,
   version: z.int().positive(),
-  score: GradeScore,
   approval: z.strictObject({
     approvedBy: PrincipalId,
     approvedAt: z.iso.datetime(),
     channel: z.literal("http"),
   }),
+};
+
+/** Provenance and column details for a score approved through LTI Assignment and Grade Services. */
+export const LtiGradeSource = z.strictObject({
+  lineItemId: z.string().regex(/^lli_[A-Za-z0-9_-]{22}$/),
+  title: z.string().min(1).max(255),
+  /** The line item's end date, when the tool supplies one. */
+  dueAt: z.iso.datetime({ offset: true }).optional(),
+  correlationId: z.string().min(1).max(128),
+  scoreTimestamp: z.iso.datetime({ offset: true }),
+});
+/** An approved score's LTI provenance. */
+export type LtiGradeSource = z.infer<typeof LtiGradeSource>;
+
+const submissionGrade = z.strictObject({
+  ...gradeVersionFields,
+  submissionId: SubmissionId,
+  submissionDigest: ContentDigest,
+  score: GradeScore,
+  lti: z.never().optional(),
   proposal: z.strictObject({
     proposalId: GradeProposalId,
     proposedBy: PrincipalId,
@@ -434,8 +458,24 @@ export const OfficialGradeVersion = z.strictObject({
     proposedAt: z.iso.datetime(),
   }).optional(),
 });
+/** One official version of a grade recorded from an LTI tool score. */
+export const OfficialLtiGradeVersion = z.strictObject({
+  ...gradeVersionFields,
+  score: RecordedGradeScore,
+  lti: LtiGradeSource,
+  submissionId: z.never().optional(),
+  submissionDigest: z.never().optional(),
+  proposal: z.never().optional(),
+});
+/** An official LTI grade version. */
+export type OfficialLtiGradeVersion = z.infer<typeof OfficialLtiGradeVersion>;
+
+/** One teacher-approved official grade version. */
+export const OfficialGradeVersion = z.union([submissionGrade, OfficialLtiGradeVersion]);
 /** An official grade version. */
 export type OfficialGradeVersion = z.infer<typeof OfficialGradeVersion>;
+/** The district-owned data needed to publish a verified LTI score approval. */
+export type ApprovedLtiGrade = Pick<OfficialLtiGradeVersion, "offeringId" | "studentPrincipalId" | "score" | "approval" | "lti">;
 
 /** Everything the assessment service stores for one district. */
 export const AssessmentState = z.strictObject({

@@ -10,6 +10,8 @@ import { Problem } from "../Problem.tsx";
 import { describeProblem } from "../errorMessage.ts";
 import { routeHref } from "../route.ts";
 import { useLoad } from "../useLoad.ts";
+import { useLtiPlatform } from "../tools/ltiPlatform.tsx";
+import { ToolScoreQueue } from "../tools/ToolScoreQueue.tsx";
 import { RevokeMandatePanel } from "./RevokeMandatePanel.tsx";
 
 const errorMessage = (error: unknown): string => {
@@ -33,6 +35,7 @@ export const TeacherMcpPage = ({ approvalId }: { approvalId?: string }) => {
   const client = useDistrictApi();
   const announce = useAnnounce();
   const overview = useLoad("teacher-mcp", (c) => c.call("teacher.mcpOverview"));
+  const lti = useLtiPlatform();
   const [label, setLabel] = useState("");
   const [scopeIdx, setScopeIdx] = useState(0);
   const [access, setAccess] = useState<"read-only" | "read-write">("read-write");
@@ -227,6 +230,8 @@ export const TeacherMcpPage = ({ approvalId }: { approvalId?: string }) => {
                 ))
               )}
             </section>
+
+            {lti !== undefined && <ToolScoreQueue lti={lti} />}
 
             <section aria-labelledby="teacher-mcp-tokens" className="flex flex-col gap-3">
               <div className="flex items-center gap-2">

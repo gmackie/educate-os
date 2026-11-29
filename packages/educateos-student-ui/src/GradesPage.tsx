@@ -16,7 +16,6 @@ import { PageHeading } from "./PageHeading.tsx";
 interface GradeRow {
   assignmentId: string;
   title: string;
-  dueAt: string;
   /** Where the work is opened, or `undefined` for work with no screen here. */
   href: string | undefined;
   grade: OfficialGrade | undefined;
@@ -59,13 +58,15 @@ const loadCourse = async (api: DistrictApiClient, offeringId: string, title: str
     const quiz = quizzes.find((q) => q.assignmentId === assignmentId);
     return quiz === undefined ? undefined : quizPath(offeringId, quiz.id);
   };
-  const columns = summary?.columns ?? activities.map(({ assignment }) => ({ assignmentId: assignment.id, title: assignment.title, dueAt: assignment.dueAt }));
+  const columns = summary?.columns ?? activities
+    .toSorted((a, b) => a.assignment.dueAt.localeCompare(b.assignment.dueAt))
+    .map(({ assignment }) => ({ assignmentId: assignment.id, title: assignment.title }));
   const markers = new Map(summary?.row.cells.map((cell) => [cell.assignmentId, cell.marker]));
-  const rows = await Promise.all(columns.map(async ({ assignmentId, title: workTitle, dueAt }) => {
+  const rows = await Promise.all(columns.map(async ({ assignmentId, title: workTitle }) => {
     const versions = await api.call("student.officialGrades", { params: { assignmentId } });
-    return { assignmentId, title: workTitle, dueAt, href: hrefOf(assignmentId), grade: versions.at(-1), marker: markers.get(assignmentId) };
+    return { assignmentId, title: workTitle, href: hrefOf(assignmentId), grade: versions.at(-1), marker: markers.get(assignmentId) };
   }));
-  return { offeringId, title, past, display, summary, rows: rows.toSorted((a, b) => a.dueAt.localeCompare(b.dueAt)) };
+  return { offeringId, title, past, display, summary, rows };
 };
 
 /**

@@ -38,6 +38,7 @@ import {
   isPendingProposal,
   NewAssignment,
   Suggester,
+  type ApprovedLtiGrade,
   type AssessmentState,
   type CriterionScore,
   type FeedbackComment,
@@ -47,6 +48,7 @@ import {
   type FeedbackState,
   type GradeProposal,
   type OfficialGradeVersion,
+  OfficialLtiGradeVersion,
   type StarterMaterial,
   type SubmissionItem,
   type SubmissionReceipt,
@@ -687,6 +689,49 @@ export class AssessmentService {
   // Official grades
 
   /**
+   * Records a score the LTI approval service has verified and approved. The gradebook and AGS
+   * result commit together. Historical results may be imported with their original approval.
+   */
+  async recordApprovedLtiGrades(inputs: readonly ApprovedLtiGrade[], writeResult?: () => undefined): Promise<void> {
+    return this.#mutate(async ({ state, snapshot }) => {
+      const latest = new Map<string, OfficialLtiGradeVersion>();
+      for (const version of state.gradeVersions) {
+        if (version.lti !== undefined) latest.set(ltiGradeKey(version), version);
+      }
+      const offerings = new Map(snapshot.offerings.map((offering) => [offering.id, offering]));
+      const additions: OfficialLtiGradeVersion[] = [];
+      for (const input of inputs) {
+        const source = input.lti;
+        // Encode the case-sensitive line item ID in the lowercase assignment ID alphabet.
+        const encoded = Array.from(source.lineItemId.slice(4), (char) => char.charCodeAt(0).toString(16)).join("");
+        const assignmentId = parse(AssignmentId, `asg_lti-${encoded}`);
+        const offering = offerings.get(input.offeringId);
+        if (offering === undefined) {
+          if (writeResult === undefined) continue;
+          throw notFound("offering", input.offeringId);
+        }
+        const key = ltiGradeKey(input);
+        const previous = latest.get(key);
+        if (previous !== undefined && Date.parse(previous.lti.scoreTimestamp) >= Date.parse(source.scoreTimestamp)) {
+          if (writeResult === undefined) continue;
+          throw new EducateOsError("conflict", "A score with this or a later timestamp is already official.");
+        }
+        const grade = OfficialLtiGradeVersion.parse({
+          ...input,
+          assignmentId,
+          districtId: offering.districtId,
+          format: "educateos.official-grade.v1",
+          version: (previous?.version ?? 0) + 1,
+        });
+        latest.set(key, grade);
+        additions.push(grade);
+      }
+      if (additions.length === 0) return { result: undefined };
+      return { next: { ...state, gradeVersions: [...state.gradeVersions, ...additions] }, result: undefined };
+    }, writeResult);
+  }
+
+  /**
    * Records an official grade for a submission. A teacher of the offering acting directly through
    * the EducateOS UI or API makes it official at once, as the next version. Any other write the
    * policy engine sends for review, including a teacher's own write through an agent or tool,
@@ -822,10 +867,30 @@ export class AssessmentService {
     const studentId = parse(PrincipalId, rawStudentId);
     const loaded = await this.#load();
     const decisions = this.#decisions(caller);
-    const assignment = await this.#visibleAssignment(decisions, loaded, assignmentId, { recordsOf: studentId });
-    const target = gradeTarget(this.#offering(loaded.snapshot, assignment.offeringId), { assignmentId, studentPrincipalId: studentId });
+    const ltiGrade = loaded.state.gradeVersions.find((version) =>
+      sameGrade(version, { assignmentId, studentPrincipalId: studentId }) && version.lti !== undefined);
+    const offeringId = ltiGrade?.offeringId ?? (await this.#visibleAssignment(decisions, loaded, assignmentId, { recordsOf: studentId })).offeringId;
+    const target = gradeTarget(this.#offering(loaded.snapshot, offeringId), { assignmentId, studentPrincipalId: studentId });
     if (!(await decisions.allows("read", target))) throw notFound("grade", assignmentId);
     return loaded.state.gradeVersions.filter((v) => v.assignmentId === assignmentId && v.studentPrincipalId === studentId);
+  }
+
+  /** The learner's latest tool grade in each column they and the caller are allowed to share. */
+  async officialLtiGrades(caller: Caller, offeringId: OfferingId, studentId: PrincipalId) {
+    const { state, snapshot } = await this.#load();
+    const at = this.#offering(snapshot, offeringId);
+    const decisions = this.#decisions(caller);
+    const latest = new Map<AssignmentId, OfficialLtiGradeVersion>();
+    for (const version of state.gradeVersions) {
+      if (version.lti !== undefined && version.offeringId === offeringId && version.studentPrincipalId === studentId) {
+        latest.set(version.assignmentId, version);
+      }
+    }
+    const visible = [];
+    for (const version of latest.values()) {
+      if (await decisions.allows("read", gradeTarget(at, version))) visible.push(version);
+    }
+    return visible;
   }
 
   // Internals
@@ -910,13 +975,13 @@ export class AssessmentService {
   }
 
   /** Runs `change` against fresh state and commits what it returns, retrying when a concurrent write wins. */
-  async #mutate<T>(change: (loaded: Loaded) => Promise<Mutation<T>>): Promise<T> {
+  async #mutate<T>(change: (loaded: Loaded) => Promise<Mutation<T>>, writeResult?: () => undefined): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       const [{ state, version }, { snapshot }] = await Promise.all([this.#records.load(), this.#directory.load()]);
       const { next, result } = await change({ state, snapshot });
       if (next === undefined) return result;
       try {
-        await this.#records.commit(next, version);
+        await this.#records.commit(next, version, writeResult);
         return result;
       } catch (error) {
         if (!(error instanceof EducateOsError && error.code === "conflict") || attempt >= COMMIT_ATTEMPTS) throw error;
@@ -1061,6 +1126,10 @@ function withFeedback(state: AssessmentState, feedback: FeedbackRecord): Assessm
 
 function sameGrade(version: OfficialGradeVersion, submission: Pick<SubmissionSnapshot, "assignmentId" | "studentPrincipalId">): boolean {
   return version.assignmentId === submission.assignmentId && version.studentPrincipalId === submission.studentPrincipalId;
+}
+
+function ltiGradeKey(grade: Pick<OfficialLtiGradeVersion, "lti" | "studentPrincipalId">): string {
+  return `${grade.lti.lineItemId}\u0000${grade.studentPrincipalId}`;
 }
 
 /**
