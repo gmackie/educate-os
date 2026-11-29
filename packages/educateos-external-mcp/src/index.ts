@@ -23,6 +23,7 @@ import { ATTEST_MANDATES_META_KEY, type SchoolToolOutcome, type SchoolToolRunner
 import { DPOP_AUTH_SCHEME, DPOP_HEADER, DPOP_NONCE_HEADER, DPOP_SIGNING_ALGORITHMS, DpopNonceError, DpopProofError } from "./dpop.ts";
 export * from "./auth.ts";
 export * from "./dpop.ts";
+export * from "./tool-scopes.ts";
 
 /** The protocol revisions served: 2026-07-28 (modern, stateless), and 2025-11-25 as the legacy profile. */
 export const MCP_PROTOCOL_VERSIONS = ["2026-07-28", "2025-11-25"] as const;
@@ -135,6 +136,12 @@ export function createSchoolMcpApi(options: {
   approvalUrl?: (approvalId: string) => string;
   /** At least 32 bytes of secret for sealing `requestState`; absent, no approval prompt is sent. */
   requestStateKey?: () => Promise<Uint8Array>;
+  /**
+   * Per-tool scopes (scopes.md), such as `toolScopeCheck`: whether a token with `scopes` may call
+   * `tool`. Given, a call whose verified OAuth grant fails it gets a `forbidden` outcome and never
+   * reaches the runner. A call with no grant (a personal token) is not checked.
+   */
+  toolScopes?: (tool: string, scopes: readonly string[]) => boolean;
 }) {
   let codec: Promise<RequestStateCodec<ApprovalState>> | undefined;
   /** The `requestState` codec, bound to the method and to who the bearer token acts for. */
@@ -203,6 +210,9 @@ export function createSchoolMcpApi(options: {
     server.setRequestHandler("tools/call", async (request, ctx) => {
       const call = Call.safeParse(request.params);
       if (!call.success) throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Invalid parameters");
+      if (grant !== undefined && options.toolScopes !== undefined && !options.toolScopes(call.data.name, grant.scopes)) {
+        return toolResult({ status: "error", error: { code: "forbidden", message: "The access token's scopes do not include this tool.", correlationId: crypto.randomUUID() } });
+      }
       const argumentsDigest = await digestOf(call.data.arguments);
       const state = ctx.mcpReq.requestState<ApprovalState | string>();
       if (state !== undefined) {

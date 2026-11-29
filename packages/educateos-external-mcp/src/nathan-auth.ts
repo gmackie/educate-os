@@ -13,7 +13,9 @@
 // - Resolves `(iss, sub)` through EducateOS's live directory (ADR-0003) and binds an IF-06
 //   delegation: intersects any explicit per-class delegation if present, otherwise derives a
 //   strictly bounded staff-only delegation ceiling from Nathan's verified scopes and live roster.
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+// - Accepts a DPoP-bound token (RFC 9449, `cnf.jkt`) as `DPoP` with a fresh proof by its key when
+//   `dpop` is configured, and refuses every unbound token under `senderBinding: "dpop"`.
+import { createRemoteJWKSet, decodeJwt, jwtVerify, type JWTVerifyGetKey } from "jose";
 import {
   DelegationId,
   EducateOsError,
@@ -33,6 +35,7 @@ import {
   type DelegationStore,
   type VerifiedClientGrant,
 } from "@educateos/policy";
+import { DPOP_AUTH_SCHEME, DpopProofError, verifyDpopProof, type DpopReplayCache } from "./dpop.ts";
 import type { McpAuthenticator, McpTokenPresentation } from "./index.ts";
 
 /** Default maximum lifetime for Nathan NATH-14 remote MCP access tokens (300 s). */
@@ -44,6 +47,7 @@ export const NATHAN_DEFAULT_MCP_SCOPES: readonly string[] = ["lms:read", "lms:dr
 
 const CLOCK_SKEW_SECONDS = 15;
 const CLIENT_ID_RE = /^[\x21-\x7e]{1,255}$/;
+const JKT_RE = /^[A-Za-z0-9_-]{43}$/;
 const MAX_CACHE_ENTRIES = 1_000;
 
 /** jose error codes that mean the token itself is unusable (401), not a Nathan/JWKS outage (503). */
@@ -107,6 +111,16 @@ export interface NathanMcpAuthorityOptions {
    * staff-only delegation capped by the person's live roster standing.
    */
   readonly requireExplicitDelegation?: boolean;
+  /**
+   * DPoP (RFC 9449). Given, a token with `cnf.jkt` is accepted when presented as `DPoP` with a
+   * fresh proof by that key, whose `jti` is claimed in `replay`. Absent, a bound token is refused.
+   */
+  readonly dpop?: { readonly replay: DpopReplayCache };
+  /**
+   * `dpop` refuses every token without `cnf.jkt`; `optional` (the default) also accepts Nathan's
+   * unbound bearer tokens. `dpop` needs {@link dpop}.
+   */
+  readonly senderBinding?: "dpop" | "optional";
   /** Live directory snapshot reader (read on every request). */
   readonly directory: () => Promise<DistrictDirectorySnapshot>;
   /** District IF-06 delegation store. */
@@ -188,6 +202,8 @@ export class NathanMcpAuthority implements McpAuthenticator {
   readonly #cacheSeconds: number;
   readonly #maxLifetimeSeconds: number;
   readonly #requireExplicitDelegation: boolean;
+  readonly #dpop: { readonly replay: DpopReplayCache } | undefined;
+  readonly #senderBinding: "dpop" | "optional";
   readonly #directory: () => Promise<DistrictDirectorySnapshot>;
   readonly #delegations: DelegationStore;
   readonly #fetch: typeof fetch;
@@ -214,13 +230,17 @@ export class NathanMcpAuthority implements McpAuthenticator {
     this.#cacheSeconds = Math.min(Math.max(0, options.cacheSeconds ?? NATHAN_GRANT_MAX_CACHE_SECONDS), NATHAN_GRANT_MAX_CACHE_SECONDS);
     this.#maxLifetimeSeconds = Math.min(Math.max(60, options.maxLifetimeSeconds ?? NATHAN_MCP_MAX_TOKEN_SECONDS), 600);
     this.#requireExplicitDelegation = options.requireExplicitDelegation === true;
+    this.#dpop = options.dpop;
+    this.#senderBinding = options.senderBinding ?? "optional";
+    if (this.#senderBinding === "dpop" && this.#dpop === undefined) throw new Error("Requiring DPoP needs a proof replay cache");
     this.#directory = options.directory;
     this.#delegations = options.delegations;
     this.#fetch = options.fetch ?? fetch.bind(globalThis);
     this.#now = options.now ?? Date.now;
   }
 
-  async #verifyJwtLocally(token: string): Promise<{ sub: string; clientId: string; grantId: string; scopes: string[]; exp: number }> {
+  /** Verifies the JWT itself. `bound`: it must carry `cnf.jkt`, returned as `jkt`; otherwise it must carry no `cnf`. */
+  async #verifyJwtLocally(token: string, bound = false): Promise<{ sub: string; clientId: string; grantId: string; scopes: string[]; exp: number; jkt?: string }> {
     let payload: Record<string, unknown>;
     try {
       const verified = await jwtVerify(token, this.#keys, {
@@ -241,7 +261,9 @@ export class NathanMcpAuthority implements McpAuthenticator {
     }
     const { sub, iat, exp, aud, scope, client_id: clientId, principal_kind: principalKind, nathan_grant: grantId, cnf } = payload;
     const nowSeconds = this.#now() / 1000;
+    const jkt = (cnf as { jkt?: unknown } | null | undefined)?.jkt;
     if (
+      (bound ? typeof jkt !== "string" || !JKT_RE.test(jkt) : cnf !== undefined) ||
       typeof sub !== "string" || sub === "" ||
       typeof iat !== "number" || typeof exp !== "number" ||
       iat > nowSeconds + CLOCK_SKEW_SECONDS ||
@@ -250,16 +272,15 @@ export class NathanMcpAuthority implements McpAuthenticator {
       typeof clientId !== "string" || !CLIENT_ID_RE.test(clientId) ||
       typeof scope !== "string" ||
       principalKind !== "agent" ||
-      typeof grantId !== "string" || grantId === "" ||
-      cnf !== undefined
+      typeof grantId !== "string" || grantId === ""
     ) {
       throw unauthenticated();
     }
     const scopes = scope.split(" ").filter(Boolean);
-    return { sub, clientId, grantId, scopes, exp };
+    return { sub, clientId, grantId, scopes, exp, ...(typeof jkt === "string" ? { jkt } : {}) };
   }
 
-  async #checkLiveGrant(token: string): Promise<NathanGrantStatus> {
+  async #checkLiveGrant(token: string, bound: boolean): Promise<NathanGrantStatus> {
     if (this.#binding !== undefined) {
       try {
         return await this.#binding.mcpGrant({ token, resource: this.#resource });
@@ -267,7 +288,7 @@ export class NathanMcpAuthority implements McpAuthenticator {
         throw unavailable();
       }
     }
-    const verified = await this.#verifyJwtLocally(token);
+    const verified = await this.#verifyJwtLocally(token, bound);
     if (this.#grantCheck === "jwt-only") {
       return {
         active: true,
@@ -309,25 +330,60 @@ export class NathanMcpAuthority implements McpAuthenticator {
   }
 
   async authenticate(token: string): Promise<VerifiedPrincipal & { delegationId: DelegationId }> {
-    return (await this.#authenticate(token)).principal;
+    return (await this.authenticateWithGrant(token)).principal;
   }
 
   /**
-   * As {@link authenticate}, with the live grant's client, scopes and expiry for binding an Attest
-   * mandate chain. Nathan tokens are bearer tokens (`cnf` is refused), so no holder key is proven.
+   * As {@link authenticate}, for a token presented as `presentation` (`Bearer` when absent), with
+   * the live grant's client, scopes and expiry, and for a DPoP-bound token the key its proof
+   * proved, for binding an Attest mandate chain. A bearer token's mandate delegate binds by
+   * `client_id` alone (ADR-0017).
+   *
+   * @throws DpopProofError for a bound token whose proof is missing or not accepted.
    */
   async authenticateWithGrant(token: string, presentation?: McpTokenPresentation): Promise<{ principal: VerifiedPrincipal & { delegationId: DelegationId }; grant?: VerifiedClientGrant }> {
-    // Nathan issues bearer tokens only, so a mandate's delegate binds by `client_id` alone (ADR-0017).
-    if (presentation?.scheme === "DPoP") throw new EducateOsError("unauthenticated", "The access token was not accepted.");
-    const { principal, status } = await this.#authenticate(token);
+    let keyThumbprint: string | undefined;
+    if (presentation?.scheme === DPOP_AUTH_SCHEME) {
+      if (this.#dpop === undefined) throw unauthenticated();
+      // The binding is read from the signature-verified token, whichever way the grant is checked.
+      const { jkt } = await this.#verifyJwtLocally(token, true);
+      if (presentation.proof === undefined) throw new DpopProofError();
+      keyThumbprint = await verifyDpopProof({
+        proof: presentation.proof,
+        method: presentation.method,
+        url: presentation.url,
+        accessToken: token,
+        jkt: jkt!,
+        replay: this.#dpop.replay,
+        now: this.#now(),
+      });
+    } else {
+      // RFC 9449 §7.1: a bound token is never accepted as `Bearer`. Reading `cnf` unverified only
+      // ever refuses; a token that does not decode is left to the grant check, which may be down (503).
+      let cnf: unknown;
+      try {
+        cnf = decodeJwt(token).cnf;
+      } catch {
+        cnf = undefined;
+      }
+      if (cnf !== undefined || this.#senderBinding === "dpop") throw unauthenticated();
+    }
+    const { principal, status } = await this.#authenticate(token, keyThumbprint !== undefined);
     if (status.exp === undefined) return { principal };
     return {
       principal,
-      grant: { issuer: this.issuer, clientId: status.clientId!, audience: this.#resource, scopes: [...status.scopes!], expiresAt: status.exp * 1000 },
+      grant: {
+        issuer: this.issuer,
+        clientId: status.clientId!,
+        audience: this.#resource,
+        scopes: [...status.scopes!],
+        expiresAt: status.exp * 1000,
+        ...(keyThumbprint === undefined ? {} : { keyThumbprint }),
+      },
     };
   }
 
-  async #authenticate(token: string): Promise<{ principal: VerifiedPrincipal & { delegationId: DelegationId }; status: NathanGrantStatus }> {
+  async #authenticate(token: string, bound: boolean): Promise<{ principal: VerifiedPrincipal & { delegationId: DelegationId }; status: NathanGrantStatus }> {
     const nowMs = this.#now();
     const cacheKey = await sha256Hex(token);
     let grant: NathanGrantStatus;
@@ -335,7 +391,7 @@ export class NathanMcpAuthority implements McpAuthenticator {
     if (hit !== undefined && hit.until > nowMs) {
       grant = hit.status;
     } else {
-      grant = await this.#checkLiveGrant(token);
+      grant = await this.#checkLiveGrant(token, bound);
       if (this.#cacheSeconds > 0) {
         const expMs = grant.exp !== undefined ? grant.exp * 1000 : nowMs + this.#cacheSeconds * 1000;
         const until = nowMs + Math.min(this.#cacheSeconds * 1000, Math.max(0, expMs - nowMs));
