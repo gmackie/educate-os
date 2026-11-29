@@ -56,7 +56,7 @@ async function delegate(principal = MORGAN) {
 async function token(principal: typeof MORGAN, clientId: string, claims: JWTPayload = {}) {
   const key = await importJWK(JSON.parse(env.TEST_MCP_ISSUER_PRIVATE_JWK) as JWK, "ES256");
   const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({ iss: MCP_ISSUER, sub: mcpSubject(principal.id), aud: RESOURCE, iat: now, exp: now + 300, client_id: clientId, scope: "mcp:tools", ...claims })
+  return new SignJWT({ iss: MCP_ISSUER, sub: mcpSubject(principal.id), aud: RESOURCE, iat: now, exp: now + 300, jti: crypto.randomUUID(), client_id: clientId, scope: "mcp:tools", ...claims })
     .setProtectedHeader({ alg: "ES256", typ: "at+jwt", kid: "test-mcp-key" }).sign(key);
 }
 
@@ -102,7 +102,8 @@ describe("the organization MCP endpoint (SCHO-174)", () => {
     for (const path of ["/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"]) {
       const response = await SELF.fetch(`${MCP_ORIGIN}${path}`);
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ resource: RESOURCE, authorization_servers: [MCP_ISSUER], scopes_supported: ["mcp:tools"], bearer_methods_supported: ["header"] });
+      expect(await response.json()).toEqual({ resource: RESOURCE, authorization_servers: [MCP_ISSUER], scopes_supported: ["mcp:tools"], bearer_methods_supported: ["header"],
+        dpop_signing_alg_values_supported: ["ES256"], dpop_bound_access_tokens_required: false });
     }
     const challenged = await post(undefined);
     expect(challenged.status).toBe(401);

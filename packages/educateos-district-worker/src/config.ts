@@ -86,6 +86,19 @@ export const ExternalDistrictMcpSettings = z.strictObject({
   allowDrafts: z.boolean().optional(),
   /** Exact browser origins allowed to call `/mcp`. Absent, only clients that send no Origin. */
   allowedOrigins: z.array(HttpsOrigin).max(30).optional(),
+  /**
+   * Absent or true, `/mcp` is a product resource under the delegated identity profile
+   * (`docs/educateos/product-contracts/identity.md`): every token must name this district in
+   * `district`, carry `jti` and an `act` naming its client, live at most 300 s, and hold the called
+   * tool's scope (`lms:read`, `lms:draft` or `lms:write`). False accepts a generic issuer's tokens,
+   * which must still carry `jti` and name a person.
+   */
+  profile: z.boolean().optional(),
+  /**
+   * Whether every token must be DPoP-bound (RFC 9449). Defaults to true under `profile`, false
+   * otherwise. DPoP-bound tokens are accepted either way.
+   */
+  requireDpop: z.boolean().optional(),
 }).refine((mcp) => new URL(mcp.jwksUri).origin === new URL(mcp.issuer).origin, { message: "jwksUri must be on the issuer's origin", path: ["jwksUri"] })
   .refine((mcp) => mcp.authorizationServer === undefined || new URL(mcp.authorizationServer).origin === new URL(mcp.issuer).origin, { message: "authorizationServer must be on the issuer's origin", path: ["authorizationServer"] });
 
@@ -114,6 +127,11 @@ export const NathanDistrictMcpSettings = z.strictObject({
   grantCheck: z.enum(["binding-or-http", "jwt-only"]).optional(),
   /** When true, requires an explicit IF-06 delegation row instead of bridging Nathan's verified scopes. */
   requireExplicitDelegation: z.boolean().optional(),
+  /**
+   * When true, every Nathan token must be DPoP-bound (RFC 9449). Absent or false, Nathan's bearer
+   * tokens are accepted too. DPoP-bound tokens are accepted either way.
+   */
+  requireDpop: z.boolean().optional(),
   /** When true, low-risk draft tools run immediately while consequential writes wait in the approval queue. */
   allowDrafts: z.boolean().default(true),
   /** Exact browser origins allowed to call `/mcp`. Absent, only clients that send no Origin. */

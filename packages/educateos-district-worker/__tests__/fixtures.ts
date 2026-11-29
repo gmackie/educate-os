@@ -78,8 +78,9 @@ export const TEST_CONFIG: DistrictWorkerConfig = {
   email: { from: "educateos@northfield.example", fromName: "Northfield EducateOS", appUrl: "https://learn.northfield.example" },
   // SCHO-305: student posts are screened by the (fake) Hall Monitor the test object answers with.
   discussionScreening: { tenantId: "northfield", profileId: "discussion-posts", revision: "r1", costCenterId: "cc-discussions" },
-  // SCHO-174: the organization MCP endpoint, for the synthetic issuer the test object trusts.
-  mcp: { origin: MCP_ORIGIN, issuer: MCP_ISSUER, jwksUri: `${MCP_ISSUER}/jwks`, algorithms: ["ES256"] },
+  // SCHO-174: the organization MCP endpoint, for the synthetic issuer the test object trusts. It is a
+  // generic issuer that mints none of the identity profile's claims, so the profile is off.
+  mcp: { origin: MCP_ORIGIN, issuer: MCP_ISSUER, jwksUri: `${MCP_ISSUER}/jwks`, algorithms: ["ES256"], profile: false },
   // SCHO-326: the demo showcase, which the test Worker's DEMO_SHOWCASE var names too.
   demo: { showcase: "northfield" },
   // ADR-0009: Comprehensive Learner Records, signed with the test Worker's CLR_SIGNING_KEY.

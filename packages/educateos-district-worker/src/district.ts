@@ -4,8 +4,8 @@ import { plannerRuntimeLifecycle } from "./planner-runtime-lifecycle.ts";
 // with the rest of the EducateOS libraries it composes (ADR-0009); `district-object.ts` is the
 // Durable Object shell around it.
 import { createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
-import { createSchoolMcpApi, DPOP_SIGNING_ALGORITHMS, type McpAuthenticator, type McpTokenPresentation } from "@educateos/external-mcp";
-import { describeMcpCatalog, lmsSchoolToolDescriptors, type LmsToolDescriptor } from "@educateos/external-mcp/lms-tools";
+import { createSchoolMcpApi, DPOP_SIGNING_ALGORITHMS, toolScopeCheck, type McpAuthenticator, type McpTokenPresentation } from "@educateos/external-mcp";
+import { describeMcpCatalog, lmsSchoolToolDescriptors, productOf, type LmsToolDescriptor } from "@educateos/external-mcp/lms-tools";
 import {
   NATHAN_DEFAULT_MCP_SCOPES,
   NathanMcpAuthority,
@@ -792,13 +792,22 @@ function startDistrictMcp(
       ...(settings.grantCheck === undefined ? {} : { grantCheck: settings.grantCheck }),
       ...(settings.requireExplicitDelegation === undefined ? {} : { requireExplicitDelegation: settings.requireExplicitDelegation }),
       ...(nathanFetch === undefined ? {} : { fetch: nathanFetch }),
+      // Nathan issues bearer tokens today; a DPoP-bound one is accepted, and required only on request.
+      dpop: { replay: oauthStorage },
+      ...(settings.requireDpop === true ? { senderBinding: "dpop" as const } : {}),
       directory: async () => (await stores.directory.load()).snapshot,
       delegations: stores.delegations,
     })
     : undefined;
 
+  // An external issuer is EducateOS under the delegated identity profile unless `profile: false`.
+  const underProfile = isExternal && settings.profile !== false;
+  const externalDpopRequired = isExternal && (settings.requireDpop ?? underProfile);
   const externalAuth: McpAuthenticator | undefined = isExternal
     ? new DelegatedResourceAuthority({
+      ...(underProfile ? { profile: { district: app.districtId } } : {}),
+      dpop: { replay: oauthStorage },
+      senderBinding: externalDpopRequired ? "dpop" : "optional",
       resource: `${settings.origin}/mcp`,
       issuer: {
         issuer: settings.issuer,
@@ -812,9 +821,9 @@ function startDistrictMcp(
     : undefined;
 
   const upstreamAuth: McpAuthenticator | undefined = nathanAuth ?? externalAuth;
-  // DPoP (RFC 9449) is the built-in authorization server's: Nathan refuses `cnf`, and an external
-  // issuer's tokens are checked as bearer tokens.
+  // Every mode accepts DPoP-bound tokens (RFC 9449); this is whether `/mcp` requires them.
   const requireDpop = upstreamAuth === undefined && "requireDpop" in settings && settings.requireDpop === true;
+  const dpopRequired = isNathan ? settings.requireDpop === true : isExternal ? externalDpopRequired : requireDpop;
   const builtInOAuth = createBuiltInMcpOAuth({
     origin: settings.origin,
     districtId: app.districtId,
@@ -845,8 +854,8 @@ function startDistrictMcp(
         if (token.startsWith("edum_")) return builtInOAuth.authenticate(token);
         return upstreamAuth.authenticate(token);
       },
-      // The same, with the token's verified OAuth client for binding Attest mandate chains. Nathan
-      // and external issuers' tokens are bearer tokens, so their authorities refuse `DPoP`.
+      // The same, with the token's verified OAuth client (and proven DPoP key) for binding Attest
+      // mandate chains.
       authenticateWithGrant: async (token: string, presentation?: McpTokenPresentation) => {
         if (token.startsWith("edum_")) return builtInOAuth.authenticateWithGrant(token, presentation);
         if (upstreamAuth.authenticateWithGrant !== undefined) return upstreamAuth.authenticateWithGrant(token, presentation);
@@ -881,9 +890,10 @@ function startDistrictMcp(
       origin: settings.origin,
       authorizationServers: [authorizationServer],
       scopes: advertisedScopes,
-      // Only the built-in authorization server issues DPoP-bound tokens (RFC 9449).
-      ...(upstreamAuth === undefined ? { dpop: { algorithms: DPOP_SIGNING_ALGORITHMS, required: requireDpop } } : {}),
+      dpop: { algorithms: DPOP_SIGNING_ALGORITHMS, required: dpopRequired },
     },
+    // Per-tool scopes are the identity profile's; the built-in and Nathan issuers keep theirs.
+    ...(underProfile ? { toolScopes: toolScopeCheck(descriptors.map((d) => d.tool), productOf) } : {}),
     // 2026-07-28 clients that can open a URL are sent to the teacher's approval page for a queued write.
     approvalUrl: (approvalId) => `${settings.origin}/teach/#/mcp/${encodeURIComponent(approvalId)}`,
     requestStateKey: () => builtInOAuth.requestStateKey(),
