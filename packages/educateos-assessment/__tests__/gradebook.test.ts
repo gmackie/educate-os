@@ -16,6 +16,7 @@ import {
   type GradebookInput,
   type GradeMarker,
   type OfficialGradeVersion,
+  OfficialLtiGradeVersion,
 } from "../src/index.ts";
 
 const OFFERING = "off_nf-bio-fall-p2" as OfferingId;
@@ -97,11 +98,19 @@ describe("gradebook columns", () => {
 
 describe("gradebook cells", () => {
   it("preserves an approved tool score whose percentage cannot be represented", () => {
-    const { submissionId: _id, submissionDigest: _digest, ...fields } = grade("tool", AMARA, 1, Number.MIN_VALUE);
-    const toolGrade: OfficialGradeVersion = {
-      ...fields,
+    // An LTI grade is its own record, not a submission grade with the work fields removed.
+    // Spreading the union and adding `lti` does not typecheck as either member.
+    const toolGrade = OfficialLtiGradeVersion.parse({
+      format: "educateos.official-grade.v1",
+      districtId: "dst_northfield",
+      offeringId: OFFERING,
+      assignmentId: id("tool"),
+      studentPrincipalId: AMARA,
+      version: 1,
+      score: { points: 1, maxPoints: Number.MIN_VALUE },
+      approval: { approvedBy: TEACHER, approvedAt: "2026-10-01T00:00:00.000Z", channel: "http" },
       lti: { lineItemId: "lli_ABCDEFGHIJKLMNOPQRSTUV", title: "Tool grade", correlationId: "tool-score", scoreTimestamp: "2026-10-01T00:00:00.000Z" },
-    };
+    });
     const result = computeGradebook(input({ assignments: [], versions: [toolGrade] }));
     const row = GradebookRow.parse(rowOf(result, AMARA));
     expect(row.cells[0]).toMatchObject({ score: { points: 1, maxPoints: Number.MIN_VALUE }, percent: null });
