@@ -60,18 +60,73 @@ export interface DistrictExport {
 }
 
 /**
+ * What a district export holds, before any content is read: every record file's bytes by path, a
+ * reader for every held content file by path, and the manifest's counts and `notCopied`. The export
+ * streams it; the district import (district-import.ts) reads a target's stores through it too, so
+ * a restore is checked against exactly what the export would write.
+ */
+export interface DistrictExportContents {
+  /** Each record file's bytes, by path. */
+  records: Map<string, Uint8Array>;
+  /** Each held content file's reader, by path. Nothing is read until one is called. */
+  content: Map<string, () => Promise<Uint8Array>>;
+  /** The manifest's record counts. */
+  counts: DistrictExportManifest["counts"];
+  /** Content the records name but the district does not hold, by digest. */
+  notCopied: DistrictExportManifest["notCopied"];
+}
+
+/** The LMS reads a district export makes (ADR-0018). */
+export type DistrictExportLms = Pick<LmsRecords, "exportAssessment" | "exportOffering" | "courseOutline">;
+
+/**
  * Builds the whole-district export from `stores`. The caller has already been allowed `export` on
  * the district. Personal workspaces are left out, as is every artifact in one, except the revisions
  * a student submitted from it, which are part of the course record.
  */
 export async function buildDistrictExport(
   stores: DistrictAppStores,
-  lms: Pick<LmsRecords, "exportAssessment" | "exportOffering" | "courseOutline">,
+  lms: DistrictExportLms,
   gradeRoutes: Pick<GradeRouteReader, "list"> | undefined,
   snapshot: DistrictDirectorySnapshot,
   exportedBy: PrincipalId,
   exportedAt: Date,
 ): Promise<DistrictExport> {
+  const { records, content, counts, notCopied } = await collectDistrictExport(stores, lms, gradeRoutes, snapshot);
+  const paths = [...records.keys(), ...content.keys()].toSorted();
+  const manifest = DistrictExportManifest.parse({
+    format: DISTRICT_EXPORT_FORMAT,
+    districtId: snapshot.district.id,
+    districtName: snapshot.district.name,
+    exportedAt: exportedAt.toISOString(),
+    exportedBy,
+    counts,
+    files: paths,
+    notCopied,
+    excluded: [...DISTRICT_EXPORT_EXCLUSIONS],
+  });
+
+  async function* entries(): AsyncIterable<ZipWriteEntry> {
+    yield { path: "manifest.json", bytes: json(manifest) };
+    for (const path of paths) {
+      const record = records.get(path);
+      yield { path, bytes: record ?? await content.get(path)!() };
+    }
+  }
+  // Held content is mostly images, documents and audio, compressed already: stored as it is.
+  return { manifest, body: zipStream(entries(), { store: (path) => path.startsWith("content/") }) };
+}
+
+/**
+ * Reads what a district export of `stores` holds, as {@link buildDistrictExport} writes it, without
+ * reading any content. `snapshot` is the directory written, whose offerings and terms are read.
+ */
+export async function collectDistrictExport(
+  stores: DistrictAppStores,
+  lms: DistrictExportLms,
+  gradeRoutes: Pick<GradeRouteReader, "list"> | undefined,
+  snapshot: DistrictDirectorySnapshot,
+): Promise<DistrictExportContents> {
   const workspaces = (await stores.workspaces.load()).state;
   const artifacts = (await stores.artifactRecords.load()).state;
   const assessment = await lms.exportAssessment();
@@ -191,13 +246,9 @@ export async function buildDistrictExport(
     }
   }
 
-  const paths = [...records.keys(), ...content.keys()].toSorted();
-  const manifest = DistrictExportManifest.parse({
-    format: DISTRICT_EXPORT_FORMAT,
-    districtId: snapshot.district.id,
-    districtName: snapshot.district.name,
-    exportedAt: exportedAt.toISOString(),
-    exportedBy,
+  return {
+    records,
+    content,
     counts: {
       schools: snapshot.schools.length,
       terms: snapshot.terms.length,
@@ -226,18 +277,6 @@ export async function buildDistrictExport(
       weeklyNotes,
       gradeRoutes: routes.length,
     },
-    files: paths,
     notCopied: [...notCopied.values()].toSorted((a, b) => a.digest.localeCompare(b.digest)),
-    excluded: [...DISTRICT_EXPORT_EXCLUSIONS],
-  });
-
-  async function* entries(): AsyncIterable<ZipWriteEntry> {
-    yield { path: "manifest.json", bytes: json(manifest) };
-    for (const path of paths) {
-      const record = records.get(path);
-      yield { path, bytes: record ?? await content.get(path)!() };
-    }
-  }
-  // Held content is mostly images, documents and audio, compressed already: stored as it is.
-  return { manifest, body: zipStream(entries(), { store: (path) => path.startsWith("content/") }) };
+  };
 }

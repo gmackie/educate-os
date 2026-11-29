@@ -183,7 +183,7 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
     courseOf: options.classroom.courseOf,
     gradeRoutes: lti.gradeRoutes,
     gradeColumns: lti.gradeColumns,
-    assessments: stores.assessment,
+    assignments: app.lms.records,
     gradeBinding,
   });
   const admin = new LtiAdminService({
@@ -197,7 +197,7 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
     contextServices: lti.contextServices,
     gradeRoutes: lti.gradeRoutes,
     gradeColumns: lti.gradeColumns,
-    assessments: stores.assessment,
+    assignments: app.lms.records,
   });
   const advantage = new LtiAdvantageService({
     gradeBinding,

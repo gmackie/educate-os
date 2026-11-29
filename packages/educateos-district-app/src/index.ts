@@ -27,6 +27,8 @@ export * from "./ops-analytics.ts";
 export * from "./course-library.ts";
 // District export (SCHO-364)
 export * from "./district-export.ts";
+// District import (#547)
+export * from "./district-import.ts";
 // IT review (SCHO-376)
 export * from "./admin-review.ts";
 // From Google Classroom (SCHO-403)
