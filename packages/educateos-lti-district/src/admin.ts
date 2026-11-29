@@ -10,7 +10,7 @@ import {
   type ResourceRef,
 } from "@educateos/contracts";
 import { gradeBindingForOffering } from "@educateos/academics";
-import { AssignmentId, type AssessmentRecordStore } from "@educateos/assessment";
+import { AssignmentId, type AssignmentBinding } from "@educateos/assessment";
 import type { AuthorityBinding } from "@educateos/contracts";
 import {
   approvedRegistration,
@@ -79,7 +79,30 @@ export interface LtiAdminServiceOptions {
   readonly contextServices: ContextServicesStore;
   readonly gradeRoutes: ConfigurableGradeRouteStore;
   readonly gradeColumns: GradeColumnStore;
-  readonly assessments: AssessmentRecordStore;
+  /** The LMS's assignments, which a column is bound to. */
+  readonly assignments: OfferingAssignments;
+}
+
+/**
+ * The one read of the LMS's records the LTI admin services make (ADR-0018): the assignments bound
+ * in one of the district's offerings. The district application's `LmsRecords` is one, so the
+ * services never hold the assessment store itself.
+ */
+export interface OfferingAssignments {
+  /** The assignments bound in the district's offering, in the order the LMS holds them. */
+  assignmentsIn(districtId: DistrictId, offeringId: string): Promise<readonly Pick<AssignmentBinding, "id" | "title">[]>;
+}
+
+/** The assignment `assignmentId` in the district's offering, or `not-found`. */
+export async function offeringAssignment(
+  assignments: OfferingAssignments,
+  districtId: DistrictId,
+  offeringId: string,
+  assignmentId: string,
+): Promise<Pick<AssignmentBinding, "id" | "title">> {
+  const assignment = (await assignments.assignmentsIn(districtId, offeringId)).find((a) => a.id === assignmentId);
+  if (assignment === undefined) throw new EducateOsError("not-found", "No such assignment in that offering.");
+  return assignment;
 }
 
 /**
@@ -200,11 +223,7 @@ export class LtiAdminService {
     const input = GradeColumnInput.safeParse(rawInput);
     if (!input.success) throw new EducateOsError("validation-failed", "The column binding is malformed.");
     await this.#authorizeOffering(caller, "update", input.data.offeringId);
-    const { state } = await this.#options.assessments.load();
-    const assignment = state.assignments.find((a) => a.id === input.data.assignmentId);
-    if (assignment === undefined || assignment.offeringId !== input.data.offeringId || assignment.districtId !== this.#options.districtId) {
-      throw new EducateOsError("not-found", "No such assignment in that offering.");
-    }
+    await offeringAssignment(this.#options.assignments, this.#options.districtId, input.data.offeringId, input.data.assignmentId);
     await this.#options.gradeColumns.bind(input.data);
   }
 

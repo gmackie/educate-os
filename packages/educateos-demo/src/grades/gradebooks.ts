@@ -13,7 +13,7 @@
 import { CLASSROOM_ISSUER, ClassroomAdapter, ClassroomGradeSink, CleverLmsConnectAdapter, CleverLmsConnectClient, CleverLmsConnectGradeSink, GradePassback, InMemoryPassbackLedger, type ClassroomGradeRoute, type CleverLmsConnectGradeRoute, type GradePassbackRequest, type GradeRoute, type GradeRouteStore } from "@educateos/lti";
 import { InMemoryRecordTable, OfficialGradeApprovals, TableGradeColumnStore, type GradeColumnBinding, type GradeColumnStore } from "@educateos/lti-district";
 import { DistrictDirectorySnapshot, EducateOsError, type GradeAuthority, type OfferingId, type PrincipalId } from "@educateos/contracts";
-import { lmsLiteProvider, type DistrictAppStores } from "@educateos/district-app";
+import type { DistrictAppStores, LmsRecords } from "@educateos/district-app";
 import { classroomSeed, districtSeed, type DemoDistrict as FixtureDistrict } from "@educateos/fixtures";
 import { googleclassroom, RosterSyncError } from "@educateos/integrations";
 import { GoogleClassroomFake, type CleverDataFake, type DistrictSeed } from "@educateos/provider-fakes";
@@ -23,8 +23,10 @@ import type { ClassroomLanding, CleverLanding, DemoGradebooks, GradeClass, Grade
 export interface DemoGradebooksOptions {
   /** The district's fixture, which the Classroom fake is seeded from. */
   fixture: FixtureDistrict;
-  /** The district application's stores: its directory, its roster's source map and its official grades. */
-  stores: Pick<DistrictAppStores, "directory" | "rosterSources" | "assessment" | "courseContent" | "discussions" | "quizzes" | "gradebooks" | "communication">;
+  /** The district application's stores: its directory and its roster's source map. */
+  stores: Pick<DistrictAppStores, "directory" | "rosterSources">;
+  /** The district's LMS records (`DistrictApp.lms.records`, ADR-0018): its assignments and official grades. */
+  lms: Pick<LmsRecords, "assignmentsIn" | "studentGradeVersions" | "officialGradeVersion">;
   /** The Clever district the roster comes from, whose LMS Connect gradebook is one of the two routes. */
   clever: CleverDataFake;
   /** The issuer of the district's Clever identities, whose subjects are Clever user IDs. */
@@ -59,7 +61,7 @@ const versionKey = (v: { assignmentId: string; studentPrincipalId: string; versi
 
 /** Builds the demo's two gradebooks and the passback gate in front of them. */
 export function createDemoGradebooks(options: DemoGradebooksOptions): DemoGradebooksHandle {
-  const { stores, clever, authority } = options;
+  const { stores, lms, clever, authority } = options;
   const districtId = options.fixture.directory.district.id;
   const classroomWorld = classroomFake(options.fixture);
   const { fake: classroom, client: classroomClient } = classroomWorld;
@@ -159,7 +161,7 @@ export function createDemoGradebooks(options: DemoGradebooksOptions): DemoGradeb
     districtId,
     directory: async () => (await linkedDirectory()).directory,
     routes,
-    approvals: new OfficialGradeApprovals({ districtId, columns, grades: lmsLiteProvider(stores).records }),
+    approvals: new OfficialGradeApprovals({ districtId, columns, grades: lms }),
     ledger: new InMemoryPassbackLedger(),
     sinks: [new ClassroomGradeSink(provider), new CleverLmsConnectGradeSink({ client: cleverClient, issuer: options.cleverIssuer })],
   });
@@ -179,14 +181,14 @@ export function createDemoGradebooks(options: DemoGradebooksOptions): DemoGradeb
     const via = routeOf(about.offeringId);
     const directory = (await stores.directory.load()).snapshot;
     const offering = directory.offerings.find((o) => o.id === about.offeringId);
-    const { state } = await stores.assessment.load();
+    const assignments = await lms.assignmentsIn(districtId, about.offeringId);
     const base = {
       id: `grade-${events.length + 1}`,
       at: new Date().toISOString(),
       offeringId: about.offeringId,
       className: directory.courses.find((c) => c.id === offering?.courseId)?.title ?? "a class",
       studentName: directory.principals.find((p) => p.id === about.studentId)?.displayName ?? "a student",
-      assignmentTitle: state.assignments.find((a) => a.id === about.assignmentId)?.title ?? "an assignment",
+      assignmentTitle: assignments.find((a) => a.id === about.assignmentId)?.title ?? "an assignment",
       scoreGiven: about.scoreGiven,
       scoreMaximum: about.scoreMaximum,
       gradeVersion: about.gradeVersion,
@@ -247,12 +249,17 @@ export function createDemoGradebooks(options: DemoGradebooksOptions): DemoGradeb
   const seen = new Set<string>();
   let delivering = Promise.resolve();
   const deliverNewGrades = async () => {
-    const { state } = await stores.assessment.load();
-    for (const version of state.gradeVersions) {
+    // Each student's versions, through the LMS port, in the order they were approved.
+    const directory = (await stores.directory.load()).snapshot;
+    const students = directory.principals.filter((p) => p.kind === "student");
+    const versions = (await Promise.all(students.map((s) => lms.studentGradeVersions(s.id))))
+      .flat()
+      .toSorted((a, b) => a.approval.approvedAt.localeCompare(b.approval.approvedAt));
+    for (const version of versions) {
       const key = versionKey(version);
       if (seen.has(key)) continue;
       seen.add(key);
-      const assignment = state.assignments.find((a) => a.id === version.assignmentId)!;
+      const assignment = (await lms.assignmentsIn(districtId, version.offeringId)).find((a) => a.id === version.assignmentId)!;
       const about = { offeringId: version.offeringId, studentId: version.studentPrincipalId, assignmentId: version.assignmentId, scoreGiven: version.score.points, scoreMaximum: version.score.maxPoints, gradeVersion: version.version };
       await attempt(about, async (via) => ({
         offeringId: version.offeringId,
@@ -308,13 +315,12 @@ export function createDemoGradebooks(options: DemoGradebooksOptions): DemoGradeb
       const directory = (await stores.directory.load()).snapshot;
       const studentId = directory.enrollments.find((e) => e.offeringId === offeringId && e.status === "active" && e.role === "student")?.principalId;
       if (studentId === undefined) throw new Error(`no student in ${offeringId}`);
-      const { state } = await stores.assessment.load();
-      const assignment = state.assignments.find((a) => a.offeringId === offeringId);
+      const [assignment] = await lms.assignmentsIn(districtId, offeringId);
       const via = routeOf(offeringId);
       // A column this class already sends to, if it has one; the gate looks for the approval
       // before it touches the gradebook, so the request never reaches either fake.
       const column = (assignment === undefined ? undefined : columnIds.get(JSON.stringify([via, offeringId, assignment.id]))) ?? assignment?.id ?? "unapproved";
-      const latest = state.gradeVersions.filter((v) => v.assignmentId === assignment?.id && v.studentPrincipalId === studentId).at(-1);
+      const latest = (await lms.studentGradeVersions(studentId)).filter((v) => v.assignmentId === assignment?.id).at(-1);
       const maximum = latest?.score.maxPoints ?? 5;
       const request = { offeringId: offeringId as OfferingId, studentId: studentId as PrincipalId, column, gradeVersion: (latest?.version ?? 0) + 1, scoreGiven: maximum, scoreMaximum: maximum };
       return attempt({ ...request, ...(assignment === undefined ? {} : { assignmentId: assignment.id }) }, async () => request);

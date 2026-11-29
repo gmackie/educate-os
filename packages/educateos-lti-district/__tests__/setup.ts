@@ -23,6 +23,7 @@ import {
   platformToolPolicySources,
   type ActivityCatalog,
   type CatalogActivity,
+  type OfferingAssignments,
 } from "../src/index.ts";
 
 export const NF = DistrictId.parse("dst_northfield");
@@ -142,6 +143,12 @@ export function createDistrict(directory: DistrictDirectorySnapshot = NORTHFIELD
     audit: { record: async (event) => void audit.push(event) },
   });
   const assessments = new InMemoryAssessmentRecordStore();
+  // The admin services' one read of the LMS's records, as the district's `LmsRecords` answers it.
+  const assignments: OfferingAssignments = {
+    async assignmentsIn(districtId, offeringId) {
+      return (await assessments.load()).state.assignments.filter((a) => a.districtId === districtId && a.offeringId === offeringId);
+    },
+  };
   const platformFetch: { handler: (request: Request) => Promise<Response> } = { handler: async () => new Response(null, { status: 404 }) };
   const dynamicRegistration = new DynamicRegistration({
     toolOrigin: TOOL,
@@ -164,9 +171,9 @@ export function createDistrict(directory: DistrictDirectorySnapshot = NORTHFIELD
     contextServices: stores.contextServices,
     gradeRoutes: stores.gradeRoutes,
     gradeColumns: stores.gradeColumns,
-    assessments,
+    assignments,
   });
-  return { clock, academics, engine, audit, activities, targets, table, stores, assessments, platformFetch, dynamicRegistration, admin, loadDirectory, grades };
+  return { clock, academics, engine, audit, activities, targets, table, stores, assessments, assignments, platformFetch, dynamicRegistration, admin, loadDirectory, grades };
 }
 
 /** A district from {@link createDistrict}. */

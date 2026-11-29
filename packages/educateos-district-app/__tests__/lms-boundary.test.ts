@@ -17,10 +17,6 @@ const ALLOWED_DIRECT_READS: Readonly<Record<string, number>> = {
   // Composition root: builds the LMS-lite services (AssessmentService, GradebookService, quizzes,
   // discussions, course content) per request, which are LMS-lite itself.
   "packages/educateos-district-app/src/app.ts": 10,
-  // The Classroom and LTI admin services take the store itself.
-  "packages/educateos-district-worker/src/lti.ts": 2,
-  // Public demo gradebooks.
-  "packages/educateos-demo/src/grades/gradebooks.ts": 3,
 };
 
 /** LMS-lite's own implementation of the `LmsProvider` port, which reads its stores by design. */

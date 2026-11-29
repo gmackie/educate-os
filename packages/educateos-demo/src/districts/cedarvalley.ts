@@ -121,7 +121,7 @@ export async function bootCedarValley(): Promise<CedarValleyDistrict> {
   });
 
   const fixture = demoDistrict("cedarvalley");
-  const grades = createDemoGradebooks({ fixture, stores, clever: fake, cleverIssuer: IDP, authority: `lms:${fixture.slug}-classroom` });
+  const grades = createDemoGradebooks({ fixture, stores, lms: app.lms.records, clever: fake, cleverIssuer: IDP, authority: `lms:${fixture.slug}-classroom` });
 
   let synced = false;
   let seeding: Promise<void> | undefined;
