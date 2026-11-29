@@ -123,6 +123,9 @@ describe("district-worker Nathan MCP mode & Gatekeeper PDP wiring (ADR-0017)", (
         authorization_servers: [`${NATHAN_ORIGIN}/mcp-oauth`],
         scopes_supported: ["lms:read", "lms:write"],
         bearer_methods_supported: ["header"],
+        // A DPoP-bound Nathan token is accepted; Nathan's bearer tokens are too, unless requireDpop.
+        dpop_signing_alg_values_supported: ["ES256"],
+        dpop_bound_access_tokens_required: false,
       });
 
       const outageRes = await started.mcp!.fetch(
@@ -171,6 +174,9 @@ describe("district-worker Nathan MCP mode & Gatekeeper PDP wiring (ADR-0017)", (
         authorization_servers: [`${NATHAN_ORIGIN}/mcp-oauth`],
         scopes_supported: ["mcp:tools"],
         bearer_methods_supported: ["header"],
+        // External mode is a profile resource by default, so its tokens must be DPoP-bound.
+        dpop_signing_alg_values_supported: ["ES256"],
+        dpop_bound_access_tokens_required: true,
       });
     });
   });

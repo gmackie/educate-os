@@ -16,7 +16,10 @@ import {
   type DelegationCeiling,
 } from "@educateos/policy";
 import { externalSchoolTools } from "../src/registry.ts";
-import { DelegatedResourceAuthority } from "../src/resource-auth.ts";
+import { DelegatedResourceAuthority, type DelegatedResourceAuthorityOptions } from "../src/resource-auth.ts";
+import { InMemoryDpopReplayCache } from "../src/dpop.ts";
+import { scopesOpening, toolScopeCheck } from "../src/tool-scopes.ts";
+import { dpopKey, type DpopTestKey } from "./dpop-key.ts";
 
 const RESOURCE = "https://school.example/mcp";
 const ISSUER = NORTHFIELD.district.trustedIssuers[0]!;
@@ -43,7 +46,7 @@ const subjectOf = (principalId: string) =>
   NORTHFIELD.principals.find((p) => p.id === principalId)!.externalIdentities.find((i) => i.issuer === ISSUER)!.subject;
 
 /** A fake authorization server (standing in for Nathan, NATH-6) and the district it issues tokens for. */
-async function world() {
+async function world(options: Partial<DelegatedResourceAuthorityOptions> = {}) {
   const { privateKey, publicKey } = await generateKeyPair("ES256");
   const rogue = await generateKeyPair("ES256");
   const jwks = createLocalJWKSet({ keys: [{ ...(await exportJWK(publicKey)), kid: "k1", alg: "ES256" }] });
@@ -66,6 +69,7 @@ async function world() {
     resolver: async () => createDirectoryPrincipalResolver((await store.load()).snapshot),
     delegations: delegationStore,
     now: () => clock.now.getTime(),
+    ...options,
   });
   const directory = new AcademicDirectory({ store, authority: authorityFor("local"), authorizer: engine });
   const runner = new SchoolToolRunner({ engine, tools: externalSchoolTools(store, directory), approvals: { store: new InMemoryToolApprovalStore() } });
@@ -203,5 +207,105 @@ describe("the district /mcp as a protected resource (SCHO-174)", () => {
     expect(() => new DelegatedResourceAuthority({ ...base, resource: "https://school.example/" })).toThrow();
     expect(() => new DelegatedResourceAuthority({ ...base, resource: RESOURCE, issuer: { ...base.issuer, algorithms: ["HS256"] } })).toThrow();
     expect(() => new DelegatedResourceAuthority({ ...base, resource: RESOURCE, requiredScopes: [] })).toThrow();
+    // The identity profile allows at most 300 s and requires DPoP, which needs a replay cache.
+    const profile = { district: MORGAN.districtId };
+    const dpop = { replay: new InMemoryDpopReplayCache() };
+    expect(() => new DelegatedResourceAuthority({ ...base, resource: RESOURCE, profile, dpop, maxLifetimeSeconds: 600 })).toThrow();
+    expect(() => new DelegatedResourceAuthority({ ...base, resource: RESOURCE, profile })).toThrow();
+    expect(() => new DelegatedResourceAuthority({ ...base, resource: RESOURCE, senderBinding: "dpop" })).toThrow();
+    expect(() => new DelegatedResourceAuthority({ ...base, resource: RESOURCE, profile, dpop })).not.toThrow();
+  });
+
+  it("requires a jti, and refuses a service-account token as forbidden whatever its scopes", async () => {
+    const w = await world();
+    await w.issue();
+    expect(await w.refusal(w.token({ jti: undefined }))).toBe("unauthenticated");
+    // RFC 9068 §2.2: a client-credentials token's subject is the client itself.
+    expect(await w.refusal(w.token({ sub: CLIENT.clientId }))).toBe("forbidden");
+    // An actor other than the client names nobody this client acts for.
+    expect(await w.refusal(w.token({ act: { sub: "https://other.example/client.json" } }))).toBe("forbidden");
+    expect(await w.refusal(w.token({ act: {} }))).toBe("forbidden");
+    expect(await w.refusal(w.token({ act: { sub: CLIENT.clientId } }))).toBe("accepted");
+  });
+
+  it("under the identity profile, requires this district, an act naming the client, and at most 300 s", async () => {
+    const w = await world({ profile: { district: MORGAN.districtId }, senderBinding: "optional" });
+    await w.issue();
+    const iat = Math.floor(w.clock.now.getTime() / 1000);
+    const profileToken = (claims: JWTPayload = {}) => w.token({ district: MORGAN.districtId, act: { sub: CLIENT.clientId }, ...claims });
+    expect(await w.refusal(profileToken())).toBe("accepted");
+    expect(await w.refusal(profileToken({ district: undefined }))).toBe("unauthenticated");
+    expect(await w.refusal(profileToken({ district: "dst_riverbend" }))).toBe("unauthenticated");
+    expect(await w.refusal(profileToken({ exp: iat + 301 }))).toBe("unauthenticated");
+    expect(await w.refusal(profileToken({ act: undefined }))).toBe("forbidden");
+  });
+
+  it("accepts a DPoP-bound token only as DPoP with a fresh proof by its key over this request and token", async () => {
+    const w = await world({ dpop: { replay: new InMemoryDpopReplayCache() } });
+    await w.issue();
+    const key = await dpopKey(RESOURCE);
+    const bound = await w.token({ cnf: { jkt: key.jkt } });
+    const at = Math.floor(w.clock.now.getTime() / 1000);
+    const present = async (k: DpopTestKey, token: string, claims: Record<string, unknown> = {}) =>
+      ({ scheme: "DPoP" as const, method: "POST", url: RESOURCE, proof: await k.proof(token, { iat: at, ...claims }) });
+    const accept = (token: string, presentation?: Parameters<typeof w.authority.authenticateWithGrant>[1]) =>
+      w.authority.authenticateWithGrant(token, presentation).then(() => "accepted", (e: { code?: string }) => e.code);
+
+    expect((await w.authority.authenticateWithGrant(bound, await present(key, bound))).grant.keyThumbprint).toBe(key.jkt);
+    const used = await present(key, bound);
+    expect(await accept(bound, used)).toBe("accepted");
+    const refused = {
+      "replayed proof": Promise.resolve(used),
+      "another key": present(await dpopKey(RESOURCE), bound),
+      "another method": present(key, bound, { htm: "GET" }),
+      "another URL": present(key, bound, { htu: "https://school.example/other" }),
+      "over another token": present(key, "another-token"),
+      "stale": present(key, bound, { iat: at - 120 }),
+      "from the future": present(key, bound, { iat: at + 120 }),
+      "no ath": present(key, bound, { ath: undefined }),
+      "no jti": present(key, bound, { jti: undefined }),
+    };
+    for (const [name, presentation] of Object.entries(refused)) expect([name, await accept(bound, await presentation)]).toEqual([name, "unauthenticated"]);
+    // A bound token as Bearer or without its proof, an unbound one as DPoP, a malformed `cnf`.
+    expect(await accept(bound, { scheme: "Bearer", method: "POST", url: RESOURCE })).toBe("unauthenticated");
+    expect(await accept(bound, { scheme: "DPoP", method: "POST", url: RESOURCE })).toBe("unauthenticated");
+    const unbound = await w.token();
+    expect(await accept(unbound, await present(key, unbound))).toBe("unauthenticated");
+    const malformed = await w.token({ cnf: { jkt: "short" } });
+    expect(await accept(malformed, await present(key, malformed))).toBe("unauthenticated");
+    // `optional`, the default outside the profile, still accepts bearer tokens.
+    expect(await accept(unbound)).toBe("accepted");
+
+    // Without a replay cache, a bound token is refused; with `dpop` required, an unbound one is.
+    const plain = await world();
+    await plain.issue();
+    const plainBound = await plain.token({ cnf: { jkt: key.jkt } });
+    expect(await plain.refusal(Promise.resolve(plainBound))).toBe("unauthenticated");
+    const strict = await world({ dpop: { replay: new InMemoryDpopReplayCache() }, senderBinding: "dpop" });
+    await strict.issue();
+    expect(await strict.refusal(strict.token())).toBe("unauthenticated");
+  });
+});
+
+/** A tool as `toolScopeCheck` reads it: only its name and effect. */
+const tool = (name: string, effect: "read" | "draft" | "write") => ({ name, effect, readOnly: effect === "read" }) as never;
+
+describe("per-tool scopes (scopes.md)", () => {
+  it("opens each tool by its effect's lms level or a level above, and never by another product's scope", () => {
+    expect(scopesOpening("lms", "read")).toEqual(["lms:read", "lms:draft", "lms:write"]);
+    expect(scopesOpening("lms", "draft")).toEqual(["lms:draft", "lms:write"]);
+    for (const effect of ["write", "publish", "approve", "export", "delete"] as const) expect(scopesOpening("lms", effect)).toEqual(["lms:write"]);
+    expect(scopesOpening("educateos", "read")).toEqual(["lms:read", "lms:draft", "lms:write"]);
+    expect(scopesOpening("lms-bridge", "write")).toEqual(["lms:write"]);
+
+    const check = toolScopeCheck([tool("list_assignments", "read"), tool("create_module", "draft"), tool("update_assignment", "write")], () => "lms");
+    expect(check("list_assignments", ["mcp:tools", "lms:read"])).toBe(true);
+    expect(check("list_assignments", ["mcp:tools", "attendance:read", "play:read"])).toBe(false);
+    expect(check("list_assignments", ["mcp:tools"])).toBe(false);
+    expect(check("create_module", ["lms:read"])).toBe(false);
+    expect(check("create_module", ["lms:write"])).toBe(true);
+    expect(check("update_assignment", ["lms:draft"])).toBe(false);
+    // A name that is no tool is left to the runner, which answers that there is none.
+    expect(check("no_such_tool", [])).toBe(true);
   });
 });

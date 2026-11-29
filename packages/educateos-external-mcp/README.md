@@ -204,11 +204,25 @@ request it checks:
 - `typ: at+jwt` (RFC 9068);
 - `iss` exactly;
 - `aud`, which must be exactly the district's `https://<origin>/mcp` and its only audience (RFC 8707);
-- `exp`, `nbf` and `iat`, with a lifetime of at most ten minutes, allowing 30 seconds of clock skew with the issuer;
-- the required `scope` (`mcp:tools`).
+- `exp`, `nbf` and `iat`, with a lifetime of at most ten minutes (five under the identity profile), allowing 30 seconds of clock skew with the issuer;
+- `jti`, as RFC 9068 requires;
+- the required `scope` (`mcp:tools`);
+- that the token names a person: a `sub` equal to its `client_id`, or an `act` naming anyone but
+  its client, is a service account's token and is refused with 403 on every tool;
+- for a DPoP-bound token (`cnf.jkt`, RFC 9449), when `dpop.replay` is given: presentation as
+  `DPoP` with a proof by that key for this method and URL, within the `iat` window, over this
+  token (`ath`), whose `jti` was not used before. `senderBinding: "dpop"` refuses unbound tokens.
+
+With `profile: { district }`, the resource is a product under the
+[delegated identity profile](../../docs/educateos/product-contracts/identity.md): the token must
+also name that district in `district` and carry `act`, lifetimes are capped at 300 s, and DPoP is
+required unless `senderBinding: "optional"`. `toolScopeCheck`, passed to `createSchoolMcpApi` as
+`toolScopes`, then refuses a call whose token lacks the tool's `lms:read`, `lms:draft` or
+`lms:write` scope ([scopes.md](../../docs/educateos/product-contracts/scopes.md)) with a
+`forbidden` outcome. `NathanMcpAuthority` takes the same `dpop` and `senderBinding` options.
 
 After the token checks it resolves `(iss, sub)` through the district's current identity links.
-Token claims never name a role, principal, district or delegation.
+Token claims never name a role, principal or delegation.
 
 **Client and delegation.** The token's `client_id` (RFC 9068), which is a Client ID Metadata
 Document URL or an assigned ID, names the client. The authority then looks for the one IF-06
