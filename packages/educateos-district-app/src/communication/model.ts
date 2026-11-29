@@ -2,7 +2,7 @@
 // email preferences and the digest send ledger are kept as. Times are UTC throughout.
 import { z } from "zod";
 import { DistrictId, OfferingId, PrincipalId, SubmissionId } from "@educateos/contracts";
-import { AssignmentId } from "@educateos/assessment";
+import { AssignmentId } from "@educateos/lms-records";
 
 const idBody = "[A-Za-z0-9][A-Za-z0-9-]{0,63}";
 

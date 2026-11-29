@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AssessmentRunId, ContentDigest, RubricId } from "@educateos/contracts";
-import { CriterionId, RubricReleaseRef, recordFormat } from "@educateos/assessment";
+import { recordFormat } from "@educateos/assessment";
+import { CriterionId, RubricReleaseRef } from "@educateos/lms-records";
 import { CheckVisibility } from "./rubric.ts";
 import { CriterionEvidence, EvaluatorRelease } from "./sdk.ts";
 

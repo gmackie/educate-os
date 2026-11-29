@@ -15,6 +15,7 @@
     "@educateos/cartridge": "workspace:*",
     "@educateos/contracts": "workspace:*",
     "@educateos/learning-artifacts": "workspace:*",
+    "@educateos/lms-records": "workspace:*",
     "@educateos/policy": "workspace:*",
     "zod": "catalog:"
   },

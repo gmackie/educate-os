@@ -1,6 +1,6 @@
 // Synthetic work with fixed IDs, for tests that drive the run engine directly.
 import { ArtifactId, RevisionId } from "@educateos/contracts";
-import { submissionDigest, type SubmissionItem } from "@educateos/assessment";
+import { submissionDigest, type SubmissionItem } from "@educateos/lms-records";
 import { canonicalTextBytes, sha256Digest } from "@educateos/learning-artifacts";
 
 /** One CSV dataset as submitted work, and its digest. */

@@ -18,7 +18,7 @@
   },
   "scripts": { "test:run": "vitest run", "quickstart": "node examples/quickstart.ts", "build:dist": "tsc -p tsconfig.build.json", "prepack": "pnpm build:dist" },
   "dependencies": { "zod": "catalog:" },
-  "peerDependencies": { "@educateos/assessment": "^0.1.0", "@educateos/assessment-ci": "^0.1.0", "@educateos/contracts": "^0.1.0", "@educateos/learning-artifacts": "^0.1.0" },
-  "peerDependenciesMeta": { "@educateos/assessment": {"optional":true}, "@educateos/assessment-ci": {"optional":true}, "@educateos/contracts": {"optional":true}, "@educateos/learning-artifacts": {"optional":true} },
-  "devDependencies": { "@educateos/assessment": "workspace:*", "@educateos/assessment-ci": "workspace:*", "@educateos/contracts": "workspace:*", "@educateos/learning-artifacts": "workspace:*", "@gadgets/scripts": "workspace:*", "vitest": "catalog:" }
+  "peerDependencies": { "@educateos/assessment-ci": "^0.1.0", "@educateos/contracts": "^0.1.0", "@educateos/learning-artifacts": "^0.1.0", "@educateos/lms-records": "^0.1.0" },
+  "peerDependenciesMeta": { "@educateos/assessment-ci": {"optional":true}, "@educateos/contracts": {"optional":true}, "@educateos/learning-artifacts": {"optional":true}, "@educateos/lms-records": {"optional":true} },
+  "devDependencies": { "@educateos/assessment-ci": "workspace:*", "@educateos/contracts": "workspace:*", "@educateos/learning-artifacts": "workspace:*", "@educateos/lms-records": "workspace:*", "@gadgets/scripts": "workspace:*", "vitest": "catalog:" }
 }

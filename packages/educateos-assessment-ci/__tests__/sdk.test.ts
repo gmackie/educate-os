@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ArtifactId, RevisionId, RubricId } from "@educateos/contracts";
-import { submissionDigest, type SubmissionItem } from "@educateos/assessment";
+import { submissionDigest, type SubmissionItem } from "@educateos/lms-records";
 import { canonicalTextBytes, sha256Digest } from "@educateos/learning-artifacts";
 import {
   ArithmeticError,

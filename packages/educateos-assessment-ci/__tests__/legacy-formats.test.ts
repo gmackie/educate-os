@@ -3,7 +3,7 @@
 // derived from. They still verify, are found again, and parse, while new ones use the new names.
 import { describe, expect, it } from "vitest";
 import { ArtifactId, ContentDigest, RevisionId } from "@educateos/contracts";
-import { submissionDigest, type SubmissionItem } from "@educateos/assessment";
+import { submissionDigest, type SubmissionItem } from "@educateos/lms-records";
 import { canonicalTextBytes, sha256Digest } from "@educateos/learning-artifacts";
 import {
   AssessmentReport,

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ArtifactId, ContentDigest, EducateOsError, PrincipalId, RevisionId } from "@educateos/contracts";
-import { AssignmentId, RubricReleaseRef } from "@educateos/assessment";
+import { AssignmentId, RubricReleaseRef } from "@educateos/lms-records";
 import { canonicalJson, digestJson, WorkshopAssessmentBlueprint } from "@educateos/assessment-sdk";
 
 /** A teacher-reviewed Workshop release, pinned once to an installed assignment and its rubric. */

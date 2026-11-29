@@ -18,7 +18,7 @@
 //
 // What it cannot restore is listed in DISTRICT_IMPORT_NOT_RESTORED, with the reason.
 import { z } from "zod";
-import { AssessmentState } from "@educateos/assessment";
+import { AssessmentState } from "@educateos/lms-records";
 import { RubricRelease } from "@educateos/assessment-ci";
 import {
   ConfigurationRevision,

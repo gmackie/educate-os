@@ -63,6 +63,8 @@ const PINNED_IMPORTERS: ReadonlySet<string> = new Set([
   "packages/educateos-district-app/src/communication/model.ts",
   "packages/educateos-district-app/src/communication/service.ts",
   "packages/educateos-district-app/src/course-install.ts",
+  // Parses an imported export's records before restoring them through the port.
+  "packages/educateos-district-app/src/district-import.ts",
   "packages/educateos-district-app/src/gadget-assessment.ts",
   "packages/educateos-district-app/src/guardians.ts",
   "packages/educateos-district-app/src/quizzes.ts",

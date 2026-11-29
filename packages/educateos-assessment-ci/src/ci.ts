@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AssessmentRunId, EducateOsError, SubmissionId, type Caller } from "@educateos/contracts";
-import { RubricReleaseRef, type AssessmentService, type CriterionScore, type SubmissionSnapshot } from "@educateos/assessment";
+import { RubricReleaseRef, type AssessmentService, type CriterionScore, type SubmissionSnapshot } from "@educateos/lms-records";
 import { DETERMINISTIC_PROFILE, ExecutionProfileId, IdempotencyKey, type AssessmentReport, type AssessmentRun, type RunError, type RunState, type StudentAssessmentReport } from "./model.ts";
 import { studentReport, type AssessmentRuns, type SubmittedWork } from "./runs.ts";
 import { evaluatorLabel } from "./sdk.ts";

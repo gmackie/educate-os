@@ -29,7 +29,7 @@ import { ACADEMIC_OPERATIONS, AcademicDirectory, assertSyncWritable, DIRECTORY_E
 import { DelegableKind, directoryPolicyInformation, PolicyEngine, subjectFactsFrom, type PolicyDecider, type PolicyRule, type RelationshipSource, type SchoolToolRunner, type SubjectSource } from "@educateos/policy";
 import { RetentionPolicy, transitionPrincipal, WorkspaceDirectory } from "@educateos/workspaces";
 import { LearningArtifacts } from "@educateos/learning-artifacts";
-import { AssessmentService, GradebookService, AssignmentId } from "@educateos/assessment";
+import { AssessmentService, GradebookService, AssignmentId } from "@educateos/lms-records";
 import { catalogAlignmentSource, ContentStudio, type AlignmentSource, type ContentReviewer, type ImportFetch } from "@educateos/content-studio";
 import { contentStudioReleases, CourseContentService, CurriculumService, type AiHelpPolicySource, type OfferingScope } from "@educateos/curriculum";
 import { CatalogMirror, catalogSeedRelease, type VerifyRelease } from "@educateos/catalog";

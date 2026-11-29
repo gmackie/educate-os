@@ -1,5 +1,5 @@
 import type { DistrictId } from "@educateos/contracts";
-import type { AssessmentRecordQueries } from "@educateos/assessment";
+import type { AssessmentRecordQueries } from "@educateos/lms-records";
 import { TeacherGradeApproval, type GradeApprovalKey, type GradeApprovalStore } from "@educateos/lti";
 import type { GradeColumnStore } from "./columns.ts";
 

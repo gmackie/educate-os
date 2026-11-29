@@ -2,7 +2,7 @@ import { expect } from "vitest";
 import { ActivityId, DistrictId, OfferingId, PrincipalId, RubricId, SchoolId, type Caller, type PlatformResource, type PolicySettings, type RequestChannel } from "@educateos/contracts";
 import { SHIPPED_PACK_DEFINITIONS } from "@educateos/config";
 import { InMemoryAcademicStore } from "@educateos/academics";
-import { AssessmentService, InMemoryAssessmentRecordStore } from "@educateos/assessment";
+import { AssessmentService, InMemoryAssessmentRecordStore } from "@educateos/lms-records";
 import {
   AssessmentCi,
   AssessmentRuns,

@@ -6,7 +6,7 @@
 import { RevisionId } from "@educateos/contracts";
 import { z } from "zod";
 import type { UsdNano } from "@educateos/contracts";
-import { CriterionId } from "@educateos/assessment";
+import { CriterionId } from "@educateos/lms-records";
 import { Excerpt, TextRange, type AcceptedInput, type EvaluationArtifact, type Evaluator, type RubricCriterion } from "@educateos/assessment-ci";
 import type { GovernedModelRequest, ModelDenialReason, ModelPort, ModelRequestId } from "./model-port.ts";
 import type { AiExecutionProfile } from "./profiles.ts";

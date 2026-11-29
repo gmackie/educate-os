@@ -7,7 +7,7 @@
 // through them before it leaves the service.
 import { z } from "zod";
 import { OfferingId, PrincipalId } from "@educateos/contracts";
-import { AssignmentId } from "@educateos/assessment";
+import { AssignmentId } from "@educateos/lms-records";
 import { ContentTitle, CourseModuleId } from "@educateos/curriculum";
 
 /** Identifies a quiz. */

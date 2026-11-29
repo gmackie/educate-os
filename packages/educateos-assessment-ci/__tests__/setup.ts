@@ -11,7 +11,7 @@ import {
   type RequestChannel,
 } from "@educateos/contracts";
 import { InMemoryAcademicStore } from "@educateos/academics";
-import { AssessmentService, InMemoryAssessmentRecordStore, type SubmissionReceipt } from "@educateos/assessment";
+import { AssessmentService, InMemoryAssessmentRecordStore, type SubmissionReceipt } from "@educateos/lms-records";
 import { NORTHFIELD } from "@educateos/fixtures";
 import { directoryPolicyInformation, InMemoryPolicyAuditSink, PolicyEngine } from "@educateos/policy";
 import { InMemoryWorkspaceStore, WorkspaceDirectory } from "@educateos/workspaces";

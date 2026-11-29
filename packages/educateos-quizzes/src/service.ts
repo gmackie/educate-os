@@ -27,7 +27,7 @@ import {
   type Scope,
   type VerifiedPrincipal,
 } from "@educateos/contracts";
-import { AssignmentId } from "@educateos/assessment";
+import { AssignmentId } from "@educateos/lms-records";
 import type { CourseContentStorage, CourseOutline } from "@educateos/curriculum";
 import { z } from "zod";
 import {
@@ -96,7 +96,7 @@ export interface GradeToRecord {
 export type RecordedGrade = { status: "official"; version: number } | { status: "pending-approval" };
 
 /**
- * The assessment records a quiz's attempts and scores become (`@educateos/assessment`, through the
+ * The assessment records a quiz's attempts and scores become (`@educateos/lms-records`, through the
  * district app). A quiz never makes a grade official itself: it hands each submitted attempt over
  * as a submission and each released score to the official-grade gate, which decides it.
  */

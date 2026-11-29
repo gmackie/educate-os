@@ -1,5 +1,5 @@
 // The Durable Object implementation of `AssessmentRecordStore`, published as its own entry point
-// (`@educateos/assessment/durable-object-store`). Like the AI ledger's store
+// (`@educateos/lms-records/durable-object-store`). Like the AI ledger's store
 // (`@educateos/ai-governance/durable-object-store`), it names the storage it needs structurally and
 // imports nothing from `cloudflare:workers`, so the package's main entry stays runtime-agnostic and
 // the Worker hosting a district's records chooses its own Durable Object class around it.

@@ -405,7 +405,7 @@ learner carries to another district.
 
 Every record is JSON in the shape the district's stores keep it (the Zod schemas in
 `@educateos/contracts`, `@educateos/workspaces`, `@educateos/learning-artifacts`,
-`@educateos/assessment`, `@educateos/curriculum`, `@educateos/discussions`, `@educateos/quizzes`):
+`@educateos/lms-records`, `@educateos/curriculum`, `@educateos/discussions`, `@educateos/quizzes`):
 
 | Path | Holds |
 | --- | --- |

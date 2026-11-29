@@ -5,7 +5,7 @@
 // read as evidence that was never gathered.
 import { z } from "zod";
 import { AssessmentRunId, ContentDigest, EducateOsError, type OfferingId } from "@educateos/contracts";
-import { RubricReleaseRef, isSubmissionDigestOf, type SubmissionItem } from "@educateos/assessment";
+import { RubricReleaseRef, isSubmissionDigestOf, type SubmissionItem } from "@educateos/lms-records";
 import { canonicalTextBytes, isTextMediaType, sha256Digest } from "@educateos/learning-artifacts";
 import { canonicalDigest } from "./canonical.ts";
 import { deepFreeze, runDeterministically } from "./determinism.ts";

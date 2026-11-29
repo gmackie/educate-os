@@ -2,7 +2,7 @@
 // ships here: the default is `unavailable`, and `docs/educateos/assessment-sandbox.md` records how a
 // Cloudflare backend would map `CiSandboxProfile`, every capability of it unverified.
 import { z } from "zod";
-import { CriterionId } from "@educateos/assessment";
+import { CriterionId } from "@educateos/lms-records";
 import { CheckVisibility, type CriterionEvidence, type EvaluationArtifact } from "@educateos/assessment-ci";
 import { compareUsdNano, USD_NANO_PER_CENT, UsdNano, usdNanoFromRational, usdNanoValue } from "@educateos/contracts";
 import type { CiSandboxProfile } from "./profiles.ts";

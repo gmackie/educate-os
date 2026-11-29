@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ArtifactId, Classification, ContentDigest, OfferingId, PrincipalId, RevisionId, Scope, SubmissionId } from "@educateos/contracts";
-import { FeedbackAnchor } from "@educateos/assessment";
+import { FeedbackAnchor } from "@educateos/lms-records";
 import { MediaType } from "@educateos/learning-artifacts";
 import { SourceRights } from "./archive.ts";
 

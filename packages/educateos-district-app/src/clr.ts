@@ -3,7 +3,7 @@
 // it. The issuer itself, its keys and its status list are the deployment's (`DistrictClr`, built by
 // the district Worker).
 import type { DistrictDirectorySnapshot, GuardianRelationship, OfferingId, PrincipalId } from "@educateos/contracts";
-import type { OfficialGradeVersion } from "@educateos/assessment";
+import type { OfficialGradeVersion } from "@educateos/lms-records";
 import type { oneroster } from "@educateos/integrations";
 import type { ClrAssertionInput, ClrIssuer, ClrLearnerIdentitySource, DistrictClrIssuerOptions } from "@educateos/portability";
 import type { CompetencyAttainment } from "./competency-attainment.ts";
