@@ -148,6 +148,11 @@ export function StudentGrades({ client, navigate }: {
             onPress={() => navigate({ type: 'class', id: course.offering.id })}/>
           {summary?.row?.totals?.letter && <Text style={{ color: palette.muted, paddingTop: 8 }}>
             Letter grade: {summary.row.totals.letter}</Text>}
+          {summary?.columns?.filter((column) => column.source === 'lti').map(({ assignmentId, title }) => {
+            const score = summary.row?.cells?.find((cell) => cell.assignmentId === assignmentId)?.score;
+            return score && <Item key={assignmentId} title={title}
+              trailing={<Chip label={score.points + '/' + score.maxPoints} tone="green"/>}/>;
+          })}
         </Card>)}</View>}
     </QueryState>
   </Page>;

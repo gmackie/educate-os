@@ -104,6 +104,19 @@ export const ChildCoursePage = ({ studentId, offeringId }: { studentId: string; 
         <FamilyPrivacyNote childName={childName} />
       </div>
       {course.announcements.length === 0 ? null : <Announcements announcements={course.announcements} />}
+      {course.toolGrades !== undefined && (
+        <section aria-labelledby="tool-grades" className="flex flex-col gap-3">
+          <Text variant="heading" as="h2"><span id="tool-grades">Learning tool grades</span></Text>
+          <ul className="flex flex-col gap-2">
+            {course.toolGrades.map((grade) => (
+              <Surface as="li" key={grade.assignmentId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kumo-hairline p-4">
+                <Text>{grade.title}</Text>
+                <Badge variant="success">{`Official grade: ${scoreText(grade.score)}`}</Badge>
+              </Surface>
+            ))}
+          </ul>
+        </section>
+      )}
       {course.assignments.length === 0 ? (
         <Empty size="sm" icon={<ClipboardTextIcon aria-hidden size={32} />} title="No assignments yet" description="The teacher hasn't assigned anything in this class yet." />
       ) : (

@@ -1,6 +1,6 @@
 // SCHO-179: a class's Learning tools section lists the outside tools the class offers, launched as
 // its instructor, and the scores those tools sent, each named by the class roster and approved or
-// declined by the teacher. Approving records the tool's result; it never changes the gradebook.
+// declined by the teacher. Approved scores appear in the gradebook.
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/dom";
 import { fakeDistrict, IDS } from "./fakeDistrict.ts";
@@ -73,6 +73,17 @@ describe("a class's learning tools", () => {
 });
 
 describe("tool scores to review", () => {
+  it("lets a teacher approve a tool score on the shared approvals screen", async () => {
+    const score = { ...AMARA_SCORE, studentName: "Amara Okafor" };
+    const lti = fakeLtiPlatform({}, [score]);
+    const user = await renderApp(fakeDistrict().client, "#/mcp", undefined, lti);
+    await onScreen(/AI & MCP access/);
+    const panel = await queue();
+    expect(await within(panel).findByText("English 9 · Period 3")).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Approve 8 out of 10 for Amara Okafor from Geometry Lab" }));
+    await waitFor(() => expect(lti.approved).toEqual([{ approvalId: score.approvalId, digest: score.digest }]));
+  });
+
   it("lists this class's waiting scores by the roster's names, with the tool, the score and when it arrived", async () => {
     await open(fakeLtiPlatform({}, [AMARA_SCORE, ELENA_SCORE, OTHER_CLASS]));
     const panel = await queue();
@@ -87,7 +98,7 @@ describe("tool scores to review", () => {
     // Never an identifier, nor a name from outside the class's roster.
     expect(panel.textContent).not.toContain(IDS.amara);
     expect(panel.textContent).not.toContain("Name the directory has");
-    expect(panel.textContent).toContain("Approving records the tool's result for your review. It doesn't change the gradebook.");
+    expect(panel.textContent).toContain("Approving adds the score to the class gradebook.");
     expect(within(amara).getByRole("button", { name: "Approve 8 out of 10 for Amara Okafor from Geometry Lab" }).getAttribute("aria-describedby")).toBeTruthy();
   });
 
@@ -104,7 +115,7 @@ describe("tool scores to review", () => {
     await waitFor(() => expect(within(panel).queryByRole("listitem", { name: "Amara Okafor" })).toBeNull());
     expect(lti.approved).toEqual([{ approvalId: AMARA_SCORE.approvalId, digest: AMARA_SCORE.digest }]);
     expect(document.activeElement).toBe(within(panel).getByRole("listitem", { name: "Elena Petrova" }));
-    await waitFor(() => expect(screen.getAllByRole("status").some((s) => s.textContent?.includes("the gradebook is unchanged"))).toBe(true));
+    await waitFor(() => expect(screen.getAllByRole("status").some((s) => s.textContent?.includes("The score is in the gradebook."))).toBe(true));
   });
 
   it("declines a score with a reason, from the keyboard, and moves focus to the heading once the queue is empty", async () => {

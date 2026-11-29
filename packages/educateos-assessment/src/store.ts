@@ -17,8 +17,11 @@ export interface StoredAssessment {
 export interface AssessmentRecordStore {
   /** Reads the current state. */
   load(): Promise<StoredAssessment>;
-  /** Stores `next` if the stored version is still `expectedVersion`, and throws `conflict` if not. */
-  commit(next: AssessmentState, expectedVersion: number): Promise<void>;
+  /**
+   * Stores `next` if the stored version is still `expectedVersion`, and throws `conflict` if not.
+   * A supplied synchronous write uses the same transaction as the assessment commit.
+   */
+  commit(next: AssessmentState, expectedVersion: number, writeResult?: () => undefined): Promise<void>;
 }
 
 const FEEDBACK_ORDER = ["draft", "shared-with-student", "final"] as const;
@@ -133,12 +136,13 @@ export class InMemoryAssessmentRecordStore implements AssessmentRecordStore {
     return { version: this.#version, state: structuredClone(this.#state) };
   }
 
-  async commit(next: AssessmentState, expectedVersion: number): Promise<void> {
+  async commit(next: AssessmentState, expectedVersion: number, writeResult?: () => undefined): Promise<void> {
     if (expectedVersion !== this.#version) {
       throw new EducateOsError("conflict", "The assessment records changed while this request was in progress; retry it.");
     }
     const parsed = AssessmentState.parse(next);
     assertAssessmentInvariants(this.#state, parsed);
+    writeResult?.();
     this.#state = structuredClone(parsed);
     this.#version += 1;
   }

@@ -189,9 +189,16 @@ export function guardianHandlers<C extends GuardianRequestContext>(options: Guar
           grades: await orNone(assessment.officialGrades(ctx.caller, assignment.id, params.studentId)),
         });
       }
+      const toolGrades = (await assessment.officialLtiGrades(ctx.caller, params.offeringId, params.studentId)).map((version) => ({
+        assignmentId: version.assignmentId,
+        title: version.lti.title,
+        score: version.score,
+        approvedAt: version.approval.approvedAt,
+      }));
       return {
         ...readable,
         assignments: assignments.toSorted((a, b) => a.assignment.dueAt.localeCompare(b.assignment.dueAt)),
+        ...(toolGrades.length === 0 ? {} : { toolGrades }),
         // Decided with the guardian as subject, so a relationship whose scope leaves announcements out shows none.
         announcements: await ctx.publishedAnnouncements(params.offeringId),
       };

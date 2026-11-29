@@ -59,7 +59,11 @@ export const PLATFORM_AGS_COLLECTIONS = {
   scoreTimes: "lti.platform-ags-score-time",
   /** Scores waiting for a teacher: the IF-06 approval queue of the AGS score tool. */
   approvals: "lti.platform-score-approval",
+  /** Completed data migrations for AGS. */
+  migrations: "lti.platform-ags-migration",
 } as const;
+
+const GRADEBOOK_MIGRATION = "gradebook-v1";
 
 function read<T>(schema: z.ZodType<T>, value: unknown, collection: string): T {
   const parsed = schema.safeParse(value);
@@ -153,6 +157,22 @@ export class TablePlatformAgsStore {
     return this.#resultRows(lineItemId);
   }
 
+  /** The latest result for each learner and line item, including results stored before gradebook integration. */
+  allResults(): PlatformAgsResult[] {
+    return this.#table.list(PLATFORM_AGS_COLLECTIONS.results)
+      .map(({ row }) => read(PlatformAgsResult, row.value, PLATFORM_AGS_COLLECTIONS.results));
+  }
+
+  /** Whether historical results have been reconciled with the gradebook. */
+  gradebookRestored(): boolean {
+    return this.#table.get(PLATFORM_AGS_COLLECTIONS.migrations, GRADEBOOK_MIGRATION)?.value === true;
+  }
+
+  /** Records completion after every matching historical result has been published. */
+  markGradebookRestored(): void {
+    this.#table.put(PLATFORM_AGS_COLLECTIONS.migrations, GRADEBOOK_MIGRATION, true);
+  }
+
   /** The learner's official result for a line item, if a teacher approved one. */
   async result(lineItemId: PlatformLineItemId, studentId: PrincipalId): Promise<PlatformAgsResult | undefined> {
     const row = this.#table.get(PLATFORM_AGS_COLLECTIONS.results, tupleKey(lineItemId, studentId));
@@ -163,27 +183,35 @@ export class TablePlatformAgsStore {
    * Makes an approved score the learner's official result, as its next version. `conflict` if the
    * line item is gone or a score with a later timestamp is already official.
    */
-  async recordResult(input: Omit<PlatformAgsResult, "version" | "recordedAt">): Promise<PlatformAgsResult> {
+  recordResult(
+    input: Omit<PlatformAgsResult, "version" | "recordedAt">,
+    expectedRevision: number,
+    commitApproval?: () => void,
+  ): PlatformAgsResult {
     const key = tupleKey(input.lineItemId, input.studentId);
     return this.#table.atomically(() => {
-      if (this.#table.get(PLATFORM_AGS_COLLECTIONS.lineItems, input.lineItemId) === undefined) {
-        throw new EducateOsError("conflict", "The line item no longer exists.");
+      const item = this.#table.get(PLATFORM_AGS_COLLECTIONS.lineItems, input.lineItemId);
+      if (item === undefined || read(PlatformLineItem, item.value, PLATFORM_AGS_COLLECTIONS.lineItems).revision !== expectedRevision) {
+        throw new EducateOsError("conflict", "The line item changed after the score was reviewed.");
       }
       const row = this.#table.get(PLATFORM_AGS_COLLECTIONS.results, key);
       const previous = row === undefined ? undefined : read(PlatformAgsResult, row.value, PLATFORM_AGS_COLLECTIONS.results);
-      if (previous !== undefined && Date.parse(previous.timestamp) > Date.parse(input.timestamp)) {
+      if (previous?.correlationId === input.correlationId) {
+        commitApproval?.();
+        return previous;
+      }
+      if (previous !== undefined && Date.parse(previous.timestamp) >= Date.parse(input.timestamp)) {
         throw new EducateOsError("conflict", "A later score is already official.");
       }
       const result = PlatformAgsResult.parse({ ...input, version: (previous?.version ?? 0) + 1, recordedAt: new Date(this.#now()).toISOString() });
       this.#table.put(PLATFORM_AGS_COLLECTIONS.results, key, result);
+      commitApproval?.();
       return result;
     });
   }
 
   #resultRows(lineItemId: PlatformLineItemId): PlatformAgsResult[] {
-    return this.#table.list(PLATFORM_AGS_COLLECTIONS.results)
-      .map(({ row }) => read(PlatformAgsResult, row.value, PLATFORM_AGS_COLLECTIONS.results))
-      .filter((result) => result.lineItemId === lineItemId);
+    return this.allResults().filter((result) => result.lineItemId === lineItemId);
   }
 }
 
@@ -220,6 +248,17 @@ export class TablePlatformScoreApprovalStore implements ToolApprovalStore {
   }
 
   async transition(id: ToolApprovalId, from: ToolApprovalState, next: PendingToolAction): Promise<boolean> {
+    return this.#transition(id, from, next);
+  }
+
+  /** Commits the runner's decision as part of the score transaction. */
+  apply(next: PendingToolAction & { state: "applied" }): void {
+    if (!this.#transition(next.id, "pending", next)) {
+      throw new EducateOsError("conflict", "The approval changed while the score was being applied.");
+    }
+  }
+
+  #transition(id: ToolApprovalId, from: ToolApprovalState, next: PendingToolAction): boolean {
     const parsed = PendingToolAction.parse(next);
     if (parsed.id !== id) throw new Error("a transition cannot change an action's ID");
     return this.#table.atomically(() => {
@@ -279,6 +318,17 @@ export interface PendingPlatformScore {
   readonly expiresAt: string;
 }
 
+/** The data already verified by the score approval service, with the teacher who approved it. */
+export interface ApprovedPlatformScore {
+  readonly item: PlatformLineItem;
+  readonly score: Omit<PlatformAgsResult, "version" | "recordedAt">;
+  readonly approvedBy: PrincipalId;
+  readonly approvedAt: string;
+}
+
+/** Writes an official grade and, when supplied, its AGS result in one commit. */
+export type PlatformGradePublisher = (grades: readonly ApprovedPlatformScore[], writeResult?: () => undefined) => Promise<void>;
+
 /** What {@link LtiPlatformAgsService} is built from. */
 export interface LtiPlatformAgsServiceOptions {
   readonly districtId: DistrictId;
@@ -293,7 +343,8 @@ export interface LtiPlatformAgsServiceOptions {
   readonly subjects: TablePlatformSubjectStore;
   readonly store: TablePlatformAgsStore;
   /** Where scores wait for a teacher (`TablePlatformScoreApprovalStore`). */
-  readonly approvals: ToolApprovalStore;
+  readonly approvals: TablePlatformScoreApprovalStore;
+  readonly publishGrade?: PlatformGradePublisher;
   /**
    * The URL the AGS endpoints are under. A deployment's line items in an offering are at
    * `<agsUrl>/<deployment ID>/<offering ID>/lineitems`, each line item below that by its ID.
@@ -344,8 +395,36 @@ export class LtiPlatformAgsService {
     this.#runner = new SchoolToolRunner({
       engine: options.policy,
       tools: [this.#scoreTool()],
-      approvals: { store: options.approvals, now: () => new Date(this.#now()) },
+      approvals: { store: options.approvals, commitInHandler: true, now: () => new Date(this.#now()) },
     });
+  }
+
+  /** Restores grades for existing results with a matching, applied teacher decision. Safe to rerun. */
+  async restoreGradebook(): Promise<void> {
+    const { publishGrade, store, approvals } = this.#options;
+    if (publishGrade === undefined || store.gradebookRestored()) return;
+    const results = store.allResults();
+    const decisions = new Map((results.length === 0 ? [] : await approvals.list())
+      .filter((action) => action.tool === PLATFORM_AGS_SCORE_TOOL && action.channel === "lti-service"
+        && action.needs === "approval" && action.state === "applied")
+      .map((action) => [action.correlationId, action]));
+    const grades: ApprovedPlatformScore[] = [];
+    for (const score of results) {
+      const decision = decisions.get(score.correlationId);
+      if (decision?.decidedBy === undefined || decision.decidedAt === undefined) continue;
+      const target = decision.target?.resource;
+      if (target?.kind !== "official-grade" || target.id !== score.lineItemId || target.ownerPrincipalId !== score.studentId
+        || target.scope.level !== "offering" || target.scope.offeringId !== score.offeringId) continue;
+      const approved = ScoreChange.safeParse(decision.input);
+      const item = await store.lineItem(score.lineItemId);
+      if (item === undefined || item.offeringId !== score.offeringId || platformToolForPrincipal(decision.subject.principalId) !== item.toolId
+        || !approved.success || approved.data.lineItemId !== score.lineItemId || approved.data.studentId !== score.studentId
+        || approved.data.timestamp !== score.timestamp || approved.data.scoreGiven !== score.scoreGiven
+        || approved.data.scoreMaximum !== score.scoreMaximum || approved.data.comment !== score.comment) continue;
+      grades.push({ item, score, approvedBy: decision.decidedBy, approvedAt: decision.decidedAt });
+    }
+    if (grades.length > 0) await publishGrade(grades);
+    store.markGradebookRestored();
   }
 
   /** The line items container of a deployment in an offering. */
@@ -557,7 +636,7 @@ export class LtiPlatformAgsService {
       approval: "approver",
       // Only the tool's own service call queues a score; no agent, MCP client or other tool can.
       resource: async (input, context) => (context.channel === "lti-service" ? this.#scoreTarget(input, context.principal.principalId) : undefined),
-      recheck: async (input) => {
+      recheck: async (input, context) => {
         const item = await this.#options.store.lineItem(input.lineItemId);
         const tool = item === undefined ? undefined : await this.#options.tools.tool(item.toolId);
         const deployment = item === undefined ? undefined : await this.#options.tools.deployment(item.deploymentId);
@@ -566,14 +645,27 @@ export class LtiPlatformAgsService {
         }
         if (!(await this.#isLearner(item.offeringId, input.studentId))) throw new EducateOsError("conflict", "The student is no longer a learner in this offering.");
         const official = await this.#options.store.result(input.lineItemId, input.studentId);
-        if (official !== undefined && Date.parse(official.timestamp) > Date.parse(input.timestamp)) {
+        if (official !== undefined && official.correlationId !== context.correlationId && Date.parse(official.timestamp) >= Date.parse(input.timestamp)) {
           throw new EducateOsError("conflict", "A later score is already official.");
         }
       },
       handler: async (input, context) => {
-        const item = await this.#options.store.lineItem(input.lineItemId);
-        if (item === undefined) throw new EducateOsError("conflict", "The line item no longer exists.");
-        return this.#options.store.recordResult({ ...input, offeringId: item.offeringId, correlationId: context.correlationId });
+        const { store, approvals, publishGrade } = this.#options;
+        const decision = context.appliedApproval;
+        if (decision === undefined) throw new Error("an AGS score needs a teacher's approval");
+        const item = await store.lineItem(input.lineItemId);
+        if (item === undefined || decision.target?.version !== String(item.revision)) {
+          throw new EducateOsError("conflict", "The line item changed after the score was reviewed.");
+        }
+        const score = { ...input, offeringId: item.offeringId, correlationId: context.correlationId };
+        const commit = () => store.recordResult(score, item.revision, () => approvals.apply(decision));
+        if (publishGrade === undefined) return commit();
+        await publishGrade([{
+          item, score, approvedBy: decision.decidedBy, approvedAt: decision.decidedAt,
+        }], () => {
+          commit();
+          return undefined;
+        });
       },
     });
   }

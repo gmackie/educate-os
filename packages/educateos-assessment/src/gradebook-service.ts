@@ -13,6 +13,7 @@ import type { AcademicStore } from "@educateos/academics";
 import type { PolicyDecider } from "@educateos/policy";
 import {
   computeGradebook,
+  gradebookAssignments,
   gradebookCsv,
   GradebookColumn,
   GradebookRow,
@@ -184,7 +185,7 @@ export class GradebookService {
     const at = await this.#offering(offeringId);
     await this.#requireGrid(caller, at, "update");
     const { state } = await this.#records.load();
-    const assignments = new Set(state.assignments.filter((a) => a.offeringId === offeringId).map((a) => a.id));
+    const assignments = new Set(gradebookAssignments({ offeringId, assignments: state.assignments, versions: state.gradeVersions }).map((a) => a.id));
     if (input.settings.groups.some((g) => g.assignmentIds.some((id) => !assignments.has(id)))) {
       throw new EducateOsError("validation-failed", "A group names an assignment that is not in this class.");
     }
@@ -199,7 +200,8 @@ export class GradebookService {
     const at = await this.#offering(offeringId);
     await this.#requireGrid(caller, at, "update");
     const { state } = await this.#records.load();
-    if (!state.assignments.some((a) => a.id === input.assignmentId && a.offeringId === offeringId)) {
+    const assignments = gradebookAssignments({ offeringId, assignments: state.assignments, versions: state.gradeVersions });
+    if (!assignments.some((a) => a.id === input.assignmentId)) {
       throw new EducateOsError("validation-failed", "That assignment is not in this class.");
     }
     const student = studentsOf(at.snapshot, offeringId, { includeInactive: true }).find((s) => s.principalId === input.studentPrincipalId);
@@ -232,7 +234,7 @@ export class GradebookService {
     const offeringId = parse(OfferingId, rawOfferingId);
     const at = await this.#offering(offeringId);
     const student = await this.#requireOwnRow(caller, at);
-    const { settings, columns, rows } = await this.#compute(offeringId, [student]);
+    const { settings, columns, rows } = await this.#compute(offeringId, [student], student.principalId);
     return { offeringId, settings, columns, row: rows[0]! };
   }
 
@@ -261,14 +263,16 @@ export class GradebookService {
     return { offeringId, revision: stored.revision, settings, ...(stored.updated === undefined ? {} : { updated: stored.updated }), columns, rows };
   }
 
-  async #compute(offeringId: OfferingId, students: readonly GradebookStudent[]) {
+  async #compute(offeringId: OfferingId, students: readonly GradebookStudent[], ownLtiGradesFor?: PrincipalId) {
     const [{ state }, stored] = await Promise.all([this.#records.load(), this.#gradebooks.load(offeringId)]);
     const settings = stored.settings ?? DEFAULT_GRADEBOOK_SETTINGS;
     const { columns, rows } = computeGradebook({
       offeringId,
       assignments: state.assignments,
-      // Official versions only: proposals and suggested scores are other records, never read here.
-      versions: state.gradeVersions.filter((v) => v.offeringId === offeringId),
+      // Each tool column originates from a grade. The learner view derives these columns from
+      // their own grades so it carries no details from scores approved for classmates.
+      versions: state.gradeVersions.filter((v) => v.offeringId === offeringId
+        && (ownLtiGradesFor === undefined || v.lti === undefined || v.studentPrincipalId === ownLtiGradesFor)),
       settings,
       markers: stored.markers,
       students,

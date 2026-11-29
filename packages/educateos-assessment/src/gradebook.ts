@@ -4,7 +4,7 @@
 // markers change what the totals count, never an official grade.
 import { z } from "zod";
 import { OfferingId, PrincipalId } from "@educateos/contracts";
-import { AssignmentId, GradeScore, type AssignmentBinding, type OfficialGradeVersion } from "./model.ts";
+import { AssignmentId, RecordedGradeScore, type AssignmentBinding, type OfficialGradeVersion } from "./model.ts";
 
 /** Identifies an assignment group within its offering's gradebook. The teacher's client chooses it. */
 export const GradebookGroupId = z.string().regex(/^grp_[a-z0-9][a-z0-9-]{0,62}$/, "expected an assignment group ID (grp_…)").brand<"gradebook-group">();
@@ -121,7 +121,9 @@ export const GradebookColumn = z.strictObject({
   offeringId: OfferingId,
   assignmentId: AssignmentId,
   title: z.string(),
-  dueAt: z.iso.datetime(),
+  dueAt: z.iso.datetime({ offset: true }).optional(),
+  /** Present for columns created by an approved LTI score. */
+  source: z.literal("lti").optional(),
   groupId: GradebookGroupId.optional(),
   pointsPossible: z.number().positive().nullable(),
 });
@@ -136,7 +138,7 @@ export type GradebookColumn = z.infer<typeof GradebookColumn>;
  */
 export const GradebookCell = z.strictObject({
   assignmentId: AssignmentId,
-  score: GradeScore.optional(),
+  score: RecordedGradeScore.optional(),
   version: z.int().positive().optional(),
   marker: GradeMarker.optional(),
   percent: z.number().nullable(),
@@ -204,15 +206,36 @@ export interface ComputedGradebook {
 
 /** Rounds a percentage or point total for display and export, so 89.995 and 89.99499… agree. */
 function round(value: number): number {
-  return Math.round(value * 100) / 100;
+  const scaled = value * 100;
+  return Number.isFinite(scaled) ? Math.round(scaled) / 100 : Math.min(value, Number.MAX_VALUE);
 }
 
-/** The offering's assignments as columns: by due date, then title, then ID, so the order never depends on storage. */
+/** Columns can come from assigned work or a tool's first approved score. */
+export function gradebookAssignments(input: Pick<GradebookInput, "offeringId" | "assignments" | "versions">) {
+  const columns = new Map<AssignmentId, Pick<GradebookColumn, "offeringId" | "title" | "dueAt" | "source"> & { id: AssignmentId }>();
+  for (const assignment of input.assignments) {
+    if (assignment.offeringId === input.offeringId) columns.set(assignment.id, assignment);
+  }
+  for (const version of input.versions) {
+    if (version.offeringId === input.offeringId && version.lti !== undefined) {
+      columns.set(version.assignmentId, {
+        id: version.assignmentId,
+        offeringId: version.offeringId,
+        title: version.lti.title,
+        source: "lti",
+        ...(version.lti.dueAt === undefined ? {} : { dueAt: version.lti.dueAt }),
+      });
+    }
+  }
+  return [...columns.values()];
+}
+
+/** Columns by due date (undated last), then title and ID. */
 export function gradebookColumns(input: Pick<GradebookInput, "offeringId" | "assignments" | "versions" | "settings">): GradebookColumn[] {
   const groupOf = new Map(input.settings.groups.flatMap((g) => g.assignmentIds.map((id) => [id, g.id] as const)));
-  return input.assignments
-    .filter((a) => a.offeringId === input.offeringId)
-    .toSorted((a, b) => compare(a.dueAt, b.dueAt) || compare(a.title, b.title) || compare(a.id, b.id))
+  const dueTime = (column: Pick<GradebookColumn, "dueAt">) => column.dueAt === undefined ? Infinity : Date.parse(column.dueAt);
+  return gradebookAssignments(input)
+    .toSorted((a, b) => dueTime(a) - dueTime(b) || compare(a.title, b.title) || compare(a.id, b.id))
     .map((a) => {
       const maxima = input.versions.filter((v) => v.assignmentId === a.id).map((v) => v.score.maxPoints);
       const groupId = groupOf.get(a.id);
@@ -220,7 +243,8 @@ export function gradebookColumns(input: Pick<GradebookInput, "offeringId" | "ass
         offeringId: a.offeringId,
         assignmentId: a.id,
         title: a.title,
-        dueAt: a.dueAt,
+        ...(a.dueAt === undefined ? {} : { dueAt: a.dueAt }),
+        ...(a.source === undefined ? {} : { source: a.source }),
         ...(groupId === undefined ? {} : { groupId }),
         pointsPossible: maxima.length === 0 ? null : Math.max(...maxima),
       };
@@ -236,7 +260,7 @@ interface Counted {
   column: number;
   earned: number;
   possible: number;
-  percent: number;
+  percent: number | null;
 }
 
 /** The latest official version of each student's grade for each assignment, by `assignment\u0000student`. */
@@ -252,16 +276,28 @@ function latestVersions(versions: readonly OfficialGradeVersion[]): Map<string, 
 /** Combines counted cells the way the settings say: points over points possible, or the mean percent. */
 function combine(cells: readonly Counted[], calculation: GradebookSettings["calculation"]): number | null {
   if (cells.length === 0) return null;
-  if (calculation === "percent") return cells.reduce((sum, c) => sum + c.percent, 0) / cells.length;
+  if (calculation === "percent") {
+    if (cells.some((c) => c.percent === null)) return null;
+    return finitePercent(cells.reduce((sum, c) => sum + c.percent! / cells.length, 0));
+  }
   const possible = cells.reduce((sum, c) => sum + c.possible, 0);
-  return possible === 0 ? null : (cells.reduce((sum, c) => sum + c.earned, 0) / possible) * 100;
+  return possible === 0 ? null : percentOf(cells.reduce((sum, c) => sum + c.earned, 0), possible);
+}
+
+function percentOf(earned: number, possible: number): number | null {
+  return finitePercent((earned / possible) * 100);
+}
+
+/** An LTI point scale can produce a percentage above the finite numeric range. */
+function finitePercent(value: number): number | null {
+  return Number.isFinite(value) ? value : null;
 }
 
 /** The cells a group keeps after dropping its `dropLowest` lowest percentages (the earlier column first on a tie), never all of them. */
 function afterDrops(cells: readonly Counted[], dropLowest: number): { kept: Counted[]; dropped: Counted[] } {
   const drop = Math.min(dropLowest, cells.length - 1);
   if (drop <= 0) return { kept: [...cells], dropped: [] };
-  const lowest = new Set(cells.toSorted((a, b) => a.percent - b.percent || a.column - b.column).slice(0, drop));
+  const lowest = new Set(cells.toSorted((a, b) => (a.percent ?? Infinity) - (b.percent ?? Infinity) || a.column - b.column).slice(0, drop));
   return { kept: cells.filter((c) => !lowest.has(c)), dropped: [...lowest] };
 }
 
@@ -303,9 +339,9 @@ export function computeGradebook(input: GradebookInput): ComputedGradebook {
         ...(marker === undefined ? {} : { marker }),
       };
       if (version !== undefined) {
-        const percent = (version.score.points / version.score.maxPoints) * 100;
+        const percent = percentOf(version.score.points, version.score.maxPoints);
         if (marker !== "excused") counted.set(index, { column: index, earned: version.score.points, possible: version.score.maxPoints, percent });
-        return { ...base, percent: round(percent), counted: marker !== "excused", dropped: false };
+        return { ...base, percent: percent === null ? null : round(percent), counted: marker !== "excused", dropped: false };
       }
       const zero = marker === "missing" && settings.missing === "zero" && (settings.calculation === "percent" || column.pointsPossible !== null);
       if (zero) counted.set(index, { column: index, earned: 0, possible: column.pointsPossible ?? 0, percent: 0 });
@@ -321,14 +357,15 @@ export function computeGradebook(input: GradebookInput): ComputedGradebook {
         .toSorted((a, b) => a.column - b.column);
       const { kept, dropped: lowest } = afterDrops(inGroup, group.dropLowest);
       for (const cell of lowest) dropped.add(cell.column);
-      return { group, percent: combine(kept, settings.calculation) };
+      return { group, hasGrades: kept.length > 0, percent: combine(kept, settings.calculation) };
     });
 
     const kept = [...counted.values()].filter((c) => !dropped.has(c.column)).toSorted((a, b) => a.column - b.column);
     const unweighted = combine(kept, settings.calculation);
-    const weightedGroups = groups.filter((g) => g.group.weight > 0 && g.percent !== null);
+    const weightedGroups = groups.filter((g) => g.group.weight > 0 && g.hasGrades);
     const weightSum = weightedGroups.reduce((sum, g) => sum + g.group.weight, 0);
-    const weighted = weightSum === 0 ? null : weightedGroups.reduce((sum, g) => sum + g.group.weight * g.percent!, 0) / weightSum;
+    const weighted = weightSum === 0 || weightedGroups.some((g) => g.percent === null) ? null
+      : finitePercent(weightedGroups.reduce((sum, g) => sum + (g.group.weight / weightSum) * g.percent!, 0));
     const final = settings.weighting === "group-weights" ? weighted : unweighted;
 
     return {

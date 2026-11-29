@@ -181,6 +181,13 @@ export function FamilyClass({ client, studentId, offeringId }: {
             </View>;
           })}</Card>}
       </Section>
+      {data.toolGrades && data.toolGrades.length > 0 && <Section title="Learning tool grades">
+        <Card>{data.toolGrades.map(({ assignmentId, title, score }) => (
+          <Item key={assignmentId} title={title}
+            leading={<FileText size={20} color={palette.primary}/>}
+            trailing={<Chip label={score.points + '/' + score.maxPoints} tone="green"/>}/>
+        ))}</Card>
+      </Section>}
       {data.announcements && data.announcements.length > 0 && <Section title="Announcements">
         <View style={{ gap: 12 }}>{data.announcements.map((announcement) => <Card key={announcement.id} style={{ gap: 8 }}>
           <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>

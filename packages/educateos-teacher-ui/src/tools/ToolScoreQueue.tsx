@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Empty, LayerCard, Text } from "@cloudflare/kumo";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
 import type { PendingToolScore } from "@educateos/api-client";
+import { classLabel } from "../classes/classLabel.ts";
 import { useAnnounce } from "../Announcer.tsx";
 import { formatDateTime } from "../dates.ts";
 import { Loading } from "../Loading.tsx";
@@ -18,23 +19,31 @@ const points = (value: number) => (Number.isInteger(value) ? String(value) : val
 interface ReviewItem {
   score: PendingToolScore;
   student: string;
+  className?: string | undefined;
 }
 
 /**
- * The scores this class's tools sent, waiting for the teacher (SCHO-179). Each names the student
- * from the class roster, never by anything the tool calls them. Approving records the tool's
- * result for the teacher's review; it does not change the gradebook (SCHO-315).
+ * Tool scores waiting for the teacher. A class view limits the list to that class, and the
+ * shared approvals screen shows all the teacher's pending scores with their class names.
  */
-export const ToolScoreQueue = ({ lti, offeringId }: { lti: LtiPlatformAccess; offeringId: string }) => {
-  const queue = useLoad(`lti-scores:${offeringId}`, async (client): Promise<ReviewItem[]> => {
-    const [scores, roster] = await Promise.all([
-      lti.client.pendingScores().catch((error: unknown) => {
-        // A district with no LTI Platform has no scores waiting.
-        if (isLtiRefusal(error)) return [];
-        throw error;
-      }),
-      client.call("teacher.roster", { params: { offeringId } }),
-    ]);
+export const ToolScoreQueue = ({ lti, offeringId }: { lti: LtiPlatformAccess; offeringId?: string }) => {
+  const queue = useLoad(`lti-scores:${offeringId ?? "all"}`, async (client): Promise<ReviewItem[] | undefined> => {
+    const scores = await lti.client.pendingScores().catch((error: unknown) => {
+      if (isLtiRefusal(error)) return undefined;
+      throw error;
+    });
+    if (scores === undefined) return offeringId === undefined ? undefined : [];
+    if (offeringId === undefined) {
+      if (scores.length === 0) return [];
+      const classes = await client.call("teacher.listOfferings");
+      const labels = new Map<string, string>(classes.map((entry) => [entry.offering.id, classLabel(entry)]));
+      return scores.map((score) => ({
+        score,
+        student: score.studentName ?? "Student",
+        className: labels.get(score.offeringId),
+      }));
+    }
+    const roster = await client.call("teacher.roster", { params: { offeringId } });
     const names = new Map<string, string>(roster.map((entry) => [entry.enrollment.principalId, entry.displayName]));
     return scores
       .filter((score) => score.offeringId === offeringId)
@@ -52,7 +61,7 @@ export const ToolScoreQueue = ({ lti, offeringId }: { lti: LtiPlatformAccess; of
     (target ?? heading.current)?.focus();
   }, [focusAfter]);
 
-  const waiting = queue.status === "ready" ? queue.data.filter((item) => !decided.has(item.score.approvalId)) : [];
+  const waiting = queue.status === "ready" ? (queue.data ?? []).filter((item) => !decided.has(item.score.approvalId)) : [];
   const onDecided = (approvalId: string) => {
     const index = waiting.findIndex((item) => item.score.approvalId === approvalId);
     const next = waiting[index + 1] ?? waiting[index - 1];
@@ -60,18 +69,20 @@ export const ToolScoreQueue = ({ lti, offeringId }: { lti: LtiPlatformAccess; of
     setFocusAfter({ approvalId: next?.score.approvalId });
   };
 
+  if (queue.status === "ready" && queue.data === undefined) return null;
+
   return (
     <section aria-labelledby="tool-scores" className="flex flex-col gap-3">
       <Text variant="heading" as="h2">
         <span id="tool-scores" ref={heading} tabIndex={-1} className="outline-none">Tool scores to review</span>
       </Text>
       <Text variant="secondary" size="sm">
-        <span id={APPROVE_NOTE}>Approving records the tool's result for your review. It doesn't change the gradebook.</span>
+        <span id={APPROVE_NOTE}>Approving adds the score to the class gradebook.</span>
       </Text>
       {queue.status === "loading" && <Loading label="Loading tool scores…" />}
       {queue.status === "error" && <Problem error={queue.error} onRetry={queue.reload} />}
       {queue.status === "ready" && waiting.length === 0 && (
-        <Empty size="sm" icon={<Tray size={32} aria-hidden />} title="Nothing to review" description="Scores this class's tools send appear here for you to approve or decline." />
+        <Empty size="sm" icon={<Tray size={32} aria-hidden />} title="Nothing to review" description="Scores from learning tools appear here for you to approve or decline." />
       )}
       {waiting.length > 0 && (
         <ul className="flex flex-col gap-2">
@@ -124,6 +135,7 @@ const ScoreRow = ({ lti, item, onDecided, onReload }: {
     <LayerCard className="flex flex-col gap-3 p-4">
       <div className="flex flex-col gap-1">
         <Text variant="heading" as="h3"><span id={`score-${score.approvalId}`}>{student}</span></Text>
+        {item.className !== undefined && <Text variant="secondary" size="sm">{item.className}</Text>}
         <Text>{`${score.toolName} · ${score.lineItem.label}`}</Text>
         <Text>{given}</Text>
         <Text variant="secondary" size="sm">
@@ -141,7 +153,7 @@ const ScoreRow = ({ lti, item, onDecided, onReload }: {
           loading={sending}
           onClick={() => void decide(
             () => lti.client.approveScore(score.approvalId, score.digest),
-            `Approved ${summary}. It is recorded for your review; the gradebook is unchanged.`,
+            `Approved ${summary}. The score is in the gradebook.`,
           )}
         >
           Approve

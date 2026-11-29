@@ -118,7 +118,28 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
     targets: directoryRegistrationTargets({ districtId, directory, activities, reservedIssuers: options.reservedIssuers }),
   });
 
-  const platform = options.platform === true ? startDistrictLtiPlatform({ districtId, authorizer: app.engine, stores: lti, directory, jsonBody, origin: toolOrigin, fetch }) : undefined;
+  const platform = options.platform === true ? startDistrictLtiPlatform({
+    districtId,
+    authorizer: app.engine,
+    stores: lti,
+    directory,
+    jsonBody,
+    origin: toolOrigin,
+    fetch,
+    publishGrade: (grades, writeResult) => app.recordApprovedLtiGrades(grades.map(({ item, score, approvedBy, approvedAt }) => ({
+      offeringId: item.offeringId,
+      studentPrincipalId: score.studentId,
+      score: { points: score.scoreGiven, maxPoints: score.scoreMaximum },
+      approval: { approvedBy, approvedAt, channel: "http" },
+      lti: {
+        lineItemId: item.id,
+        title: item.label,
+        ...(item.endDateTime === undefined ? {} : { dueAt: item.endDateTime }),
+        correlationId: score.correlationId,
+        scoreTimestamp: score.timestamp,
+      },
+    })), writeResult),
+  }) : undefined;
 
   // The broker and the service client read keys synchronously; each request first loads the
   // stored set (an imported copy is cached until the stored key IDs change), so a rotation made

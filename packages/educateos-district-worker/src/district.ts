@@ -596,6 +596,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
         seams.rosterFetch ?? ((input, init) => fetch(input, init)),
       ), stores),
     });
+  await lti?.platform?.restoreGradebook();
   // One tool catalog for every agent surface: the EducateOS connector in the AI workspace gets the
   // same tools as the MCP endpoint, decided by the same runner rules and approval queue. A district
   // running the LTI Tool adds its LMS tools (lti-tools.ts).

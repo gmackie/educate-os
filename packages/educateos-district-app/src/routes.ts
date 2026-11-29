@@ -110,6 +110,7 @@ import {
   LatePolicy,
   FeedbackVisibility,
   OfficialGradeVersion,
+  RecordedGradeScore,
   RubricReleaseRef,
   StarterMaterial,
   SubmissionItem,
@@ -911,6 +912,13 @@ export type GuardianAssignmentBody = z.infer<typeof GuardianAssignmentBody>;
 /** A child's class with its assignments. */
 export const GuardianCourseBody = GuardianOfferingBody.extend({
   assignments: z.array(GuardianAssignmentBody),
+  /** Approved scores for work graded by an LTI tool. */
+  toolGrades: z.array(z.strictObject({
+    assignmentId: AssignmentId,
+    title: z.string(),
+    score: RecordedGradeScore,
+    approvedAt: z.iso.datetime(),
+  })).optional(),
   /** The class's published announcements, newest first, where the relationship's scope covers them (SCHO-222). */
   announcements: z.array(Announcement),
 });
