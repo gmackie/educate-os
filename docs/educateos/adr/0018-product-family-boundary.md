@@ -88,6 +88,34 @@ a student-safety function.
 - `apps/mobile` remains the student, teacher and family AI app. ClassCheck becomes the
   attendance app, and EducateOS links out to it.
 
+## Amendments
+
+### 2026-11-29: Phases 4–6
+
+Recorded with the [Phases 4–6 plan](../../plans/2026-11-29-product-split-phases-4-6.html), after
+Phases 1–3 passed production acceptance in Riverbend.
+
+1. **ClassCheck is the Cloudflare app in `gmackie/classcheck`.** It runs on Workers, Durable Objects,
+   D1 and Queues, with its own parent and driver apps. Attendance is its core. Bus tracking is
+   ClassCheck's own module and never part of EducateOS. ClassBack (the Go backend) and
+   `classcheck-app` (its Expo client) are retired. The old API host no longer answers. ClassBack
+   gets its MIT license before it is archived, so its reference code stays reusable.
+2. **Demo districts move to baseLMS before pilot gate G1; real students do not.** The synthetic demo
+   districts move one at a time (Prairie first, Riverbend late, Northfield last), with the in-process
+   LMS-lite kept as rollback. A district with real students moves only after G1 is met, and then
+   straight onto baseLMS.
+3. **District calls to baseLMS carry a district-signed grant.** The record queries (archive,
+   learner record, export, health, grade-return approval) go over a service binding. The binding
+   is the transport, not the credential. Each call carries a short-lived grant signed by the
+   district, naming one district, limited to read queries. It also names the person it acts for
+   whenever there is one (the administrator exporting, the student taking their archive), and
+   baseLMS checks that person against its own records. A grant with no person in it is only for
+   background jobs. A shared service secret is not used.
+4. **baseLMS is public under Apache-2.0** from the start of Phase 4b, because its code comes from
+   this public repository and districts install it from source. "baseLMS" stays the code name until
+   4b lands. It is then named alongside EducateOS, ClassCheck and PlayTrek, before any district
+   installs it.
+
 ## Alternatives considered
 
 - **Keep everything in EducateOS.** This makes the fork harder to keep thin and forces every district
