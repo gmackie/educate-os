@@ -90,10 +90,12 @@ node scripts/generate-lms-schemas.ts --check  # report stale files, exit 1
 ## Tests
 
 - `__tests__/lms-lite.test.ts` runs the `lms` contract against the in-repo LMS-lite: the district
-  `/mcp` (`createSchoolMcpApi` over the full LMS-lite `SchoolToolRunner`) in its generic
-  protected-resource mode (`DelegatedResourceAuthority`, ADR-0017 `mode: "external"`), trusting the
-  kit's test issuer, with Morgan Lee linked by principal ID and delegating to the test client. It
-  pins exactly which checks pass and fail, so a change to either side shows up.
+  `/mcp` (`createSchoolMcpApi` over the full LMS-lite `SchoolToolRunner`) in its protected-resource
+  mode under the identity profile (`DelegatedResourceAuthority` with `profile`, ADR-0017
+  `mode: "external"`, and `toolScopeCheck`, as the district Worker builds it), trusting the kit's
+  test issuer, with Morgan Lee linked by principal ID and delegating to the test client. It pins
+  exactly which checks pass, so a change to either side shows up: every check under DPoP, and every
+  check but the two DPoP ones with bearer tokens when DPoP is made optional.
 - `__tests__/reference-products.test.ts` runs the `attendance` and `play` contracts against a small
   in-test reference product (`__tests__/reference-product.ts`, served through
   `@educateos/provider-fakes`' `routeFetch`) that follows the profile and passes everything. It then
@@ -103,46 +105,46 @@ node scripts/generate-lms-schemas.ts --check  # report stale files, exit 1
 
 ## Known gaps: LMS-lite against `lms-mcp` 1.0.0
 
-LMS-lite's runtime is unchanged by this package. These are the checks it does not pass today, as
-`lms-lite.test.ts` pins them, and the gaps found by reading its code that the kit cannot see.
+LMS-lite's district `/mcp` in external mode passes every check, DPoP included, and
+`lms-lite.test.ts` expects the report to be `conformant`. External mode is a profile resource by
+default (`DISTRICT_CONFIG.mcp.profile`, true unless set false). In it the `/mcp`:
 
-**Failed checks**
+- accepts DPoP-bound tokens (RFC 9449), checking the proof's `htm`, `htu`, `iat` window, `ath`,
+  key against `cnf.jkt`, and single-use `jti` (claimed in the district's OAuth storage, the
+  replay cache the built-in mode uses), and requires them unless `requireDpop: false`;
+- caps lifetimes at 300 s, and requires `jti`, a `district` naming this district, and an `act`
+  naming the client;
+- refuses service-account tokens with 403: `sub == client_id`, no `act`, or an `act` naming anyone
+  else;
+- checks each tool's scope by its product and effect (`lms:read`, `lms:draft`, `lms:write`).
+  `mcp:tools` alone, or another product's scope, opens nothing.
 
-1. **DPoP-bound tokens are refused** (`read.delegated`, `tools.names`, `tools.input-schemas`,
-   `tools.read-only-hints` in a profile run). `DelegatedResourceAuthority` refuses any token with
-   `cnf` and any `DPoP` presentation, because it checks no proofs. `NathanMcpAuthority` does the
-   same. Only the built-in authorization server (`mode: "builtin"`) supports DPoP, and only for
-   tokens it issued itself, not for tokens EducateOS exchanged for another audience. So no LMS-lite
-   mode accepts a profile token.
-2. **Unbound bearer tokens are accepted** (`auth.unbound-token`). DPoP is optional, and only the
-   built-in mode can require it (`mcp.requireDpop`).
-3. **Lifetimes up to 600 s are accepted** (`auth.overlong-lifetime`). `MAX_ACCESS_TOKEN_SECONDS` and
-   `BUILTIN_ACCESS_TOKEN_SECONDS` default to 600. The profile allows 300. `DelegatedResourceAuthority`
-   takes `maxLifetimeSeconds: 300`, but nothing sets it. Nathan mode already defaults to 300.
-4. **The `district` claim is ignored** (`auth.other-district`). The district comes from the
-   directory link of `(iss, sub)`, so a token naming another district, or none, is accepted.
-5. **No per-tool scope** (`auth.missing-tool-scope`). Only the configured `requiredScopes`
-   (`mcp:tools`) are checked, for the whole transport. `lms:read`, `lms:draft` and `lms:write` are not
-   matched against the tool called. Nathan mode turns them into delegation actions (no write
-   actions without `lms:write`/`lms:draft`/`mcp:tools`), which narrows writes but does not keep a
-   token for another product out.
+What remains was found by reading the code. The kit cannot see it.
 
-**Passed with bearer tokens**: the listing (all 28 tools, input schemas identical, read-only hints
-right), the delegated read, and the no-token, expired, other-audience and service-account refusals.
-
-**Not checked by the kit, found in the code**
-
-6. `jti` is not required. `DelegatedResourceAuthority`'s required claims are
-   `sub, iat, exp, client_id, scope`. RFC 9068 and the profile require `jti`.
-7. `act` is not read. The service-account refusal holds because `(iss, sub)` is resolved only as a
-   `person` credential, and a client's ID is not linked to anyone. There is no explicit
-   `sub == client_id` rule.
-8. The EducateOS side of the profile does not exist yet. The district `/token` exchange
-   (`SchoolTokenAuthority.exchange`) is a narrow JSON exchange to opaque `edu_` bearer grants for the
-   district's own `/mcp`. It takes no `resource` or `audience`, mints no RFC 9068 token for a
-   product, and binds nothing to a key.
-9. Nathan mode requires `principal_kind: "agent"` and `nathan_grant`, so it refuses profile tokens
-   even without `cnf`.
-10. LMS-lite's `/mcp` also lists 58 tools outside the contract (EducateOS, `lms-bridge` and directory
-    tools). The contract allows extra tools, and this is expected until the spin-out.
-11. Its listings carry no `outputSchema`. v1 does not require one.
+1. **Only external mode is a profile resource.** The built-in mode's own tokens carry `mcp:tools`
+   alone, live up to 600 s (`BUILTIN_ACCESS_TOKEN_SECONDS`), and are DPoP-bound only with
+   `requireDpop`. Riverbend's demo district relies on that. Nathan mode accepts a DPoP-bound Nathan
+   token as `DPoP` with a proof, but takes Nathan's bearer tokens unless `requireDpop: true`, and
+   staging relies on them. It checks no `district` or `jti` and no per-tool scope (its scope bridge
+   lets `mcp:tools` write). Neither mode is meant to receive profile tokens.
+2. **No server nonces outside the built-in mode.** External and Nathan modes check proofs but send
+   no `DPoP-Nonce`, which the profile says they SHOULD. Replay is bounded by the single-use `jti`
+   cache and the 60 s `iat` window.
+3. **Service accounts are refused on every tool**, not only on student-data tools. The district
+   `/mcp` acts only for a delegating person, so a service account has nothing it could call.
+4. **EducateOS's side of the profile is closed for ClassCheck, PlayTrek and xAPI, but not for LMS.**
+   The built-in authorization server's `/oauth/token` now performs the RFC 8693 exchange (7d6828ed).
+   A DPoP-proved district access token, its client ID and an exact consented product resource from
+   `DISTRICT_CONFIG.mcp.productAudiences` yield an RFC 9068 `at+jwt` after the delegation and policy
+   checks. That token has `aud` set to the product, `district`, `act`, `jti`, `cnf.jkt` and a lifetime
+   of at most 300 s. `mcp-shared` exchanges the grant and signs each pinned product request with the
+   account's own DPoP key (9e6564c5). But `productAudiences` has no `lms` entry and its scopes include
+   no `lms:*`, so EducateOS cannot yet mint an `lms-mcp` token for a spun-out baseLMS. The exchange
+   also runs only in built-in mode, and is off when Attest mandates are required.
+5. Nathan mode requires `principal_kind: "agent"` and `nathan_grant`, so it refuses profile tokens
+   whatever their binding.
+6. LMS-lite's `/mcp` also lists 58 tools outside the contract (EducateOS, `lms-bridge` and directory
+   tools). The contract allows extra tools, and this is expected until the spin-out. EducateOS
+   defines no scopes of its own yet, so these tools are held to the same `lms:*` levels by effect
+   that ADR-0017 named.
+7. Its listings carry no `outputSchema`. v1 does not require one.
