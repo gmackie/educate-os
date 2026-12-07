@@ -171,7 +171,7 @@ export function createDistrict(directory: DistrictDirectorySnapshot = NORTHFIELD
     contextServices: stores.contextServices,
     gradeRoutes: stores.gradeRoutes,
     gradeColumns: stores.gradeColumns,
-    assignments,
+    assignments: () => assignments,
   });
   return { clock, academics, engine, audit, activities, targets, table, stores, assessments, assignments, platformFetch, dynamicRegistration, admin, loadDirectory, grades };
 }

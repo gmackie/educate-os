@@ -36,7 +36,7 @@ function classroomDistrict(courses: Partial<Record<OfferingId, string>> = { [BIO
     courseOf: async (offeringId) => courses[offeringId],
     gradeRoutes: district.stores.gradeRoutes,
     gradeColumns: district.stores.gradeColumns,
-    assignments: district.assignments,
+    assignments: () => district.assignments,
   });
   return { district, classroom, service };
 }

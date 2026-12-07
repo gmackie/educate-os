@@ -4,7 +4,7 @@
 // recorded when it imported the offering: an administrator chooses the offering, never the course.
 import { z } from "zod";
 import { gradeBindingForOffering } from "@educateos/academics";
-import { OfferingId, EducateOsError, type AuthorityBinding, type Authorizer, type Caller, type DistrictDirectorySnapshot, type DistrictId } from "@educateos/contracts";
+import { OfferingId, EducateOsError, type AuthorityBinding, type Authorizer, type Caller, type DistrictDirectorySnapshot, type DistrictId, type PrincipalId } from "@educateos/contracts";
 import { AssignmentId } from "@educateos/assessment";
 import { ClassroomAdapter, type ClassroomCourseWork, type ClassroomGradeRoute, type ClassroomProvider } from "@educateos/lti";
 import type { ConfigurableGradeRouteStore } from "./stores.ts";
@@ -48,8 +48,8 @@ export interface ClassroomGradeAdminOptions {
   readonly courseOf: (offeringId: OfferingId) => Promise<string | undefined>;
   readonly gradeRoutes: ConfigurableGradeRouteStore;
   readonly gradeColumns: GradeColumnStore;
-  /** The LMS's assignments, whose titles name their Classroom columns. */
-  readonly assignments: OfferingAssignments;
+  /** The LMS's assignments, whose titles name their Classroom columns, as read for the person calling. */
+  readonly assignments: (actingFor: PrincipalId) => OfferingAssignments;
 }
 
 /** The coursework a Classroom column call found or made, and whether it made it. */
@@ -93,7 +93,7 @@ export class ClassroomGradeAdminService {
     if (!input.success) throw new EducateOsError("validation-failed", "The Classroom column is malformed.");
     const { assignmentId, maxPoints } = input.data;
     const offeringId = await this.#authorize(caller, input.data.offeringId);
-    const assignment = await offeringAssignment(this.#options.assignments, this.#options.districtId, offeringId, assignmentId);
+    const assignment = await offeringAssignment(this.#options.assignments(caller.principal.principalId), this.#options.districtId, offeringId, assignmentId);
     const title = `${APPROVED_COURSEWORK_PREFIX} ${assignment.title}`;
     let existing: ClassroomCourseWork | undefined;
     for (const work of await this.#adapter.courseWork(offeringId)) {

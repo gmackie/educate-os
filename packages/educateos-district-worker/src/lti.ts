@@ -170,6 +170,8 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
     pending: lti.pendingRegistrations,
     fetch,
   });
+  // Grade return reads its teacher approval as a background read: the passback gate's approval
+  // store is keyed by the grade alone and names no caller.
   const approvals = new OfficialGradeApprovals({ districtId, columns: lti.gradeColumns, grades: app.lms.records });
   const sinks: GradeSink[] = [new LtiAgsGradeSink({ services, registrations: lti.registrations })];
   if (options.classroom !== undefined) sinks.push(new ClassroomGradeSink(options.classroom.provider));
@@ -183,7 +185,7 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
     courseOf: options.classroom.courseOf,
     gradeRoutes: lti.gradeRoutes,
     gradeColumns: lti.gradeColumns,
-    assignments: app.lms.records,
+    assignments: (actingFor) => app.lms.recordsFor(actingFor),
     gradeBinding,
   });
   const admin = new LtiAdminService({
@@ -197,7 +199,7 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
     contextServices: lti.contextServices,
     gradeRoutes: lti.gradeRoutes,
     gradeColumns: lti.gradeColumns,
-    assignments: app.lms.records,
+    assignments: (actingFor) => app.lms.recordsFor(actingFor),
   });
   const advantage = new LtiAdvantageService({
     gradeBinding,
@@ -257,7 +259,7 @@ export function startDistrictLti(options: DistrictLtiOptions): DistrictLti {
 
   /** The content picker: the activities assigned in the launch's offering, posted with the session. */
   async function pickerPage(launch: ResolvedLaunch, session: string): Promise<string> {
-    const choices = await offeringActivities(app.lms.records, activities, districtId, launch.offeringId);
+    const choices = await offeringActivities(app.lms.recordsFor(launch.principal.principalId), activities, districtId, launch.offeringId);
     const items = choices.map(({ activityId, title }) =>
       `<li><label><input type="checkbox" name="activity" value="${escapeHtml(activityId)}"> ${escapeHtml(title)}</label></li>`);
     return [

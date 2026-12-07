@@ -59,14 +59,14 @@ async function offeringTarget(
   };
 }
 
-/** Looks up an assignment's offering through the LMS seam (ADR-0018). */
-async function assignmentOfferingId(app: DistrictApp, assignmentId: string): Promise<string | undefined> {
-  return await app.lms.records.assignmentOffering(assignmentId);
+/** Looks up an assignment's offering through the LMS seam (ADR-0018), for the tool's caller. */
+async function assignmentOfferingId(app: DistrictApp, context: SchoolToolContext, assignmentId: string): Promise<string | undefined> {
+  return await app.lms.recordsFor(context.principal.principalId).assignmentOffering(assignmentId);
 }
 
-/** Looks up a submission's offering and student through the LMS seam (ADR-0018). */
-async function submissionOfferingId(app: DistrictApp, submissionId: string): Promise<{ offeringId: string; studentId: string } | undefined> {
-  const owner = await app.lms.records.submissionOwner(submissionId);
+/** Looks up a submission's offering and student through the LMS seam (ADR-0018), for the tool's caller. */
+async function submissionOfferingId(app: DistrictApp, context: SchoolToolContext, submissionId: string): Promise<{ offeringId: string; studentId: string } | undefined> {
+  const owner = await app.lms.recordsFor(context.principal.principalId).submissionOwner(submissionId);
   return owner && { offeringId: owner.offeringId, studentId: owner.studentPrincipalId };
 }
 
@@ -490,8 +490,8 @@ export function lmsSchoolToolDescriptors(
       route: "teacher.getAssignment",
       action: "read",
       effect: "read",
-      resource: async (i) => {
-        const offeringId = await assignmentOfferingId(app, String(i.assignmentId));
+      resource: async (i, context) => {
+        const offeringId = await assignmentOfferingId(app, context, String(i.assignmentId));
         return offeringId ? offeringTarget(store, offeringId, "activity", "course", String(i.assignmentId)) : undefined;
       },
     }),
@@ -504,8 +504,8 @@ export function lmsSchoolToolDescriptors(
         action: "read",
         effect: "read",
         annotations: READ_ANNOTATIONS,
-        resource: async ({ assignmentId }) => {
-          const offeringId = await assignmentOfferingId(app, assignmentId);
+        resource: async ({ assignmentId }, context) => {
+          const offeringId = await assignmentOfferingId(app, context, assignmentId);
           return offeringId ? offeringTarget(store, offeringId, "rubric", "teacher-only", assignmentId) : undefined;
         },
         handler: async ({ assignmentId }, context) => {
@@ -532,8 +532,8 @@ export function lmsSchoolToolDescriptors(
       route: "teacher.updateAssignment",
       action: "update",
       effect: "write",
-      resource: async (i) => {
-        const offeringId = await assignmentOfferingId(app, String(i.assignmentId));
+      resource: async (i, context) => {
+        const offeringId = await assignmentOfferingId(app, context, String(i.assignmentId));
         return offeringId ? offeringTarget(store, offeringId, "activity", "course", String(i.assignmentId)) : undefined;
       },
     }),
@@ -544,8 +544,8 @@ export function lmsSchoolToolDescriptors(
       route: "teacher.listSubmissions",
       action: "list",
       effect: "read",
-      resource: async (i) => {
-        const offeringId = await assignmentOfferingId(app, String(i.assignmentId));
+      resource: async (i, context) => {
+        const offeringId = await assignmentOfferingId(app, context, String(i.assignmentId));
         return offeringId ? offeringTarget(store, offeringId, "submission", "course") : undefined;
       },
     }),
@@ -556,8 +556,8 @@ export function lmsSchoolToolDescriptors(
       route: "teacher.getFeedback",
       action: "read",
       effect: "read",
-      resource: async (i) => {
-        const sub = await submissionOfferingId(app, String(i.submissionId));
+      resource: async (i, context) => {
+        const sub = await submissionOfferingId(app, context, String(i.submissionId));
         return sub ? offeringTarget(store, sub.offeringId, "feedback", "course", String(i.submissionId)) : undefined;
       },
     }),
@@ -568,8 +568,8 @@ export function lmsSchoolToolDescriptors(
       route: "teacher.submittedContent",
       action: "read",
       effect: "read",
-      resource: async (i) => {
-        const sub = await submissionOfferingId(app, String(i.submissionId));
+      resource: async (i, context) => {
+        const sub = await submissionOfferingId(app, context, String(i.submissionId));
         return sub ? offeringTarget(store, sub.offeringId, "submission", "course", String(i.submissionId)) : undefined;
       },
     }),
@@ -580,8 +580,8 @@ export function lmsSchoolToolDescriptors(
       route: "teacher.addComment",
       action: "create",
       effect: "draft",
-      resource: async (i) => {
-        const sub = await submissionOfferingId(app, String(i.submissionId));
+      resource: async (i, context) => {
+        const sub = await submissionOfferingId(app, context, String(i.submissionId));
         return sub ? offeringTarget(store, sub.offeringId, "feedback", "teacher-only", String(i.submissionId)) : undefined;
       },
     }),
@@ -592,8 +592,8 @@ export function lmsSchoolToolDescriptors(
       route: "teacher.scoreCriterion",
       action: "update",
       effect: "draft",
-      resource: async (i) => {
-        const sub = await submissionOfferingId(app, String(i.submissionId));
+      resource: async (i, context) => {
+        const sub = await submissionOfferingId(app, context, String(i.submissionId));
         return sub ? offeringTarget(store, sub.offeringId, "feedback", "teacher-only", String(i.submissionId)) : undefined;
       },
     }),
@@ -604,8 +604,8 @@ export function lmsSchoolToolDescriptors(
       route: "teacher.releaseFeedback",
       action: "update",
       effect: "publish",
-      resource: async (i) => {
-        const sub = await submissionOfferingId(app, String(i.submissionId));
+      resource: async (i, context) => {
+        const sub = await submissionOfferingId(app, context, String(i.submissionId));
         return sub ? offeringTarget(store, sub.offeringId, "feedback", "course", String(i.submissionId)) : undefined;
       },
     }),
@@ -617,8 +617,8 @@ export function lmsSchoolToolDescriptors(
       action: "review",
       effect: "write",
       approval: "approver",
-      resource: async (i) => {
-        const sub = await submissionOfferingId(app, String(i.submissionId));
+      resource: async (i, context) => {
+        const sub = await submissionOfferingId(app, context, String(i.submissionId));
         return sub ? offeringTarget(store, sub.offeringId, "submission", "course", String(i.submissionId)) : undefined;
       },
     }),
@@ -629,8 +629,8 @@ export function lmsSchoolToolDescriptors(
       route: "teacher.pendingGrades",
       action: "list",
       effect: "read",
-      resource: async (i) => {
-        const offeringId = await assignmentOfferingId(app, String(i.assignmentId));
+      resource: async (i, context) => {
+        const offeringId = await assignmentOfferingId(app, context, String(i.assignmentId));
         return offeringId ? offeringTarget(store, offeringId, "gradebook", "teacher-only") : undefined;
       },
     }),
