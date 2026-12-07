@@ -1,10 +1,11 @@
-import { Pressable, Text, View } from 'react-native';
-import { Bell, BookOpen, CalendarDays, ChevronRight, ClipboardList, Clock, Megaphone, Sparkles, Users } from 'lucide-react-native';
+import { Linking, Platform, Pressable, Text, View } from 'react-native';
+import { Bell, BookOpen, Bus, CalendarDays, ChevronRight, ClipboardList, Clock, Megaphone, Sparkles, Users } from 'lucide-react-native';
 import type { DistrictClient } from '../api/client';
 import type { Activity, Announcement, CalendarEvent, ClassItem, Detail, GuardianChild, Notifications, Principal, Tab } from '../types';
 import { useLoad } from '../hooks/useLoad';
 import { usePalette } from '../ui/theme-context';
 import { Card, dateLabel, Eyebrow, Item, Page, QueryState, Section, shortName, Title } from '../ui/Primitives';
+import { openClassCheckParent } from '../classcheck';
 import { loadFamilyFeed, upcoming as familyUpcoming, type FamilyDue, type FamilyNews } from './FamilyFeed';
 
 type Upcoming = { assignment: Activity['assignment']; course: ClassItem };
@@ -94,6 +95,12 @@ export function Today({ client, me, navigate, changeTab, showAi = true }: {
           <Card>{data.children.map((child) => <Item key={child.studentPrincipalId} title={child.displayName}
             detail="See classes and released grades" leading={<Users color={palette.primary} size={20}/>}
             onPress={() => navigate({ type: 'family-child', id: child.studentPrincipalId })}/>)}</Card>}
+      </Section> : null}
+
+      {me.kind === 'guardian' ? <Section title="Attendance and buses">
+        <Card><Item title="Open ClassCheck" detail="Absences, late arrivals and bus updates are in the ClassCheck app"
+          leading={<Bus color={palette.primary} size={20}/>}
+          onPress={() => { void openClassCheckParent((url) => Linking.openURL(url), Platform.OS); }}/></Card>
       </Section> : null}
 
       {data.family && data.family.due.length > 0 && <Section title="Coming up"
