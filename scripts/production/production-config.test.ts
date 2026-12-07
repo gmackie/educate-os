@@ -436,6 +436,14 @@ test("demo districts never take northfield's hostname, a Worker name already dep
   assert.equal(demoDistrictWorkerName("prairie"), "educateos-prairie-district");
 });
 
+test("a demo district binds baseLMS only when its deployment names it (ADR-0018 amendment 3)", () => {
+  const [riverbend] = DEMO_DISTRICT_DEPLOYMENTS;
+  const plain = buildDemoDistrictConfigs({ districts: [riverbend!], packages: PACKAGES }).get(riverbend!.slug)!;
+  assert.equal(plain.services?.some((svc) => svc.binding === "BASELMS") ?? false, false);
+  const bound = buildDemoDistrictConfigs({ districts: [{ ...riverbend!, baselmsBinding: { service: "baselms-riverbend" } }], packages: PACKAGES }).get(riverbend!.slug)!;
+  assert.deepEqual(bound.services?.filter((svc) => svc.binding === "BASELMS"), [{ binding: "BASELMS", service: "baselms-riverbend" }]);
+});
+
 test("no demo district config carries a secret", () => {
   for (const [slug, config] of DEMOS) {
     for (const name of ["CF_ACCESS_AUD", "CF_ACCESS_ISS", "DISTRICT_CONFIG"]) assert.equal(config.vars?.[name], undefined, `${slug} ${name}`);
