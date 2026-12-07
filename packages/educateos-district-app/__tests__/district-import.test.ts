@@ -21,6 +21,13 @@ import { bootDistrict, competencyOf, ESSAY_RUBRIC, essayActivity, PAGES, type Te
 
 const LIMITS = { maxEntries: 10_000, maxEntryBytes: 64 * 1024 * 1024, maxTotalBytes: 256 * 1024 * 1024, maxCompressionRatio: 1_000 };
 const FIRST_AT = new Date("2026-11-20T09:00:00.000Z");
+/**
+ * When the class is seeded: inside every active demo term, with its 14-day due date too. Installing
+ * an activity checks its due date against the end of the term, which the wall clock passes (Cedar
+ * Valley's fall term ends 2026-12-18).
+ */
+const SEEDED_AT = new Date("2026-11-18T09:00:00.000Z");
+const seededClock = { now: () => SEEDED_AT };
 const SECOND_AT = new Date("2026-11-21T10:30:00.000Z");
 const OPERATOR = PrincipalId.parse("prn_cutover-operator");
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]);
@@ -158,7 +165,7 @@ async function rewritten(zip: ZipArchive, edit: (files: Map<string, Uint8Array>)
 }
 
 async function seededExport(directory: DistrictDirectorySnapshot) {
-  const district = await bootDistrict(directory);
+  const district = await bootDistrict(directory, seededClock);
   const seeded = await seedClass(district);
   const admin = adminOf(directory);
   return { district, seeded, admin, bytes: await exportOf(district.stores, admin, FIRST_AT) };
@@ -271,7 +278,7 @@ describe("what the district import refuses (#547)", () => {
   }, 180_000);
 
   it("names what it cannot restore: here, guardian relationships", async () => {
-    const district = await bootDistrict(northfield);
+    const district = await bootDistrict(northfield, seededClock);
     await seedClass(district);
     const admin = adminOf(northfield);
     const student = northfield.principals.find((p) => p.kind === "student")!.id;
