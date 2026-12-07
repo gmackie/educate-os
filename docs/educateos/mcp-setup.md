@@ -251,7 +251,7 @@ both `/mcp` and `/api`, since it checks no proof of possession for them. If Nath
 `NATHAN_PAIRWISE_SECRET` is set, its sign-in tokens carry a pairwise `sub` while MCP tokens carry
 the user's id, so link both `(issuer, subject)` pairs to the person in the directory.
 
-If you prefer a generic external OAuth authorization server, supply `issuer`, `jwksUri` and `algorithms` (and optional `authorizationServer` when its RFC 8414 URL differs from the JWT `iss`):
+If you prefer an external OAuth authorization server, supply `issuer`, `jwksUri` and `algorithms` (and optional `authorizationServer` when its RFC 8414 URL differs from the JWT `iss`):
 
 ```json
 "mcp": {
@@ -261,6 +261,15 @@ If you prefer a generic external OAuth authorization server, supply `issuer`, `j
   "algorithms": ["ES256"]
 }
 ```
+
+By default this mode treats `/mcp` as a product under the
+[delegated identity profile](product-contracts/identity.md): every token must be DPoP-bound, name
+this district in `district`, carry `jti` and an `act` naming its `client_id`, live at most 300 s, and
+hold the called tool's scope (`lms:read`, `lms:draft` or `lms:write`, [scopes.md](product-contracts/scopes.md)).
+A token whose `sub` is its `client_id` is a service account's and is refused (403). Set
+`"requireDpop": false` to accept the issuer's unbound bearer tokens as well, or `"profile": false`
+for a generic issuer that mints none of the profile's claims; such tokens must still carry `jti`
+and name a person.
 
 To layer custom **Gatekeeper** Rego tool policies (and optional **Attest** `attest_presentation` challenges) on top of EducateOS's built-in FERPA/academic floor, turn on the Gatekeeper overlay:
 
@@ -326,8 +335,8 @@ client to bind), or any invalid, expired, revoked or untrusted chain refuses the
 (see [DPoP](#dpop-sender-constrained-tokens) below), the leaf mandate's `delegate.keyThumbprint`
 must equal the token's `cnf.jkt`, which the request's DPoP proof proved; a mandate naming any other
 key refuses as `delegate_mismatch`. With a bearer token (an OAuth client that sends no DPoP proof,
-or any Nathan or external-issuer token) no key is proven, so the delegate is bound by `client_id`
-alone. Nathan rejects `cnf`, so in Nathan mode the binding is always `client_id`-only.
+or an unbound Nathan or external-issuer token) no key is proven, so the delegate is bound by
+`client_id` alone. A DPoP-bound Nathan or external-issuer token binds the key its proof proved.
 
 **Revocation.** Every mandated call reads the district's live revocation list, so a revocation
 takes effect on the next call. Revoke over the district API (as a person, over `http`):
@@ -438,10 +447,13 @@ requires it:
 - An authorization request may carry `dpop_jkt` (RFC 9449 §10), the thumbprint of the client's
   DPoP key. The code is then bound to that key: exchanging it without a proof by that key fails with
   `invalid_grant`.
-- Set `"requireDpop": true` in `DISTRICT_CONFIG.mcp` (built-in mode only) to issue and accept only
-  DPoP-bound OAuth tokens. Personal `edum_*` tokens are bearer tokens either way.
-- Nathan and external issuers' tokens are checked as bearer tokens: `DPoP` presentations and tokens
-  carrying `cnf` are refused.
+- Set `"requireDpop": true` in `DISTRICT_CONFIG.mcp` to issue and accept only DPoP-bound OAuth
+  tokens. Personal `edum_*` tokens are bearer tokens either way.
+- Nathan and external issuers' DPoP-bound tokens (`cnf.jkt`) are accepted as `DPoP` with a proof by
+  that key, checked like the built-in server's (method, URL, `iat` window, `ath`, single-use `jti`),
+  but without server nonces. A bound token presented as `Bearer` is refused. Nathan's unbound
+  tokens are accepted unless `"requireDpop": true`; an external issuer's only with
+  `"requireDpop": false` or `"profile": false`.
 
 ### Who may use it and write safety
 

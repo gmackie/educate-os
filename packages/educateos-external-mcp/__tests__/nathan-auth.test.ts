@@ -33,7 +33,8 @@ import {
   type AgentMandate,
   type AttestJwk,
 } from "@educateos/policy";
-import { createSchoolMcpApi, NathanMcpAuthority, type NathanGrantStatus } from "../src/index.ts";
+import { createSchoolMcpApi, InMemoryDpopReplayCache, NathanMcpAuthority, type NathanGrantStatus } from "../src/index.ts";
+import { dpopKey, type DpopTestKey } from "./dpop-key.ts";
 
 const NATHAN_ORIGIN = "https://login.northfield.example";
 const NATHAN_ISSUER = `${NATHAN_ORIGIN}/api/auth`;
@@ -72,6 +73,8 @@ async function setupNathanWorld(options: {
   overlay?: ExternalPolicyOverlay;
   mandates?: AttestMandateGate;
   audit?: InMemoryPolicyAuditSink;
+  dpop?: boolean;
+  senderBinding?: "dpop" | "optional";
 } = {}) {
   const { privateKey, publicKey } = await generateKeyPair("EdDSA", { crv: "Ed25519" });
   const snapshot = directoryWithNathanLinks();
@@ -157,6 +160,8 @@ async function setupNathanWorld(options: {
         }
       : {}),
     ...(options.httpFetch ? { fetch: options.httpFetch } : {}),
+    ...(options.dpop ? { dpop: { replay: new InMemoryDpopReplayCache() } } : {}),
+    ...(options.senderBinding ? { senderBinding: options.senderBinding } : {}),
   });
 
   const api = createSchoolMcpApi({
@@ -267,6 +272,40 @@ describe("NathanMcpAuthority (NATH-14 / NATH-15 / ADR-0017)", () => {
       roles: ["district-admin", "teacher"],
     });
     await expect(w.authority.authenticate(studentToken)).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("accepts a DPoP-bound Nathan token only as DPoP with a fresh proof by its key, and can require one", async () => {
+    for (const grantMode of ["jwt-only", "binding"] as const) {
+      const w = await setupNathanWorld({ grantMode, dpop: true });
+      const key = await dpopKey();
+      const bound = await w.mintNathanToken({ cnf: { jkt: key.jkt } });
+      const present = async (k: DpopTestKey, token: string, claims: Record<string, unknown> = {}) =>
+        ({ scheme: "DPoP" as const, method: "POST", url: RESOURCE, proof: await k.proof(token, { iat: Math.floor(w.getNow() / 1000), ...claims }) });
+      const ok = await w.authority.authenticateWithGrant(bound, await present(key, bound));
+      expect(ok.grant).toMatchObject({ keyThumbprint: key.jkt });
+      // A replayed proof, another key's, another URL's, or one over another token is refused.
+      const replay = await present(key, bound);
+      await w.authority.authenticateWithGrant(bound, replay);
+      await expect(w.authority.authenticateWithGrant(bound, replay)).rejects.toMatchObject({ code: "unauthenticated" });
+      await expect(w.authority.authenticateWithGrant(bound, await present(await dpopKey(), bound))).rejects.toMatchObject({ code: "unauthenticated" });
+      await expect(w.authority.authenticateWithGrant(bound, await present(key, bound, { htu: "https://other.example/mcp" }))).rejects.toMatchObject({ code: "unauthenticated" });
+      await expect(w.authority.authenticateWithGrant(bound, await present(key, "another-token"))).rejects.toMatchObject({ code: "unauthenticated" });
+      // A bound token as Bearer, or with no proof, is refused; an unbound one as DPoP too.
+      await expect(w.authority.authenticateWithGrant(bound, { scheme: "Bearer", method: "POST", url: RESOURCE })).rejects.toMatchObject({ code: "unauthenticated" });
+      await expect(w.authority.authenticateWithGrant(bound, { scheme: "DPoP", method: "POST", url: RESOURCE })).rejects.toMatchObject({ code: "unauthenticated" });
+      const unbound = await w.mintNathanToken();
+      await expect(w.authority.authenticateWithGrant(unbound, await present(key, unbound))).rejects.toMatchObject({ code: "unauthenticated" });
+      // Bearer tokens still work unless DPoP is required.
+      expect((await w.authority.authenticateWithGrant(unbound)).principal.principalId).toBe("prn_nf-morgan-lee");
+    }
+    const required = await setupNathanWorld({ grantMode: "jwt-only", dpop: true, senderBinding: "dpop" });
+    await expect(required.authority.authenticate(await required.mintNathanToken())).rejects.toMatchObject({ code: "unauthenticated" });
+    // Without a replay cache a bound token is refused, and DPoP cannot be required.
+    const none = await setupNathanWorld({ grantMode: "jwt-only" });
+    const key = await dpopKey();
+    const bound = await none.mintNathanToken({ cnf: { jkt: key.jkt } });
+    await expect(none.authority.authenticateWithGrant(bound, { scheme: "DPoP", method: "POST", url: RESOURCE, proof: await key.proof(bound) })).rejects.toMatchObject({ code: "unauthenticated" });
+    await expect(setupNathanWorld({ senderBinding: "dpop" })).rejects.toThrow();
   });
 
   it("checks live revocation via Nathan binding and HTTP /mcp-oauth/grant, caches <= 30s, and maps outages to HTTP 503", async () => {

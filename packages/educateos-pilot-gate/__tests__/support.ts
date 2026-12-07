@@ -97,6 +97,13 @@ export function coursePool(snapshot: DistrictDirectorySnapshot, monthlyAllocatio
 }
 
 /**
+ * The district app's clock unless a scenario sets its own: a fixed time inside every active demo
+ * term (the shortest runs 2026-11-16 to 2026-12-11), so that installing an activity, whose due date
+ * must fall before the term ends, does not start failing as the calendar passes a term's end.
+ */
+export const PILOT_NOW = Date.parse("2026-11-18T15:00:00Z");
+
+/**
  * Builds a district app for a harness district, configured as `bootDistrictApp` in the harness
  * configures it (its IdP's tokens as the only credential, a funded course pool, the synthetic
  * model enabled), with scenario overrides, and approves the ELA and math catalog seeds. The seeds
@@ -117,6 +124,7 @@ export async function bootDistrictFor(entry: HarnessDistrict, overrides: PilotOv
     importFetch: web.fetch,
     fundingPools: [coursePool(directory)],
     modelCatalog: [{ ...MODEL, mode: "enabled" }],
+    now: () => new Date(PILOT_NOW),
     ...overrides,
     stores,
   });

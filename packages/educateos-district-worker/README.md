@@ -234,6 +234,12 @@ district's object. The object serves them with `@educateos/external-mcp`, which 
 - `jwksUri`: on the issuer's origin;
 - `algorithms`.
 
+Two more are optional. `profile` (default true) holds tokens to the
+[delegated identity profile](../../docs/educateos/product-contracts/identity.md): this district in
+`district`, `act`, 300 s at most, and the called tool's `lms:*` scope. `requireDpop` (default
+`profile`) refuses tokens that are not DPoP-bound; bound tokens are accepted either way, with proof
+`jti`s claimed in the object's OAuth storage.
+
 Every call acts under the one delegation in force (IF-06) from the token's person to its
 `client_id`, read from this object's delegation store. The call is bounded by that delegation's
 ceiling and by the teacher's roster standing as it is now. Writes wait in the same approval queue
