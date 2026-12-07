@@ -13,7 +13,7 @@ import {
   type VerifiedPrincipal,
 } from "@educateos/contracts";
 import type { ResolvedPrincipal } from "@educateos/identity";
-import type { AssessmentService } from "@educateos/assessment";
+import type { AssessmentService } from "@educateos/lms-records";
 import type { GuardianRelationships, PolicyDecider } from "@educateos/policy";
 import type { GuardianInvitations, IdentityLinkAdminService } from "@educateos/identity-links";
 import type { Announcement } from "./communication/model.ts";

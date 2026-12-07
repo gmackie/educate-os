@@ -7,7 +7,7 @@ import {
   GradeMarkerRecord,
   type AssessmentRecordQueries,
   type AssignmentBinding,
-} from "@educateos/assessment";
+} from "@educateos/lms-records";
 import { CourseOutline } from "@educateos/curriculum";
 import { DiscussionBoard } from "@educateos/discussions";
 import { QuizBook } from "@educateos/quizzes";

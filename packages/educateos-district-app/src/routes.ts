@@ -122,7 +122,7 @@ import {
   GradebookView,
   GradeMarkerInput,
   StudentGradeSummary,
-} from "@educateos/assessment";
+} from "@educateos/lms-records";
 import { AlignmentInput, type ContentItem, type QueueEntry, type StudioRelease } from "@educateos/content-studio";
 import {
   ActivityContent,

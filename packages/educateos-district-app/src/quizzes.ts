@@ -9,7 +9,7 @@
 // only as an opaque ID, and this one names the quiz itself (`act_quiz-…`): no activity is installed
 // for it, so activity views skip it, and the ID finds the assignment again on a retried publish.
 import { ActivityId, EducateOsError, type ArtifactType, type Caller, type DistrictDirectorySnapshot, type VerifiedPrincipal } from "@educateos/contracts";
-import type { AssessmentRecordStore, AssessmentService, AssignmentBinding } from "@educateos/assessment";
+import type { AssessmentRecordStore, AssessmentService, AssignmentBinding } from "@educateos/lms-records";
 import type { LearningArtifacts } from "@educateos/learning-artifacts";
 import type { QuizAssignment, QuizGrading } from "@educateos/quizzes";
 import type { WorkspaceDirectory } from "@educateos/workspaces";

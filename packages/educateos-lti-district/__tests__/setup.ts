@@ -11,7 +11,7 @@ import {
   type PolicySettings,
 } from "@educateos/contracts";
 import { InMemoryAcademicStore, localGradeBinding } from "@educateos/academics";
-import { InMemoryAssessmentRecordStore, type AssessmentState } from "@educateos/assessment";
+import { InMemoryAssessmentRecordStore, type AssessmentState } from "@educateos/lms-records";
 import { NORTHFIELD } from "@educateos/fixtures";
 import { DynamicRegistration, type PlatformRegistration } from "@educateos/lti";
 import { directoryPolicyInformation, PolicyEngine, type PolicyAuditEvent } from "@educateos/policy";

@@ -2,26 +2,18 @@
   "name": "@educateos/assessment",
   "version": "0.1.0",
   "private": true,
-  "description": "EducateOS assessment: assignments bound to offerings, immutable digest-pinned submission snapshots with receipts, anchored feedback with labelled suggested scores, and the teacher-approved official grade gate, each authorized by the ABAC policy engine. Its `./durable-object-store` entry point is the records' Durable Object SQLite store. A library, not a deployable Worker.",
+  "description": "EducateOS assessment: the record-format helper Assessment CI and AI feedback share. The LMS's records (assignments, submissions, receipts, feedback records, grade proposals, official grade versions, the gradebook and the record store) moved to `@educateos/lms-records` (ADR-0018); this package re-exports them, deprecated, for one release, and its `./durable-object-store` entry point re-exports the records' Durable Object store. A library, not a deployable Worker.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./durable-object-store": "./src/durable-object-store.ts"
   },
   "dependencies": {
-    "@educateos/academics": "workspace:*",
-    "@educateos/contracts": "workspace:*",
-    "@educateos/fleet": "workspace:*",
-    "@educateos/learning-artifacts": "workspace:*",
-    "@educateos/policy": "workspace:*",
+    "@educateos/lms-records": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "catalog:",
-    "@cloudflare/workers-types": "catalog:",
     "@gadgets/scripts": "workspace:*",
-    "@educateos/fixtures": "workspace:*",
-    "@educateos/workspaces": "workspace:*",
     "@types/node": "26.1.0",
     "vitest": "catalog:"
   }

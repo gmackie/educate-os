@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ArtifactId, AssessmentRunId, SubmissionId, type Caller } from "@educateos/contracts";
-import type { AssessmentService } from "@educateos/assessment";
+import type { AssessmentService } from "@educateos/lms-records";
 import type { AssessmentCi } from "@educateos/assessment-ci";
 
 const submissionRequest = z.strictObject({ submissionId: SubmissionId });

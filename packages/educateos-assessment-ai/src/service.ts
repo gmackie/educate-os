@@ -5,7 +5,7 @@
 // these runs cannot give.
 import { z } from "zod";
 import { AssessmentRunId, compareUsdNano, type ContentDigest, EducateOsError, SubmissionId, usdNano, usdNanoValue, type Caller, type UsdNano } from "@educateos/contracts";
-import { isSubmissionDigestOf, type AssessmentService, type AssignmentBinding, type RubricReleaseRef, type SubmissionSnapshot } from "@educateos/assessment";
+import { isSubmissionDigestOf, type AssessmentService, type AssignmentBinding, type RubricReleaseRef, type SubmissionSnapshot } from "@educateos/lms-records";
 import {
   assertRubricAuthority,
   assessmentRunIdFor,

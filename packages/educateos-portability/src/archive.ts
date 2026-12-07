@@ -1,5 +1,5 @@
 import { ArtifactType, ContentDigest } from "@educateos/contracts";
-import { AnchorRegion } from "@educateos/assessment";
+import { AnchorRegion } from "@educateos/lms-records";
 import { z } from "zod";
 import {
   AiAssistance,

@@ -18,6 +18,7 @@
     "@educateos/contracts": "workspace:*",
     "@educateos/curriculum": "workspace:*",
     "@educateos/learning-artifacts": "workspace:*",
+    "@educateos/lms-records": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

@@ -1,7 +1,7 @@
 // What the district asserts in a Comprehensive Learner Record (ADR-0009): the roster's sourcedId,
 // and each completed class with a teacher-approved grade, as a completion and never as a grade.
 import { describe, expect, it } from "vitest";
-import type { AssessmentState } from "@educateos/assessment";
+import type { AssessmentState } from "@educateos/lms-records";
 import type { PrincipalId } from "@educateos/contracts";
 import { NORTHFIELD } from "@educateos/fixtures";
 import { oneroster } from "@educateos/integrations";

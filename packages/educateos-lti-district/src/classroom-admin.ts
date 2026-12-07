@@ -5,7 +5,7 @@
 import { z } from "zod";
 import { gradeBindingForOffering } from "@educateos/academics";
 import { OfferingId, EducateOsError, type AuthorityBinding, type Authorizer, type Caller, type DistrictDirectorySnapshot, type DistrictId, type PrincipalId } from "@educateos/contracts";
-import { AssignmentId } from "@educateos/assessment";
+import { AssignmentId } from "@educateos/lms-records";
 import { ClassroomAdapter, type ClassroomCourseWork, type ClassroomGradeRoute, type ClassroomProvider } from "@educateos/lti";
 import type { ConfigurableGradeRouteStore } from "./stores.ts";
 import type { GradeColumnStore } from "./columns.ts";

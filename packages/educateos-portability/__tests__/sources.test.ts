@@ -18,7 +18,7 @@ import {
   type AssignmentBinding,
   type FeedbackComment,
   type SubmissionSnapshot,
- assessmentRecordQueries } from "@educateos/assessment";
+ assessmentRecordQueries } from "@educateos/lms-records";
 import { compileDistrictConfig, SHIPPED_REGISTRY } from "@educateos/config";
 import { InMemoryContentStudioStorage, type ContentItem } from "@educateos/content-studio";
 import { sha256Digest, type ArtifactView } from "@educateos/learning-artifacts";

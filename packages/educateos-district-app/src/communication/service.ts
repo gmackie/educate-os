@@ -14,7 +14,7 @@ import {
   type ResourceRef,
 } from "@educateos/contracts";
 import type { AcademicStore } from "@educateos/academics";
-import type { AssessmentService, AssignmentBinding, AssignmentId, SubmissionSnapshot } from "@educateos/assessment";
+import type { AssessmentService, AssignmentBinding, AssignmentId, SubmissionSnapshot } from "@educateos/lms-records";
 import type { PolicyDecider } from "@educateos/policy";
 import { renderIcs } from "./ics.ts";
 import { isDeliverableAddress, type MailSender } from "./mail.ts";

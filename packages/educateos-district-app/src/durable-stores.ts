@@ -70,8 +70,8 @@ import {
   type GradebookStore,
   type RubricReleaseRef,
   type StoredGradebook,
-} from "@educateos/assessment";
-import { DurableObjectAssessmentRecordStore } from "@educateos/assessment/durable-object-store";
+} from "@educateos/lms-records";
+import { DurableObjectAssessmentRecordStore } from "@educateos/lms-records/durable-object-store";
 import { RubricRelease, rubricDigest, verifyRubricRelease, type RubricReleaseStore } from "@educateos/assessment-ci";
 import { DurableObjectAssessmentRunStore } from "@educateos/assessment-ci/durable-object-store";
 import { DurableObjectContentStudioStorage } from "@educateos/content-studio/durable-object-store";

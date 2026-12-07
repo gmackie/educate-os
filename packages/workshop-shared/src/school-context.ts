@@ -32,7 +32,7 @@ export type SchoolContextResolution =
   | { status: "unsupported" };
 
 // The district's ID grammar: a kind prefix, then a lowercase body (educateos-contracts ids.ts and
-// educateos-assessment model.ts).
+// educateos-lms-records model.ts).
 const ID_BODY = "[a-z0-9][a-z0-9-]{0,62}";
 const PATTERNS: Record<SchoolContextKind, RegExp> = {
   assignment: new RegExp(`^asg_${ID_BODY}$`),

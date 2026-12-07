@@ -620,37 +620,13 @@ importers:
 
   packages/educateos-assessment:
     dependencies:
-      '@educateos/academics':
+      '@educateos/lms-records':
         specifier: workspace:*
-        version: link:../educateos-academics
-      '@educateos/contracts':
-        specifier: workspace:*
-        version: link:../educateos-contracts
-      '@educateos/fleet':
-        specifier: workspace:*
-        version: link:../educateos-fleet
-      '@educateos/learning-artifacts':
-        specifier: workspace:*
-        version: link:../educateos-learning-artifacts
-      '@educateos/policy':
-        specifier: workspace:*
-        version: link:../educateos-policy
+        version: link:../educateos-lms-records
       zod:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@cloudflare/vitest-plugin':
-        specifier: 'catalog:'
-        version: 1.8.5(@cloudflare/workers-types@5.20261027.1)(@types/node@26.1.0)(vitest@5.0.5)
-      '@cloudflare/workers-types':
-        specifier: 'catalog:'
-        version: 5.20261027.1
-      '@educateos/fixtures':
-        specifier: workspace:*
-        version: link:../educateos-fixtures
-      '@educateos/workspaces':
-        specifier: workspace:*
-        version: link:../educateos-workspaces
       '@gadgets/scripts':
         specifier: workspace:*
         version: link:../../scripts
@@ -687,6 +663,9 @@ importers:
       '@educateos/learning-artifacts':
         specifier: workspace:*
         version: link:../educateos-learning-artifacts
+      '@educateos/lms-records':
+        specifier: workspace:*
+        version: link:../educateos-lms-records
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -733,6 +712,9 @@ importers:
       '@educateos/learning-artifacts':
         specifier: workspace:*
         version: link:../educateos-learning-artifacts
+      '@educateos/lms-records':
+        specifier: workspace:*
+        version: link:../educateos-lms-records
       '@educateos/policy':
         specifier: workspace:*
         version: link:../educateos-policy
@@ -768,9 +750,6 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@educateos/assessment':
-        specifier: workspace:*
-        version: link:../educateos-assessment
       '@educateos/assessment-ci':
         specifier: workspace:*
         version: link:../educateos-assessment-ci
@@ -780,6 +759,9 @@ importers:
       '@educateos/learning-artifacts':
         specifier: workspace:*
         version: link:../educateos-learning-artifacts
+      '@educateos/lms-records':
+        specifier: workspace:*
+        version: link:../educateos-lms-records
       '@gadgets/scripts':
         specifier: workspace:*
         version: link:../../scripts
@@ -1210,9 +1192,6 @@ importers:
 
   packages/educateos-discussions:
     dependencies:
-      '@educateos/assessment':
-        specifier: workspace:*
-        version: link:../educateos-assessment
       '@educateos/content-studio':
         specifier: workspace:*
         version: link:../educateos-content-studio
@@ -1222,6 +1201,9 @@ importers:
       '@educateos/curriculum':
         specifier: workspace:*
         version: link:../educateos-curriculum
+      '@educateos/lms-records':
+        specifier: workspace:*
+        version: link:../educateos-lms-records
       '@gmacko/hall-monitor-contracts':
         specifier: file:../../vendor/hall-monitor/gmacko-hall-monitor-contracts-0.3.0.tgz
         version: file:vendor/hall-monitor/gmacko-hall-monitor-contracts-0.3.0.tgz
@@ -1259,9 +1241,6 @@ importers:
       '@educateos/artifacts-git':
         specifier: workspace:*
         version: link:../educateos-artifacts-git
-      '@educateos/assessment':
-        specifier: workspace:*
-        version: link:../educateos-assessment
       '@educateos/assessment-ci':
         specifier: workspace:*
         version: link:../educateos-assessment-ci
@@ -1307,6 +1286,9 @@ importers:
       '@educateos/learning-artifacts':
         specifier: workspace:*
         version: link:../educateos-learning-artifacts
+      '@educateos/lms-records':
+        specifier: workspace:*
+        version: link:../educateos-lms-records
       '@educateos/marketplace':
         specifier: workspace:*
         version: link:../educateos-marketplace
@@ -1858,6 +1840,49 @@ importers:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@26.1.0)(@vitest/browser-playwright@5.0.5)(@vitest/browser-preview@5.0.5)(@vitest/ui@5.0.5)(jsdom@26.1.0(supports-color@10.2.2))(vite@7.3.7(@types/node@26.1.0)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(yaml@2.9.1))
 
+  packages/educateos-lms-records:
+    dependencies:
+      '@educateos/academics':
+        specifier: workspace:*
+        version: link:../educateos-academics
+      '@educateos/contracts':
+        specifier: workspace:*
+        version: link:../educateos-contracts
+      '@educateos/fleet':
+        specifier: workspace:*
+        version: link:../educateos-fleet
+      '@educateos/learning-artifacts':
+        specifier: workspace:*
+        version: link:../educateos-learning-artifacts
+      '@educateos/policy':
+        specifier: workspace:*
+        version: link:../educateos-policy
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@cloudflare/vitest-plugin':
+        specifier: 'catalog:'
+        version: 1.8.5(@cloudflare/workers-types@5.20261027.1)(@types/node@26.1.0)(vitest@5.0.5)
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261027.1
+      '@educateos/fixtures':
+        specifier: workspace:*
+        version: link:../educateos-fixtures
+      '@educateos/workspaces':
+        specifier: workspace:*
+        version: link:../educateos-workspaces
+      '@gadgets/scripts':
+        specifier: workspace:*
+        version: link:../../scripts
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@26.1.0)(@vitest/browser-playwright@5.0.5)(@vitest/browser-preview@5.0.5)(@vitest/ui@5.0.5)(jsdom@26.1.0(supports-color@10.2.2))(vite@7.3.7(@types/node@26.1.0)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(yaml@2.9.1))
+
   packages/educateos-lti:
     dependencies:
       '@educateos/contracts':
@@ -1894,9 +1919,6 @@ importers:
       '@educateos/academics':
         specifier: workspace:*
         version: link:../educateos-academics
-      '@educateos/assessment':
-        specifier: workspace:*
-        version: link:../educateos-assessment
       '@educateos/contracts':
         specifier: workspace:*
         version: link:../educateos-contracts
@@ -1906,6 +1928,9 @@ importers:
       '@educateos/identity':
         specifier: workspace:*
         version: link:../educateos-identity
+      '@educateos/lms-records':
+        specifier: workspace:*
+        version: link:../educateos-lms-records
       '@educateos/lti':
         specifier: workspace:*
         version: link:../educateos-lti
@@ -2036,9 +2061,6 @@ importers:
       '@educateos/artifacts-git':
         specifier: workspace:*
         version: link:../educateos-artifacts-git
-      '@educateos/assessment':
-        specifier: workspace:*
-        version: link:../educateos-assessment
       '@educateos/assessment-ai':
         specifier: workspace:*
         version: link:../educateos-assessment-ai
@@ -2090,6 +2112,9 @@ importers:
       '@educateos/learning-artifacts':
         specifier: workspace:*
         version: link:../educateos-learning-artifacts
+      '@educateos/lms-records':
+        specifier: workspace:*
+        version: link:../educateos-lms-records
       '@educateos/lti':
         specifier: workspace:*
         version: link:../educateos-lti
@@ -2157,9 +2182,6 @@ importers:
       '@educateos/academics':
         specifier: workspace:*
         version: link:../educateos-academics
-      '@educateos/assessment':
-        specifier: workspace:*
-        version: link:../educateos-assessment
       '@educateos/config':
         specifier: workspace:*
         version: link:../educateos-config
@@ -2175,6 +2197,9 @@ importers:
       '@educateos/learning-artifacts':
         specifier: workspace:*
         version: link:../educateos-learning-artifacts
+      '@educateos/lms-records':
+        specifier: workspace:*
+        version: link:../educateos-lms-records
       '@educateos/policy':
         specifier: workspace:*
         version: link:../educateos-policy
@@ -2271,15 +2296,15 @@ importers:
 
   packages/educateos-quizzes:
     dependencies:
-      '@educateos/assessment':
-        specifier: workspace:*
-        version: link:../educateos-assessment
       '@educateos/contracts':
         specifier: workspace:*
         version: link:../educateos-contracts
       '@educateos/curriculum':
         specifier: workspace:*
         version: link:../educateos-curriculum
+      '@educateos/lms-records':
+        specifier: workspace:*
+        version: link:../educateos-lms-records
       zod:
         specifier: 'catalog:'
         version: 4.6.7

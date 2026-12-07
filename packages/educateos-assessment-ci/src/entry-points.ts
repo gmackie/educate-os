@@ -4,7 +4,7 @@
 // names, so every entry point converges on one immutable `AssessmentRun`.
 import { z } from "zod";
 import { ArtifactId, ArtifactType, ContentDigest, RevisionId, EducateOsError, type Caller, type OfferingId } from "@educateos/contracts";
-import { canonicalItems, submissionDigest, type SubmissionItem } from "@educateos/assessment";
+import { canonicalItems, submissionDigest, type SubmissionItem } from "@educateos/lms-records";
 import { AiAssistance, MediaType, canonicalTextBytes, digestHex, isTextMediaType, sha256Digest, type LearningArtifacts } from "@educateos/learning-artifacts";
 import type { SubmittedWork } from "./runs.ts";
 import { XLSX_MEDIA_TYPE, xlsxToCsv, type XlsxToCsvOptions } from "./xlsx.ts";

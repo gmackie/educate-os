@@ -1,6 +1,6 @@
 import { EducateOsError, type PrincipalId, type ResourceId, type Scope } from "@educateos/contracts";
 import type { AcademicStore } from "@educateos/academics";
-import type { AssessmentRecordQueries, FeedbackState } from "@educateos/assessment";
+import type { AssessmentRecordQueries, FeedbackState } from "@educateos/lms-records";
 import { MEDIA_TYPES, type ContentStudioStorage, type StudioRelease } from "@educateos/content-studio";
 import type { ResourceDescriptor } from "@educateos/registry";
 import type { SourceRights } from "./archive.ts";

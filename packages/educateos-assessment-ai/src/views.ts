@@ -2,7 +2,7 @@
 // plain data, with no React and no I/O. The student view is built by filtering, never by trusting
 // its caller to have filtered, so it can be handed every record a submission has.
 import type { AssessmentRunId, RevisionId, SubmissionId } from "@educateos/contracts";
-import type { CriterionId } from "@educateos/assessment";
+import type { CriterionId } from "@educateos/lms-records";
 import {
   evaluatorLabel,
   studentReport,

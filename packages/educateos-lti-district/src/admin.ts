@@ -11,7 +11,7 @@ import {
   type ResourceRef,
 } from "@educateos/contracts";
 import { gradeBindingForOffering } from "@educateos/academics";
-import { AssignmentId, type AssignmentBinding } from "@educateos/assessment";
+import { AssignmentId, type AssignmentBinding } from "@educateos/lms-records";
 import type { AuthorityBinding } from "@educateos/contracts";
 import {
   approvedRegistration,

@@ -8,9 +8,9 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@educateos/assessment": "workspace:*",
     "@educateos/contracts": "workspace:*",
     "@educateos/curriculum": "workspace:*",
+    "@educateos/lms-records": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

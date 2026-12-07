@@ -1,7 +1,7 @@
 // The passback gate reading teacher approvals from E01's official grade versions, with its ledger
 // in the district's record table (SCHO-76).
 import { describe, expect, it } from "vitest";
-import { assessmentRecordQueries } from "@educateos/assessment";
+import { assessmentRecordQueries } from "@educateos/lms-records";
 import { GradePassback, routeOfKind, type GradeDelivery, type GradeSink, type LmsGradeRoute } from "@educateos/lti";
 import { OfficialGradeApprovals } from "../src/index.ts";
 import { AMARA, BIO, BIO_CONTEXT, createDistrict, gradedBiology, MORGAN, NF, NF_CANVAS, rejection } from "./setup.ts";
