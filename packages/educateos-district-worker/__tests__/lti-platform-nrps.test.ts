@@ -54,7 +54,7 @@ async function api(principalId: string, path: string, body?: unknown): Promise<R
  * A fake tool on the origin whose JWKS the test district's fetch publishes, so its client
  * assertions verify, registered by the district admin.
  */
-async function registeredTool(): Promise<FakeLtiTool> {
+async function registeredTool(jwksUrl?: string): Promise<FakeLtiTool> {
   const jwk = JSON.parse(env.TEST_PLATFORM_PRIVATE_JWK) as JWK;
   const keys = new PlatformKeyRing({
     kid: jwk.kid!,
@@ -70,7 +70,7 @@ async function registeredTool(): Promise<FakeLtiTool> {
     fetch: fetchWorker,
     keys,
   });
-  const registered = await api(ADMIN, "/api/lti/platform-tools", tool.registration());
+  const registered = await api(ADMIN, "/api/lti/platform-tools", { ...tool.registration(), ...jwksUrl === undefined ? {} : { jwksUrl } });
   expect(registered.status).toBe(200);
   tool.clientId = ((await registered.json()) as { id: string }).id;
   return tool;
@@ -225,6 +225,26 @@ describe("the district's LTI Platform roster service", () => {
     expect(emailed.members.find((m) => m.user_id === amaraNamed!.user_id)!.email).toBe("family.okafor@northfield.example");
     // People with no email on record (Dmitri, Elena and Lucía) are listed without one.
     expect(emailed.members.filter((m) => m.email === undefined)).toHaveLength(3);
+  });
+
+  it("lets a tool that moved its keys keep its deployment: the roster opens once the admin points the tool at them", async () => {
+    // Registered with a key set that holds no key of the tool's, as a tool whose first JWKS had
+    // no RS256 key: no client assertion of it verifies.
+    const tool = await registeredTool("https://quiz-tool.example/lti/launch-keys.json");
+    const deploymentId = await deploy(tool, [OFFERING], { nrps: true }, { rosterIdentifiers: true });
+    await expectRefused(tool.serviceToken([NRPS_SCOPE]), "token refused (invalid_client)");
+
+    expect((await api(MORGAN, `/api/lti/platform-tools/${tool.clientId}/keys`, { jwksUrl: tool.registration().jwksUrl })).status).toBe(403);
+    expect((await api(ADMIN, `/api/lti/platform-tools/${tool.clientId}/keys`, { jwksUrl: "https://elsewhere.example/jwks.json" })).status).toBe(400);
+    const moved = await api(ADMIN, `/api/lti/platform-tools/${tool.clientId}/keys`, { jwksUrl: tool.registration().jwksUrl });
+    expect(moved.status).toBe(200);
+    expect(await moved.json()).toMatchObject({ id: tool.clientId, jwksUrl: tool.registration().jwksUrl, status: "active" });
+
+    // Same client ID and deployment; the roster now reads, with each member's EducateOS ID as the
+    // LIS person sourcedid the deployment allows.
+    const roster = await tool.memberships(membershipsUrl(deploymentId), await tool.serviceToken([NRPS_SCOPE]));
+    expect(roster.members).toHaveLength(5);
+    expect(roster.members.map((m) => (m as { lis_person_sourcedid?: string }).lis_person_sourcedid)).toContain(AMARA);
   });
 
   it("has no roster route when LTI_PLATFORM is unset", async () => {
