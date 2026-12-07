@@ -9,3 +9,4 @@ export * from "./clever/index.ts";
 export * from "./oneroster/index.ts";
 export * from "./google-classroom/index.ts";
 export * from "./lti/index.ts";
+export * from "./baselms.ts";

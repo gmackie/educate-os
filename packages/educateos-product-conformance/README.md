@@ -74,6 +74,39 @@ that cannot accept DPoP yet gets right. Such a run is never `conformant`.
 The kit cannot see from outside whether a product re-reads its roster on each call, honours
 revocation, requires DPoP nonces or refuses replayed proofs. A product tests those itself.
 
+## District grants
+
+baseLMS also answers the district itself, over a service binding, for the record queries EducateOS
+reads (the archive, the learner record, the export, health and grade return). Each call carries a
+district grant ([identity.md](../../docs/educateos/product-contracts/identity.md), "District
+grants"). `runDistrictGrantConformance` checks baseLMS's entrypoint (`forDistrict(grant)`, in
+process or over the binding's RPC stub) with grants from a `DistrictGrantSigner`: `createTestIssuer`
+is one, and a second test issuer under the same URL is the untrusted key.
+
+```ts
+const signer = await createTestIssuer("https://school.district.example");
+const untrusted = await createTestIssuer("https://school.district.example");
+// baseLMS trusts signer.jwks() for the issuer, and holds dst_example with prn_example-student.
+const report = await runDistrictGrantConformance({
+  target: env.BASELMS, signer, untrusted,
+  audience: "https://lms.district.example", district: "dst_example", subject: "prn_example-student",
+});
+```
+
+| ID | Requires |
+| --- | --- |
+| `grant.queries` | Each of the 11 record read queries answers a grant naming the district and a person |
+| `grant.background` | A grant naming no person is answered |
+| `grant.reads-only` | No write (`importAssessment`, `importOffering`, `commit`, `put`, `delete`) answers |
+| `grant.other-district`, `grant.no-district` | Refused for another district, or none |
+| `grant.other-scope` | Refused unless `scope` is `lms:records.read` |
+| `grant.expired`, `grant.overlong-lifetime`, `grant.no-jti` | Refused when expired, living over 300 s, or without `jti` |
+| `grant.other-audience`, `grant.other-issuer` | Refused for another `aud` or `iss` |
+| `grant.access-token`, `grant.untrusted-key` | Refused for `typ: at+jwt`, or a key the issuer does not publish |
+
+`__tests__/district-grant.test.ts` runs them against `@educateos/provider-fakes`' `fakeBaseLms` over
+LMS-lite's records, which passes every check, and against a target that checks nothing.
+
 ## The schemas and the staleness check
 
 `scripts/generate-lms-schemas.ts` writes `docs/educateos/product-contracts/schemas/lms/` from

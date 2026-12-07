@@ -393,6 +393,13 @@ export interface DemoDistrictDeployment {
    * live grants over the binding rather than `POST /mcp-oauth/grant`. Absent, no binding.
    */
   nathanBinding?: { service: string; applicationId: string };
+  /**
+   * A `BASELMS` service binding to baseLMS, the district's own LMS Worker in the same account
+   * (ADR-0018 amendment 3): its default entrypoint, which answers `forDistrict(grant)`. The binding
+   * only makes baseLMS reachable; `DISTRICT_CONFIG.lms` still chooses it. Absent, no binding, and
+   * LMS-lite serves the course records.
+   */
+  baselmsBinding?: { service: string };
   /** Dedicated customer authentication, provisioning and live grants for the browser client. */
   browserNathan?: { service: string; applicationId: string; clientId: string };
   /**
@@ -473,6 +480,9 @@ export function buildDemoDistrictConfigs({
         binding: "NATHAN", service: district.nathanBinding.service, entrypoint: "NathanVerifier",
         props: { applicationId: district.nathanBinding.applicationId },
       }];
+    }
+    if (district.baselmsBinding) {
+      config.services = [...config.services ?? [], { binding: "BASELMS", service: district.baselmsBinding.service }];
     }
     if (district.browserNathan) {
       const { applicationId, service, clientId } = district.browserNathan;

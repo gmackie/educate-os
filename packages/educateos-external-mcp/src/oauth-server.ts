@@ -69,7 +69,24 @@ const PRODUCT_SCOPES = {
   classcheck: ["attendance:read", "attendance:write"],
   playtrek: ["play:read"],
   xapi: ["statements/read"],
+  // baseLMS's `/mcp` (scopes.md): the ADR-0017 levels, each including the ones before it.
+  lms: ["lms:read", "lms:draft", "lms:write"],
 };
+
+/** The delegated actions beyond `read` and `list` a product scope needs (scopes.md). */
+const SCOPE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
+  "attendance:write": ["create", "update"],
+  "lms:draft": ["create", "review"],
+  "lms:write": ["create", "update"],
+};
+
+/** The resource kinds a delegation must reach for its holder to be given a product's token. */
+const PRODUCT_KINDS = {
+  classcheck: ["offering"],
+  playtrek: ["activity", "learning-guidance"],
+  xapi: ["learning-guidance"],
+  lms: ["course-content", "submission"],
+} as const satisfies Record<keyof typeof PRODUCT_SCOPES, readonly string[]>;
 
 /** Persisted ES256 signing key pair for one district's built-in OAuth server. */
 export interface StoredOAuthSigningKey {
@@ -299,6 +316,52 @@ export class DurableObjectMcpOAuthStorage implements McpOAuthStorage {
   }
 }
 
+/** The district's ES256 signing key: its access tokens' and district grants' key, published in its JWKS. */
+export interface DistrictOAuthSigningKey {
+  /** The key's ID. */
+  readonly kid: string;
+  /** Its JWS algorithm. */
+  readonly alg: "ES256";
+  /** The private key. */
+  readonly privateKey: CryptoKey;
+  /** The public key. */
+  readonly publicKey: CryptoKey;
+  /** The public key as published at `/.well-known/jwks.json`. */
+  readonly publicJwk: JWK;
+}
+
+/**
+ * The district's signing key from `storage`, made and stored on first use, then kept. One loader per
+ * district: everything that signs with the key (the built-in OAuth server and the district's baseLMS
+ * grants) shares it, so a first start never makes two keys.
+ */
+export function districtSigningKey(
+  storage: Pick<McpOAuthStorage, "getSigningKey" | "setSigningKey">,
+  now: () => number = Date.now,
+): () => Promise<DistrictOAuthSigningKey> {
+  let cachedKey: Promise<DistrictOAuthSigningKey> | undefined;
+  return () => {
+    cachedKey ??= (async () => {
+      let stored = await storage.getSigningKey();
+      if (stored === undefined) {
+        const pair = await generateKeyPair("ES256", { extractable: true });
+        const kid = `eos-mcp-${randomHex(8)}`;
+        const privateJwk = await exportJWK(pair.privateKey);
+        const publicJwk = { ...(await exportJWK(pair.publicKey)), kid, alg: "ES256", use: "sig" };
+        stored = { kid, privateJwk, publicJwk, createdAt: new Date(now()).toISOString() };
+        await storage.setSigningKey(stored);
+      }
+      const privateKey = await importJWK(stored.privateJwk, "ES256") as CryptoKey;
+      const publicKey = await importJWK(stored.publicJwk, "ES256") as CryptoKey;
+      return { kid: stored.kid, alg: "ES256" as const, privateKey, publicKey, publicJwk: stored.publicJwk };
+    })().catch((err: unknown) => {
+      cachedKey = undefined;
+      throw err;
+    });
+    return cachedKey;
+  };
+}
+
 /** Options for {@link createBuiltInMcpOAuth}. */
 export interface BuiltInMcpOAuthOptions {
   /** Exact district public origin, e.g. `https://school.example.org`. */
@@ -309,6 +372,11 @@ export interface BuiltInMcpOAuthOptions {
   allowedOrigins: readonly string[];
   /** Durable OAuth state (signing key, registered clients, auth codes, refresh tokens). */
   storage: McpOAuthStorage;
+  /**
+   * The district's signing key, when something else signs with it too (see
+   * {@link districtSigningKey}). Defaults to one loaded from `storage`.
+   */
+  signingKey?: () => Promise<DistrictOAuthSigningKey>;
   /** Live directory snapshot reader (read on every authentication and consent). */
   directory: () => Promise<DistrictDirectorySnapshot>;
   /** Live delegation store (IF-06). */
@@ -331,9 +399,9 @@ export interface BuiltInMcpOAuthOptions {
    */
   requireDpop?: boolean;
   /** Installed product versions verified to enforce educateos_offering. xAPI always enforces it. */
-  offeringBoundProducts?: readonly ("classcheck" | "playtrek")[];
-  /** Explicit per-district allowlist for product token exchange. */
-  productAudiences?: { classcheck?: string | undefined; playtrek?: string | undefined; xapi?: string | undefined };
+  offeringBoundProducts?: readonly ("classcheck" | "playtrek" | "lms")[];
+  /** Explicit per-district allowlist for product token exchange; `lms` is the district's baseLMS `/mcp`. */
+  productAudiences?: { classcheck?: string | undefined; playtrek?: string | undefined; xapi?: string | undefined; lms?: string | undefined };
   /**
    * Server-provided DPoP nonces (RFC 9449 §8 and §9). Absent or true, every DPoP proof, at the token
    * endpoint and on `/mcp`, must carry a current nonce: one without is answered `use_dpop_nonce`
@@ -596,32 +664,11 @@ button.secondary { background: transparent; color: var(--fg); }
 export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInMcpOAuth {
   const origin = new URL(options.origin).origin;
   const resource = `${origin}/mcp`;
-  const products = (["classcheck", "playtrek", "xapi"] as const).filter(p => options.productAudiences?.[p]);
+  const products = (["classcheck", "playtrek", "xapi", "lms"] as const).filter(p => options.productAudiences?.[p]);
   const supportedScopes = [MCP_SCOPE, ...products.flatMap(p => PRODUCT_SCOPES[p])];
   const now = options.now ?? Date.now;
 
-  let cachedKey: Promise<{ kid: string; privateKey: CryptoKey; publicKey: CryptoKey; publicJwk: JWK }> | undefined;
-
-  async function signingKey() {
-    cachedKey ??= (async () => {
-      let stored = await options.storage.getSigningKey();
-      if (stored === undefined) {
-        const pair = await generateKeyPair("ES256", { extractable: true });
-        const kid = `eos-mcp-${randomHex(8)}`;
-        const privateJwk = await exportJWK(pair.privateKey);
-        const publicJwk = { ...(await exportJWK(pair.publicKey)), kid, alg: "ES256", use: "sig" };
-        stored = { kid, privateJwk, publicJwk, createdAt: new Date(now()).toISOString() };
-        await options.storage.setSigningKey(stored);
-      }
-      const privateKey = await importJWK(stored.privateJwk, "ES256") as CryptoKey;
-      const publicKey = await importJWK(stored.publicJwk, "ES256") as CryptoKey;
-      return { kid: stored.kid, privateKey, publicKey, publicJwk: stored.publicJwk };
-    })().catch((err: unknown) => {
-      cachedKey = undefined;
-      throw err;
-    });
-    return cachedKey;
-  }
+  const signingKey = options.signingKey ?? districtSigningKey(options.storage, now);
 
   /**
    * A 32-byte key derived (HKDF-SHA256, `info`) from this district's persisted signing key, so it
@@ -1060,10 +1107,10 @@ export function createBuiltInMcpOAuth(options: BuiltInMcpOAuthOptions): BuiltInM
       const ceiling = delegation.ceiling;
       const enforcesOffering = product === "xapi" || options.offeringBoundProducts?.includes(product);
       const offering = enforcesOffering && ceiling.scope.level === "offering" ? ceiling.scope.offeringId : undefined;
-      const writes = requested.includes("attendance:write");
-      if ((ceiling.scope.level !== "district" && !offering) || !["read", "list", ...(writes ? ["create", "update"] : [])].every(a => ceiling.actions.some(v => v === a))
+      const actions = new Set(["read", "list", ...requested.flatMap(s => SCOPE_ACTIONS[s] ?? [])]);
+      if ((ceiling.scope.level !== "district" && !offering) || ![...actions].every(a => ceiling.actions.some(v => v === a))
           || !["course", "teacher-only"].every(c => ceiling.classifications.some(v => v === c))
-          || !(product === "playtrek" ? ["activity", "learning-guidance"] : product === "xapi" ? ["learning-guidance"] : ["offering"]).every(k => ceiling.kinds.some(v => v === k))) {
+          || !PRODUCT_KINDS[product].every(k => ceiling.kinds.some(v => v === k))) {
         return jsonResponse({ error: "invalid_scope" }, 400);
       }
       const policy = await options.policy.decide({

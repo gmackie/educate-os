@@ -15,7 +15,9 @@ import {
   BUILTIN_OAUTH_AUTHORIZE_PATH,
   BUILTIN_OAUTH_BYPASS_PATHS,
   createBuiltInMcpOAuth,
+  districtSigningKey,
   DurableObjectMcpOAuthStorage,
+  type DistrictOAuthSigningKey,
 } from "@educateos/external-mcp/oauth-server";
 import { DelegatedResourceAuthority } from "@educateos/external-mcp/resource-auth";
 import { AcademicDirectory } from "@educateos/academics";
@@ -41,7 +43,7 @@ import {
   type ExternalPolicyOverlay,
 } from "@educateos/policy";
 import { decisionRootAnchor, districtDecisionLedger, type DistrictDecisionLedger } from "./decision-ledger.ts";
-import { analyticsSettings, authorityFor, classroomCourseOf, cloudflareAnalytics, createDistrictApp, PublisherTrust, readProductAnalyticsDeployment, type ClassroomGradeSource, type DistrictApp, type DistrictAppOptions, type RosterSourceFactory } from "@educateos/district-app";
+import { analyticsSettings, authorityFor, classroomCourseOf, cloudflareAnalytics, createDistrictApp, districtGrants, PublisherTrust, readProductAnalyticsDeployment, type BaseLmsService, type ClassroomGradeSource, type DistrictApp, type DistrictAppOptions, type RosterSourceFactory } from "@educateos/district-app";
 import { clever, googleclassroom } from "@educateos/integrations";
 import { durableDistrictStores, type DistrictSqlStorage } from "@educateos/district-app/durable-stores";
 import { createSchoolToolService, type SchoolToolService } from "@educateos/gatekeeper";
@@ -196,6 +198,8 @@ export interface DistrictSeams {
   workshopReleases?: NonNullable<Parameters<typeof createDistrictApp>[0]["workshopReleases"]>;
   /** The AI call guard's ledger reports (`AI_GUARD_USAGE`), for the administrator's AI usage and cost. */
   guardLedger?: DistrictAppOptions["guardLedger"];
+  /** baseLMS's entrypoint (`BASELMS`), which `DISTRICT_CONFIG.lms` may choose to serve the course records (ADR-0018). */
+  baselms?: BaseLmsService;
   /** The fetch the Content Studio imports URLs with, after its own URL checks. */
   importFetch: ImportFetch;
   /** The keys Access assertions are verified with. Defaults to the team's published certs. */
@@ -495,9 +499,13 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     signingKey: settings.clrSigningKey,
     retiredKeys: settings.clrRetiredKeys,
   });
+  // One signing key for the built-in OAuth server's tokens and the district's baseLMS grants.
+  const oauthStorage = new DurableObjectMcpOAuthStorage(storage);
+  const signingKey = districtSigningKey(oauthStorage);
   const app = await createDistrictApp({
     stores,
     verifyRequest,
+    ...baselmsFor(config, seams.baselms, signingKey),
     // The offerings' grade routes live in the LTI tables, on this same storage (ADR-0018).
     gradeRoutes: new TableGradeRouteStore(runtimeTable),
     plannerAi: seams.plannerRuntime?.(() => readDistrictWorkerConfig(settings.config).plannerAi, runtimeTable, { districtId: config.directory.district.id, lifecycle: stores.studentLearningLifecycle }),
@@ -684,7 +692,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
       }),
     }),
     mcp: startDistrictMcp(
-      storage,
+      { storage: oauthStorage, signingKey },
       config,
       stores,
       app,
@@ -712,6 +720,27 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
   };
 }
 
+const lmsLogger = createLogger({ component: "educateos.district.lms" });
+
+/**
+ * baseLMS for the district app (ADR-0018 amendment 3), when `DISTRICT_CONFIG.lms` chooses it and the
+ * Worker has the `BASELMS` binding: each call carries a grant signed with the built-in MCP issuer's
+ * key, whose JWKS baseLMS verifies it with. Otherwise nothing, and LMS-lite serves the records as before.
+ */
+function baselmsFor(
+  config: DistrictWorkerConfig,
+  service: BaseLmsService | undefined,
+  signingKey: () => Promise<DistrictOAuthSigningKey>,
+): Pick<DistrictAppOptions, "baselms"> {
+  if (config.lms?.provider !== "baselms") return {};
+  if (service === undefined || config.mcp === undefined) {
+    lmsLogger.warn("baseLMS is configured but not bound; LMS-lite serves the course records", { event: "district.lms.baselms-unbound" });
+    return {};
+  }
+  const grants = districtGrants({ issuer: config.mcp.origin, audience: config.lms.url, districtId: config.directory.district.id, signingKey });
+  return { baselms: { service, grants } };
+}
+
 /**
  * The organization MCP endpoint (full LMS-lite tool catalog), or `undefined` when `DISTRICT_CONFIG.mcp`
  * is absent. Supports built-in Cloudflare Access-backed OAuth 2.1 + scoped personal bearer tokens
@@ -720,7 +749,7 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
  * delegation ceiling, and shared durable human approval queue.
  */
 function startDistrictMcp(
-  storage: DistrictSqlStorage,
+  oauth: { storage: DurableObjectMcpOAuthStorage; signingKey: () => Promise<DistrictOAuthSigningKey> },
   config: DistrictWorkerConfig,
   stores: ReturnType<typeof durableDistrictStores>,
   app: DistrictApp,
@@ -778,7 +807,7 @@ function startDistrictMcp(
 
   const isNathan = settings.mode === "nathan";
   const isExternal = !isNathan && "issuer" in settings;
-  const oauthStorage = new DurableObjectMcpOAuthStorage(storage);
+  const oauthStorage = oauth.storage;
 
   const nathanAuth: NathanMcpAuthority | undefined = isNathan
     ? new NathanMcpAuthority({
@@ -829,6 +858,7 @@ function startDistrictMcp(
     districtId: app.districtId,
     allowedOrigins: settings.allowedOrigins ?? [],
     storage: oauthStorage,
+    signingKey: oauth.signingKey,
     directory: async () => (await stores.directory.load()).snapshot,
     delegations: stores.delegations,
     policy: app.engine,

@@ -17,7 +17,7 @@ acts for, which tools each product offers to agents, and the shape of the events
 
 | Document | Version | What it fixes |
 | --- | --- | --- |
-| [identity.md](identity.md) | 1.0.0 | The delegated identity profile: how an EducateOS principal's call reaches a product, the token's claims, sender binding, revocation, and the refusal of service accounts on student data |
+| [identity.md](identity.md) | 1.1.0 | The delegated identity profile: how an EducateOS principal's call reaches a product, the token's claims, sender binding, revocation, and the refusal of service accounts on student data; and the district grants a district's own record queries to baseLMS carry |
 | [scopes.md](scopes.md) | 1.0.0 | The scope vocabulary of each product, mapped to ADR-0005 actions, kinds and classifications |
 | [lms-mcp.md](lms-mcp.md) | 1.1.0 | baseLMS's MCP tools: the 28 `lms` tools of LMS-lite, names kept |
 | [attendance-mcp.md](attendance-mcp.md) | 1.0.0 | ClassCheck's MCP tools |

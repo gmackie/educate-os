@@ -1,6 +1,7 @@
 // Access tokens and DPoP proofs under the delegated identity profile
 // (`docs/educateos/product-contracts/identity.md`), for the conformance checks to present.
 import { calculateJwkThumbprint, exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
+import { DISTRICT_GRANT_TYPE, type DistrictGrantSigner } from "./district-grant.ts";
 
 /** The claims of an access token under the delegated identity profile (RFC 9068 plus `district`). */
 export interface AccessTokenClaims {
@@ -39,8 +40,8 @@ export interface ConformanceTokenSigner {
   sign(claims: AccessTokenClaims): Promise<string>;
 }
 
-/** A {@link ConformanceTokenSigner} with its own fresh key, for tests. */
-export interface TestIssuer extends ConformanceTokenSigner {
+/** A {@link ConformanceTokenSigner} with its own fresh key, for tests. It signs district grants too. */
+export interface TestIssuer extends ConformanceTokenSigner, DistrictGrantSigner {
   /** The public JWKS the product under test must trust for `issuer`. */
   jwks(): { keys: JWK[] };
 }
@@ -54,6 +55,8 @@ export async function createTestIssuer(issuer: string): Promise<TestIssuer> {
     issuer,
     jwks: () => ({ keys: [{ ...jwk, kid }] }),
     sign: (claims) => new SignJWT({ ...claims }).setProtectedHeader({ alg: "ES256", typ: "at+jwt", kid }).sign(privateKey),
+    signDistrictGrant: (claims, header) =>
+      new SignJWT({ ...claims }).setProtectedHeader({ alg: "ES256", typ: header?.typ ?? DISTRICT_GRANT_TYPE, kid }).sign(privateKey),
   };
 }
 

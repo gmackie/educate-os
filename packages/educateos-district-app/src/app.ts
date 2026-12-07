@@ -57,6 +57,7 @@ import { Delegations, guardianGuidanceRelationships, guardianRelationships, Guar
 import { GuardianInvitations, IdentityLinkAdminService } from "@educateos/identity-links";
 import { guardianHandlers, type GuardianRouteName } from "./guardians.ts";
 import { lmsLiteProvider, type LmsProvider } from "./lms-provider.ts";
+import { remoteLmsProvider, type RemoteLmsOptions } from "./lms-provider-remote.ts";
 import { familyAdults, familyNotice, HomeLearningService, type ChildSession, type HomeLearningPurge } from "@educateos/home-learning";
 import { childSessionToken, deleteCommunityPrincipal, enforceChildSession, homeLearningHandlers, joinCommunity, type HomeLearningOptions, type HomeLearningRouteName } from "./home-learning.ts";
 import { guidanceHandlers, type GuidanceRouteName } from "./guidance-routes.ts";
@@ -295,6 +296,12 @@ export interface DistrictAppOptions {
    * Classroom grade panel reads its course from. Without it, every offering's grades are `unset`.
    */
   gradeRoutes?: GradeRouteReader;
+  /**
+   * baseLMS (ADR-0018 amendment 3): when given, the district's course records are read from baseLMS
+   * over its service binding, each call under a fresh district grant. Absent, the built-in LMS-lite
+   * serves them, as before.
+   */
+  baselms?: Pick<RemoteLmsOptions, "service" | "grants">;
   /** Told why a Classroom grade read was unavailable, for the Worker to log. */
   onClassroomGradesUnavailable?: (failure: { surface: "student" | "teacher"; error: unknown }) => void;
 
@@ -528,7 +535,9 @@ function agentSuggestion(caller: Caller): { suggestedBy?: { kind: "ai"; modelId:
 
 export async function createDistrictApp(options: DistrictAppOptions): Promise<DistrictApp> {
   const { stores } = options;
-  const lms = lmsLiteProvider(stores, options.gradeRoutes);
+  const lms = options.baselms === undefined
+    ? lmsLiteProvider(stores, options.gradeRoutes)
+    : remoteLmsProvider({ ...options.baselms, ...(options.gradeRoutes === undefined ? {} : { gradeRoutes: options.gradeRoutes }) });
   const districtId = (await stores.directory.load()).snapshot.district.id;
   const now = options.now ?? (() => new Date());
   const authority = authorityFor(options.authority);
@@ -846,7 +855,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
       workspaces: ctx.workspaces(),
       directory: stores.directory,
       policy: ctx.decider,
-      records: new DistrictStudentRecordSource({ assessment: lms.records, studio: stores.contentStudio, directory: stores.directory }),
+      records: new DistrictStudentRecordSource({ assessment: lms.recordsFor(ctx.caller.principal.principalId), studio: stores.contentStudio, directory: stores.directory }),
       mappings: stores.exportMappings,
       now,
     });
@@ -882,7 +891,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
       return districtClrSubject(
         ctx.snapshot,
         await stores.rosterSources.load(),
-        await lms.records.studentGradeVersions(learner),
+        await lms.recordsFor(ctx.caller.principal.principalId).studentGradeVersions(learner),
         learner,
         await stores.competencyAttainments.listForStudent(learner),
         offerings,
@@ -902,7 +911,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
       store: stores.competencyAttainments,
       policy: ctx.decider,
       snapshot: ctx.snapshot,
-      submissionOwner: (submissionId) => lms.records.submissionOwner(submissionId),
+      submissionOwner: (submissionId) => lms.recordsFor(ctx.caller.principal.principalId).submissionOwner(submissionId),
       approvedGoals: async (offeringId) => {
         const offering = ctx.snapshot.offerings.find((o) => o.id === offeringId);
         const course = ctx.snapshot.courses.find((c) => c.id === offering?.courseId);
@@ -1243,7 +1252,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
         channel: this.caller.channel,
         storage: stores.discussions,
         courseContent: stores.courseContent,
-        assignmentsIn: async (offeringId) => (await lms.records.assignmentsIn(districtId, offeringId)).map((a) => a.id),
+        assignmentsIn: async (offeringId) => (await lms.recordsFor(this.caller.principal.principalId).assignmentsIn(districtId, offeringId)).map((a) => a.id),
         ...(options.discussionScreening === undefined ? {} : { screening: options.discussionScreening }),
         ...(options.unscreenedStudentPosts === undefined ? {} : { unscreenedStudentPosts: options.unscreenedStudentPosts }),
         now: () => now().toISOString(),
@@ -1806,7 +1815,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
       // signs them) is this class's only once one of its assignments uses it. The pin lookup
       // establishes ownership for the authorized rubric read without exposing an assignment list.
       const ours = release !== undefined && (release.offering === undefined
-        ? (await lms.records.assignmentsIn(ctx.caller.principal.districtId, params.offeringId))
+        ? (await lms.recordsFor(ctx.caller.principal.principalId).assignmentsIn(ctx.caller.principal.districtId, params.offeringId))
           .some((a) => a.rubric?.rubricId === release.rubricId && a.rubric.version === release.version)
         : release.offering.offeringId === params.offeringId);
       if (!ours) {
@@ -1828,7 +1837,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
       const { snapshot } = ctx;
       const workspaces = (await stores.workspaces.load()).state;
       const artifacts = (await stores.artifactRecords.load()).state;
-      const assessment = await lms.records.counts();
+      const assessment = await lms.recordsFor(ctx.principal.principalId).counts();
       const items = await stores.contentStudio.listItems();
       const revisions = await stores.config.list();
       const head = revisions.at(-1);
@@ -2228,7 +2237,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     "admin.exportDistrict": async (ctx) => {
       await ctx.require("export", { kind: "district", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can export the district.");
       const exportedAt = now();
-      const { body, manifest } = await buildDistrictExport(stores, lms.records, options.gradeRoutes, ctx.snapshot, ctx.principal.principalId, exportedAt);
+      const { body, manifest } = await buildDistrictExport(stores, lms.recordsFor(ctx.principal.principalId), options.gradeRoutes, ctx.snapshot, ctx.principal.principalId, exportedAt);
       // Told once the whole ZIP has been sent, with its size; a failed or abandoned export tells nothing.
       let bytes = 0;
       const counted = body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
@@ -2543,7 +2552,7 @@ export async function createDistrictApp(options: DistrictAppOptions): Promise<Di
     },
     "admin.screeningLog": async (ctx) => {
       await ctx.require("list", { kind: "audit-event", scope: { level: "district", districtId }, classification: "restricted" }, "Only a district administrator can read Hall Monitor's decisions.");
-      const boards = await lms.records.discussionBoards(ctx.snapshot.offerings.map((o) => o.id));
+      const boards = await lms.recordsFor(ctx.principal.principalId).discussionBoards(ctx.snapshot.offerings.map((o) => o.id));
       const entries = screeningEntries(boards, ctx.snapshot);
       return {
         screening: options.discussionScreening !== undefined ? "hall-monitor" as const

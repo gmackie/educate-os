@@ -43,12 +43,14 @@ export const BuiltInDistrictMcpSettings = z.strictObject({
    */
   requireDpop: z.boolean().optional(),
   /** Products whose deployed version enforces the signed offering restriction on every tool. */
-  offeringBoundProducts: z.array(z.enum(["classcheck", "playtrek"])).max(2).optional(),
+  offeringBoundProducts: z.array(z.enum(["classcheck", "playtrek", "lms"])).max(3).optional(),
   /** Product MCP resource URLs to which this district may delegate explicitly consented scopes. */
   productAudiences: z.strictObject({
     classcheck: ProductAudience.optional(),
     playtrek: ProductAudience.optional(),
     xapi: ProductAudience.optional(),
+    /** The district's baseLMS `/mcp`, for tokens a person's client calls baseLMS with (ADR-0018). */
+    lms: ProductAudience.optional(),
   }).refine(a => new Set(Object.values(a)).size === Object.values(a).length, "Product audiences must be distinct").optional(),
   /**
    * Server-provided DPoP nonces (RFC 9449 §8 and §9). Absent or true, every DPoP proof must carry a
@@ -273,6 +275,21 @@ export const DistrictClrSettings = z.strictObject({
 });
 
 /**
+ * Which LMS serves the district's course records (ADR-0018 amendment 3): the built-in LMS-lite, or
+ * baseLMS, the district's own LMS Worker, reached over the `BASELMS` service binding.
+ */
+export const DistrictLmsSettings = z.discriminatedUnion("provider", [
+  z.strictObject({ provider: z.literal("lms-lite") }),
+  z.strictObject({
+    provider: z.literal("baselms"),
+    /** baseLMS's origin, such as `https://lms.district.example`: the only audience of the district grants each call carries. */
+    url: HttpsOrigin,
+  }),
+]);
+/** Which LMS serves the district's course records. */
+export type DistrictLmsSettings = z.infer<typeof DistrictLmsSettings>;
+
+/**
  * The district's organization MCP endpoint: built-in Cloudflare OAuth 2.1 (zero external IdP),
  * first-class Nathan (`NATH-14`/`NATH-15`), or a generic external OAuth authorization server.
  * Absent, `/mcp` and its metadata answer 404.
@@ -438,6 +455,17 @@ export const DistrictWorkerConfig = z.strictObject({
    * routes are 404. Unlike `directory`, it is read on every start.
    */
   demo: z.strictObject({ showcase: z.enum(["northfield"]) }).optional(),
+  /**
+   * Which LMS serves the district's course records (ADR-0018 amendment 3). Absent or `lms-lite`
+   * (the default), the built-in LMS-lite does, as before. `baselms` reads them from baseLMS over the
+   * Worker's `BASELMS` service binding, each call under a district grant signed with the built-in
+   * MCP issuer's key and verified against its `/.well-known/jwks.json`, so it needs the built-in
+   * `mcp`. Without the binding the district stays on LMS-lite.
+   */
+  lms: DistrictLmsSettings.optional(),
+}).refine((config) => config.lms?.provider !== "baselms" || (config.mcp !== undefined && config.mcp.mode !== "nathan" && !("issuer" in config.mcp)), {
+  message: "baseLMS grants are signed by the built-in MCP issuer: set mcp to the built-in mode",
+  path: ["lms"],
 });
 /** The district Worker's configuration. */
 export type DistrictWorkerConfig = z.infer<typeof DistrictWorkerConfig>;

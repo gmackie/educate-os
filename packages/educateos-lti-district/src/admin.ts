@@ -7,6 +7,7 @@ import {
   type Caller,
   type DistrictDirectorySnapshot,
   type DistrictId,
+  type PrincipalId,
   type ResourceRef,
 } from "@educateos/contracts";
 import { gradeBindingForOffering } from "@educateos/academics";
@@ -79,8 +80,8 @@ export interface LtiAdminServiceOptions {
   readonly contextServices: ContextServicesStore;
   readonly gradeRoutes: ConfigurableGradeRouteStore;
   readonly gradeColumns: GradeColumnStore;
-  /** The LMS's assignments, which a column is bound to. */
-  readonly assignments: OfferingAssignments;
+  /** The LMS's assignments, which a column is bound to, as read for the person calling. */
+  readonly assignments: (actingFor: PrincipalId) => OfferingAssignments;
 }
 
 /**
@@ -223,7 +224,7 @@ export class LtiAdminService {
     const input = GradeColumnInput.safeParse(rawInput);
     if (!input.success) throw new EducateOsError("validation-failed", "The column binding is malformed.");
     await this.#authorizeOffering(caller, "update", input.data.offeringId);
-    await offeringAssignment(this.#options.assignments, this.#options.districtId, input.data.offeringId, input.data.assignmentId);
+    await offeringAssignment(this.#options.assignments(caller.principal.principalId), this.#options.districtId, input.data.offeringId, input.data.assignmentId);
     await this.#options.gradeColumns.bind(input.data);
   }
 

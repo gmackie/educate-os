@@ -21,10 +21,19 @@ import { EducateOsError, type DistrictId, type GradeAuthority, type GradeRouteRe
  * replaced by a remote baseLMS without changing its callers.
  */
 export interface LmsProvider {
-  /** Which implementation serves the records. Only the built-in LMS-lite exists so far. */
-  readonly kind: "lms-lite";
-  /** The LMS's course records: lookups and narrow queries. */
+  /** Which implementation serves the records: the built-in LMS-lite, or baseLMS over its binding. */
+  readonly kind: LmsKind;
+  /**
+   * The LMS's course records, read for no person: only for background jobs and for code that has
+   * no caller, such as the operator's district import. Code serving a person uses {@link recordsFor}.
+   */
   readonly records: LmsRecords;
+  /**
+   * The LMS's course records, read on behalf of `actingFor` (ADR-0018 amendment 3): the person the
+   * call serves, such as the administrator exporting or the student taking their archive. baseLMS
+   * checks that person against its own records; LMS-lite reads the same records either way.
+   */
+  recordsFor(actingFor: PrincipalId): LmsRecords;
   /** Writes an export's course records back, for the whole-district import only. */
   readonly restore: LmsRestore;
   /** Where one offering's course records live and where its teacher-approved grades go. */
@@ -44,12 +53,15 @@ export interface LmsRestore {
   importOffering(offeringId: OfferingId, files: LmsOfferingExport): Promise<void>;
 }
 
+/** Which LMS serves a district's course records: the built-in LMS-lite, or baseLMS (ADR-0018). */
+export type LmsKind = "lms-lite" | "baselms";
+
 /** Where one offering's course records live and where its teacher-approved grades go (ADR-0018). */
 export interface LmsBinding {
   /** The offering. */
   readonly offeringId: OfferingId;
-  /** Which LMS holds the course records. Only the built-in LMS-lite exists so far. */
-  readonly records: "lms-lite";
+  /** Which LMS holds the course records. */
+  readonly records: LmsKind;
   /** Where official grades are kept or sent, from the offering's grade route. */
   readonly officialGrades: OfficialGradesBinding;
 }
@@ -123,7 +135,7 @@ export type LmsLiteStores = Pick<DistrictAppStores, "assessment" | "courseConten
  */
 export function lmsLiteProvider(stores: LmsLiteStores, gradeRoutes?: GradeRouteReader): LmsProvider {
   const store = stores.assessment;
-  return {
+  const provider: Omit<LmsProvider, "recordsFor"> = {
     kind: "lms-lite",
     async bindingFor(offeringId) {
       return { offeringId, records: "lms-lite", officialGrades: officialGradesBinding(await gradeRoutes?.routeFor(offeringId)) };
@@ -168,6 +180,8 @@ export function lmsLiteProvider(stores: LmsLiteStores, gradeRoutes?: GradeRouteR
     },
     restore: lmsLiteRestore(stores),
   };
+  // In-process, the person changes nothing: the routes and services authorized them already.
+  return { ...provider, recordsFor: () => provider.records };
 }
 
 /** An offering's gradebook as `exportOffering` writes it. */

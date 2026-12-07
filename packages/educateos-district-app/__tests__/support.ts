@@ -119,10 +119,15 @@ export async function bootDistrict(
     // Home learning (ADR-0016)
     | "homeLearning" | "plannerAi" | "aiHelp" | "plannerActivityEvidence"
     // Comprehensive Learner Record (ADR-0009)
-    | "clr">> & { standards?: readonly string[] } = {},
+    | "clr">> & {
+    standards?: readonly string[];
+    /** baseLMS for the district (ADR-0018), built over its stores: for tests of the remote LMS provider. */
+    baselms?: (stores: ReturnType<typeof inMemoryDistrictStores>) => NonNullable<DistrictAppOptions["baselms"]>;
+  } = {},
 ): Promise<TestDistrict> {
   const idp = new TestIdentityProvider(directory.district.trustedIssuers[0]!);
   const stores = inMemoryDistrictStores(directory);
+  const { baselms, ...appOptions } = options;
   const audit = new InMemoryPolicyAuditLog();
   const app = await createDistrictApp({
     stores: { ...stores, audit },
@@ -139,7 +144,8 @@ export async function bootDistrict(
     modelCatalog: [{ provider: "cloudflare", modelId: "synthetic-model", mode: "enabled" }],
     // Synthetic districts publish unscreened posts unless a test asks for the production default.
     unscreenedStudentPosts: "publish",
-    ...options,
+    ...appOptions,
+    ...(baselms === undefined ? {} : { baselms: baselms(stores) }),
   });
   const admin = directory.roleAssignments.find((r) => r.role === "district-admin")!.principalId;
   const actor = { by: admin, at: new Date().toISOString() };
