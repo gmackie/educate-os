@@ -17,6 +17,7 @@ import {
   PlatformTool,
   PlatformToolId,
   PlatformToolInput,
+  PlatformToolKeysChange,
   type Clock,
 } from "@educateos/lti";
 import { authorizeLti, districtResource } from "./authorize.ts";
@@ -106,6 +107,26 @@ export class TablePlatformToolStore {
         }
       }
       return revoked;
+    });
+  }
+
+  /**
+   * Points an active tool at another key set, in one step. Returns the changed tool, or `undefined`
+   * if there is no such tool. A revoked tool cannot change: `conflict`. The new URL must share the
+   * tool's origin: `validation-failed`.
+   */
+  async changeToolKeys(id: PlatformToolId, jwksUrl: string, by: PlatformTool["updatedBy"], at: string): Promise<PlatformTool | undefined> {
+    return this.#table.atomically(() => {
+      const tool = this.#tool(id);
+      if (tool === undefined) return undefined;
+      if (tool.status !== "active") throw new EducateOsError("conflict", "That tool is revoked.");
+      const { name, loginInitiationUrl, redirectUris, targetLinkUri } = tool;
+      if (!PlatformToolInput.safeParse({ name, loginInitiationUrl, redirectUris, targetLinkUri, jwksUrl }).success) {
+        throw new EducateOsError("validation-failed", "A tool's keys must be on the tool's own origin.");
+      }
+      const changed = PlatformTool.parse({ ...tool, jwksUrl, updatedBy: by, updatedAt: at });
+      this.#table.put(PLATFORM_TOOL_COLLECTIONS.tools, id, changed);
+      return changed;
     });
   }
 
@@ -251,6 +272,22 @@ export class LtiPlatformToolService {
     const revoked = id.success ? await this.#options.store.revokeTool(id.data, caller.principal.principalId, this.#at()) : undefined;
     if (revoked === undefined) throw new EducateOsError("not-found", "No such tool.");
     return revoked;
+  }
+
+  /**
+   * Changes where an active tool publishes its keys (`{ jwksUrl }`), keeping its client ID and
+   * deployments. The next client assertion is verified against the new key set.
+   */
+  async changeToolKeys(caller: Caller, rawId: unknown, rawChange: unknown): Promise<PlatformTool> {
+    await this.#authorize(caller, "update");
+    const change = PlatformToolKeysChange.safeParse(rawChange);
+    if (!change.success) throw new EducateOsError("validation-failed", "The tool keys change is malformed.");
+    const id = PlatformToolId.safeParse(rawId);
+    const changed = id.success
+      ? await this.#options.store.changeToolKeys(id.data, change.data.jwksUrl, caller.principal.principalId, this.#at())
+      : undefined;
+    if (changed === undefined) throw new EducateOsError("not-found", "No such tool.");
+    return changed;
   }
 
   /** Deploys an active tool to offerings of the district, with the services and data it may use. */

@@ -607,6 +607,7 @@ and revoking a tool revoking its deployments.
 | --- | --- | --- |
 | `GET /api/lti/platform-tools` | `read` district | Every tool and deployment, active and revoked: `{ tools, deployments }`. |
 | `POST /api/lti/platform-tools` | `update` district | Registers `{ name, loginInitiationUrl, redirectUris, targetLinkUri, jwksUrl }`; returns the tool with its assigned `ltt_…` ID. |
+| `POST /api/lti/platform-tools/:id/keys` | `update` district | Points an active tool at another key set, `{ jwksUrl }`, on the tool's own origin; keeps its client ID and deployments. The next client assertion is verified against the new keys. A revoked tool is 409; another origin is 400. For a tool whose first key set had no RS256 key, such as one that published only its OAuth server's Ed25519 keys. |
 | `POST /api/lti/platform-tools/:id/revoke` | `update` district | Revokes the tool and every deployment of it. |
 | `POST /api/lti/platform-tools/:id/approve` | `update` district | Approves a pending tool, so it may be deployed; returns the tool. A revoked (or rejected) tool is 409. |
 | `POST /api/lti/platform-tools/:id/reject` | `update` district | Rejects a pending tool: revoked for good. An approved tool is 409 (revoke it instead). |

@@ -76,6 +76,26 @@ describe("LtiPlatformToolService", () => {
     expect(await rejection(service.changeDeployment(as(RIVERA), deployment.id, { privacy: { name: true, email: true } }))).toBe("forbidden");
   });
 
+  it("moves a tool's keys on its own origin, keeping its client ID and deployments", async () => {
+    const { district, service } = platform();
+    const tool = await service.registerTool(as(ADMIN), TOOL);
+    const deployment = await service.deploy(as(ADMIN), { toolId: tool.id, offerings: [BIO] });
+    district.clock.ms += 60_000;
+    const jwksUrl = "https://tool.example/lti/jwks";
+    const changed = await service.changeToolKeys(as(ADMIN), tool.id, { jwksUrl });
+    expect(changed).toEqual({ ...tool, jwksUrl, updatedAt: changed.updatedAt });
+    expect(changed.updatedAt).not.toBe(tool.updatedAt);
+    expect(await service.list(as(ADMIN))).toEqual({ tools: [changed], deployments: [deployment] });
+
+    expect(await rejection(service.changeToolKeys(as(RIVERA), tool.id, { jwksUrl: TOOL.jwksUrl }))).toBe("forbidden");
+    expect(await rejection(service.changeToolKeys(as(ADMIN), tool.id, { jwksUrl: "https://elsewhere.example/jwks" }))).toBe("validation-failed");
+    expect(await rejection(service.changeToolKeys(as(ADMIN), tool.id, { jwksUrl: "http://tool.example/jwks" }))).toBe("validation-failed");
+    expect(await rejection(service.changeToolKeys(as(ADMIN), tool.id, { jwksUrl, name: "Renamed" }))).toBe("validation-failed");
+    expect(await rejection(service.changeToolKeys(as(ADMIN), "ltt_0000000000000000000000", { jwksUrl }))).toBe("not-found");
+    await service.revokeTool(as(ADMIN), tool.id);
+    expect(await rejection(service.changeToolKeys(as(ADMIN), tool.id, { jwksUrl: TOOL.jwksUrl }))).toBe("conflict");
+  });
+
   it("revokes a deployment for good, and a tool with every deployment of it", async () => {
     const { service } = platform();
     const tool = await service.registerTool(as(ADMIN), TOOL);

@@ -375,6 +375,7 @@ export function startDistrictLtiPlatform(options: DistrictLtiPlatformOptions): D
       { method: "POST", path: "platform-keys/rotate", run: (caller) => keys.rotate(caller) },
       { method: "GET", path: "platform-tools", run: (caller) => tools.list(caller) },
       { method: "POST", path: "platform-tools", run: async (caller, request) => tools.registerTool(caller, await jsonBody(request)) },
+      { method: "POST", path: "platform-tools/:id/keys", run: async (caller, request, { id }) => tools.changeToolKeys(caller, id, await jsonBody(request)) },
       { method: "POST", path: "platform-tools/:id/revoke", run: (caller, _request, { id }) => tools.revokeTool(caller, id) },
       { method: "POST", path: "platform-tools/:id/approve", run: (caller, _request, { id }) => decideTool(caller, id, "approve") },
       { method: "POST", path: "platform-tools/:id/reject", run: (caller, _request, { id }) => decideTool(caller, id, "reject") },

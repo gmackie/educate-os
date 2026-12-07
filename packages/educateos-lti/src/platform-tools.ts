@@ -67,6 +67,15 @@ export const PlatformToolInput = z.strictObject(toolFields).superRefine(oneOrigi
 export type PlatformToolInput = z.infer<typeof PlatformToolInput>;
 
 /**
+ * A change of where a registered tool publishes its keys. A tool that moves its signing keys, say
+ * to add the RS256 key its client assertions need, keeps its client ID and its deployments. The
+ * new URL is held to the tool's other URLs' origin like the old one.
+ */
+export const PlatformToolKeysChange = z.strictObject({ jwksUrl: toolFields.jwksUrl });
+/** A tool keys change. */
+export type PlatformToolKeysChange = z.infer<typeof PlatformToolKeysChange>;
+
+/**
  * Whether an administrator has approved a tool. A tool an administrator registered is approved as
  * it is registered; one that registered itself by dynamic registration is `pending` until approved.
  * A record stored before this field existed was registered by an administrator, so it reads as
