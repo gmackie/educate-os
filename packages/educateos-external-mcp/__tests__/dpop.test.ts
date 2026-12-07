@@ -109,7 +109,7 @@ describe("DPoP proofs (RFC 9449 §4.3)", () => {
   });
 });
 
-async function setup(options: { productAudience?: string; offeringBound?: boolean; wholeDistrict?: boolean; requireDpop?: boolean; dpopNonces?: boolean; mandateKey?: { publicJwk: AttestJwk }; storage?: InMemoryMcpOAuthStorage; now?: () => number } = {}) {
+async function setup(options: { productAudience?: string; productAudiences?: { lms?: string }; offeringBound?: boolean; wholeDistrict?: boolean; requireDpop?: boolean; dpopNonces?: boolean; mandateKey?: { publicJwk: AttestJwk }; storage?: InMemoryMcpOAuthStorage; now?: () => number } = {}) {
   const stores = inMemoryDistrictStores(NORTHFIELD);
   const app = await createDistrictApp({
     stores,
@@ -132,6 +132,7 @@ async function setup(options: { productAudience?: string; offeringBound?: boolea
     fetchClientMetadata: async () => Response.json({ client_id: CLIENT, client_name: "Agent", redirect_uris: [REDIRECT] }),
     ...(options.offeringBound ? { offeringBoundProducts: ["classcheck" as const] } : {}),
     ...(options.productAudience ? { productAudiences: { classcheck: options.productAudience, xapi: "https://xapi.example/mcp" } } : {}),
+    ...(options.productAudiences ? { productAudiences: options.productAudiences } : {}),
     ...(options.requireDpop === undefined ? {} : { requireDpop: options.requireDpop }),
     ...(options.dpopNonces === undefined ? {} : { dpopNonces: options.dpopNonces }),
     ...(options.now === undefined ? {} : { now: options.now }),
@@ -573,4 +574,52 @@ describe("RFC 8693 product exchange with live district delegation", () => {
     expect(decodeJwt(access_token)).toMatchObject({ sub: MORGAN.id, educateos_offering: BIO.id, scope, aud: target });
   });
 
+});
+
+describe("RFC 8693 exchange for baseLMS's /mcp (ADR-0018)", () => {
+  it("mints a DPoP-bound lms:read token for baseLMS, and no write scope a read-only delegation does not reach", async () => {
+    const target = "https://lms.northfield.example/mcp";
+    const { code, tokenRequest, proof: sign } = await setup({ productAudiences: { lms: target }, wholeDistrict: true });
+    const key = await proofKey();
+    const verifier = "v".repeat(64);
+    const issued = await tokenRequest({
+      grant_type: "authorization_code", code: await code(verifier, { scope: "mcp:tools lms:read lms:write" }), client_id: CLIENT,
+      redirect_uri: REDIRECT, code_verifier: verifier, resource: RESOURCE,
+    }, await sign(key, "POST", TOKEN_ENDPOINT));
+    const { access_token } = await issued.json() as { access_token: string };
+    expect(decodeJwt(access_token)).toMatchObject({ product_resources: [target] });
+    const exchange = async (scope: string, resource = target) => tokenRequest({
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", subject_token: access_token,
+      subject_token_type: "urn:ietf:params:oauth:token-type:access_token", client_id: CLIENT, resource, scope,
+    }, await sign(key, "POST", TOKEN_ENDPOINT));
+
+    const read = await exchange("mcp:tools lms:read");
+    expect(read.status).toBe(200);
+    const body = await read.json() as { access_token: string; token_type: string; expires_in: number };
+    expect(body.token_type).toBe("DPoP");
+    expect(body.expires_in).toBeLessThanOrEqual(300);
+    expect(decodeJwt(body.access_token)).toMatchObject({ aud: target, scope: "mcp:tools lms:read", cnf: { jkt: key.jkt },
+      iss: ORIGIN, sub: NORTHFIELD.roleAssignments.find(a => a.role === "district-admin")!.principalId,
+      district: NORTHFIELD.district.id, client_id: CLIENT, act: { sub: CLIENT } });
+
+    // The read-only delegation has no `create` or `update`, so no `lms:write` token.
+    expect(await (await exchange("mcp:tools lms:write")).json()).toMatchObject({ error: "invalid_scope" });
+    // Another product's scope never rides on a baseLMS token, nor one the consent left out.
+    expect(await (await exchange("mcp:tools attendance:read")).json()).toMatchObject({ error: "invalid_scope" });
+    expect(await (await exchange("mcp:tools lms:draft")).json()).toMatchObject({ error: "invalid_scope" });
+    // Only the configured baseLMS audience, and never the district's own `/mcp`.
+    expect(await (await exchange("mcp:tools lms:read", "https://lms.elsewhere.example/mcp")).json()).toMatchObject({ error: "invalid_target" });
+    expect(await (await exchange("mcp:tools lms:read", RESOURCE)).json()).toMatchObject({ error: "invalid_target" });
+  });
+
+  it("advertises the lms scopes only where a baseLMS audience is configured", async () => {
+    const metadata = async (productAudiences?: { lms?: string }) => {
+      const { oauth } = await setup(productAudiences ? { productAudiences } : {});
+      return await (await oauth.fetch(new Request(`${ORIGIN}/.well-known/oauth-authorization-server`))).json() as { scopes_supported: string[]; grant_types_supported: string[] };
+    };
+    const on = await metadata({ lms: "https://lms.northfield.example/mcp" });
+    expect(on.scopes_supported).toEqual(expect.arrayContaining(["lms:read", "lms:draft", "lms:write"]));
+    expect(on.grant_types_supported).toContain("urn:ietf:params:oauth:grant-type:token-exchange");
+    expect((await metadata()).scopes_supported).not.toContain("lms:read");
+  });
 });
