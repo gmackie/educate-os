@@ -183,7 +183,8 @@ it("injects the live adapter through startDistrict over real district SQLite and
     const config = { directory, plannerAi: f.policy, modelCatalog: [{ provider: "cloudflare", modelId: PLANNER_MODEL, mode: "enabled" }], fundingPools: [{ id: "fpl_planner", name: "Planner", purpose: "course", scope: { level: "district", districtId: directory.district.id }, monthlyAllocationUsdNano: "1000000000", allowedModels: [{ provider: "cloudflare", modelId: PLANNER_MODEL }] }] };
     const district = await startDistrict(state.storage, { config: JSON.stringify(config), accessIssuer: ACCESS_ISSUER, accessAudiences: ACCESS_AUDIENCE }, {
       importFetch: async () => new Response(null, { status: 404 }), accessKeys: createLocalJWKSet({ keys: [JSON.parse(env.TEST_ACCESS_PUBLIC_JWK) as JWK] }),
-      plannerRuntime: (readPolicy, table, subject) => districtPlannerRuntime(readPolicy, { model: { run: f.run }, guard: f.guard }, table, subject),
+      // The fixture's grant runs 2026-11-01 to 2026-12-01, so the runtime reads the fixture's instant, not the wall clock.
+      plannerRuntime: (readPolicy, table, subject) => districtPlannerRuntime(readPolicy, { model: { run: f.run }, guard: f.guard }, table, subject, () => at),
     });
     const actor = { by: PrincipalId.parse(NF.admin), at: new Date().toISOString() };
     for (const key of ["ccss-math", "ccss-ela"]) { const release = await catalogSeedRelease(key); await district.app.catalog.select(key, actor); await district.app.catalog.install(release, actor); await district.app.catalog.approve(key, release.version, actor); }
