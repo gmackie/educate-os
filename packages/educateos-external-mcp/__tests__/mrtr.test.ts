@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { createRequestStateCodec, type ServerContext } from "@modelcontextprotocol/server";
 import { NORTHFIELD } from "@educateos/fixtures";
 import { authorityFor, createDistrictApp, inMemoryDistrictStores } from "@educateos/district-app";
 import { AcademicDirectory } from "@educateos/academics";
@@ -105,6 +106,39 @@ async function connect(
 }
 const structured = (result: unknown) => (result as { structuredContent: Record<string, unknown> }).structuredContent;
 const approvalIdIn = (url: string) => url.slice(url.lastIndexOf("/") + 1);
+/**
+ * `state` with its MAC tampered: always a different string, and always different MAC bytes. The
+ * MAC's first base64url character carries 6 whole bits (the last carries 4 plus padding), so
+ * swapping it always changes the decoded MAC.
+ */
+const tamperMac = (state: string) => {
+  const mac = state.lastIndexOf(".") + 1;
+  return `${state.slice(0, mac)}${state[mac] === "A" ? "B" : "A"}${state.slice(mac + 1)}`;
+};
+
+describe("tamperMac", () => {
+  // #553: a 32-byte HMAC is 43 base64url characters, the last carrying 4 bits. Overwriting the
+  // last two with "AA" left about 1 MAC in 1024 unchanged, so the "forged" state was the genuine
+  // one and the server rightly accepted it.
+  it("changes the MAC even when it already ends in the tamper's characters", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+      const codec = createRequestStateCodec<{ n: number }>({ key: new Uint8Array(32).fill(7), ttlSeconds: 60 });
+      let state: string | undefined;
+      for (let n = 0; state === undefined && n < 50_000; n++) {
+        const minted = await codec.mint({ n });
+        if (minted.endsWith("AA")) state = minted;
+      }
+      expect(state).toBeDefined();
+      expect(tamperMac(state!)).not.toBe(state);
+      // No `bind`, so verification never reads the context.
+      await expect(codec.verify(tamperMac(state!), {} as ServerContext)).rejects.toThrow("mac");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("2026-07-28 multi-round-trip approval prompts", () => {
   it("sends the teacher to the approval page and reports the applied change on the retry", async () => {
@@ -211,7 +245,7 @@ describe("2026-07-28 multi-round-trip approval prompts", () => {
       expect(body.error?.code).toBe(-32602);
     };
     await refused(bearer, { name: "create_announcement", arguments: { ...args, title: "Other" }, requestState: state });
-    await refused(bearer, { name: "create_announcement", arguments: args, requestState: `${state.slice(0, -2)}AA` });
+    await refused(bearer, { name: "create_announcement", arguments: args, requestState: tamperMac(state) });
     await refused(bearer, { name: "create_announcement", arguments: args, requestState: "v1.e30.AAAA" });
     // Morgan again, but through a different client's delegation: the binding does not match.
     await refused(await d.token(), { name: "create_announcement", arguments: args, requestState: state });
