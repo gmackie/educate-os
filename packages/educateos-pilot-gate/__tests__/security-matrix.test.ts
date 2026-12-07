@@ -5,7 +5,7 @@ import { ArtifactId, InstanceId, OfferingId, PrincipalId, type ResourceRef } fro
 import { NORTHFIELD, RIVERBEND } from "@educateos/fixtures";
 import { defineSchoolTool, InMemoryToolApprovalStore, SchoolToolRunner } from "@educateos/policy";
 import { createSchoolToolService, SchoolToolsSessionCore, type SchoolChange } from "@educateos/gatekeeper";
-import { AssessmentService } from "@educateos/assessment";
+import { AssessmentService } from "@educateos/lms-records";
 import { transitionPrincipal } from "@educateos/workspaces";
 import { AcademicDirectory } from "@educateos/academics";
 import { ArtifactsGitBackend, InMemoryArtifacts, InMemoryCredentialLedger, ProjectArtifacts, type WorkingTree } from "@educateos/artifacts-git";

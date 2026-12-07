@@ -4,7 +4,7 @@
 import type { z } from "zod";
 import { EducateOsError, type AssessmentRunId, type SubmissionId } from "@educateos/contracts";
 import { migrateLegacyTables } from "@educateos/contracts/legacy-tables";
-import type { DurableSqlStorage } from "@educateos/assessment/durable-object-store";
+import type { DurableSqlStorage } from "@educateos/lms-records/durable-object-store";
 import { AiRelease, OptionalRun, TeacherOverride } from "./model.ts";
 import { assertOptionalRunTransition, type OptionalRunStore } from "./store.ts";
 

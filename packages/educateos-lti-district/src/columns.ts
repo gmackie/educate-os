@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { OfferingId, EducateOsError } from "@educateos/contracts";
-import { AssignmentId } from "@educateos/assessment";
+import { AssignmentId } from "@educateos/lms-records";
 import { LTI_COLLECTIONS, LtiStoredRecordError } from "./stores.ts";
 import { tupleKey, type RecordTable } from "./table.ts";
 

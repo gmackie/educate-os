@@ -9,10 +9,10 @@
   },
   "dependencies": {
     "@gmacko/hall-monitor-contracts": "file:../../vendor/hall-monitor/gmacko-hall-monitor-contracts-0.3.0.tgz",
-    "@educateos/assessment": "workspace:*",
     "@educateos/content-studio": "workspace:*",
     "@educateos/contracts": "workspace:*",
     "@educateos/curriculum": "workspace:*",
+    "@educateos/lms-records": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

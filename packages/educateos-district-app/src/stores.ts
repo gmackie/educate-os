@@ -21,7 +21,7 @@ import {
   type ArtifactRecordStore,
   type ArtifactStore,
 } from "@educateos/learning-artifacts";
-import { InMemoryAssessmentRecordStore, InMemoryGradebookStore, type AssessmentRecordStore, type GradebookStore } from "@educateos/assessment";
+import { InMemoryAssessmentRecordStore, InMemoryGradebookStore, type AssessmentRecordStore, type GradebookStore } from "@educateos/lms-records";
 import { InMemoryAssessmentRunStore, InMemoryRubricReleaseStore, type AssessmentRunStore, type RubricReleaseStore } from "@educateos/assessment-ci";
 import { InMemoryContentStudioStorage, type ContentStudioStorage } from "@educateos/content-studio";
 import {

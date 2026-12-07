@@ -3,7 +3,7 @@
 // assessment records' store, and imports nothing from `cloudflare:workers`.
 import { EducateOsError, type AssessmentRunId } from "@educateos/contracts";
 import { migrateLegacyTables } from "@educateos/contracts/legacy-tables";
-import type { DurableSqlStorage } from "@educateos/assessment/durable-object-store";
+import type { DurableSqlStorage } from "@educateos/lms-records/durable-object-store";
 import { AssessmentRun } from "./model.ts";
 import { assertRunTransition, type AssessmentRunStore } from "./store.ts";
 

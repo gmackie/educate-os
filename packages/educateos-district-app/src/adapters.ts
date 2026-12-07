@@ -20,7 +20,7 @@ import {
 import { assertSyncWritable, DIRECTORY_ENTITY_KINDS, type AcademicStore } from "@educateos/academics";
 import type { PromotionLink, WorkspaceDirectory, WorkspaceStore } from "@educateos/workspaces";
 import type { LearningArtifacts, RevisionContent, RevisionContentInput } from "@educateos/learning-artifacts";
-import type { AssessmentService, AssignmentBinding, AssignmentId, CriterionScore, StarterMaterial } from "@educateos/assessment";
+import type { AssessmentService, AssignmentBinding, AssignmentId, CriterionScore, StarterMaterial } from "@educateos/lms-records";
 import type { AssessmentCi, RunView } from "@educateos/assessment-ci";
 import type { ActivityInstallation, CurriculumService, OfferingScope } from "@educateos/curriculum";
 import { drainCourseFundingCancellations, type CourseFundingCancellations, type TermClosedEvent } from "@educateos/ai-governance";

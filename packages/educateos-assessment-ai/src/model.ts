@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ActivityId, AssessmentRunId, DistrictId, OfferingId, PrincipalId, SubmissionId, UsdNano } from "@educateos/contracts";
-import { CriterionId, recordFormat } from "@educateos/assessment";
+import { recordFormat } from "@educateos/assessment";
+import { CriterionId } from "@educateos/lms-records";
 import { AssessmentRunKey, CheckVisibility, CriterionEvidence, EvaluatorRelease, RunState } from "@educateos/assessment-ci";
 import { AI_SUGGESTED, AiFeedbackConfig, AiOutcome } from "./ai-feedback.ts";
 import { ModelRef } from "./model-port.ts";

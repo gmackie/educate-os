@@ -3,7 +3,7 @@
 // guardian requests and holds it, within exactly what their relationship lets them read; and the
 // request chooses a VC-JWT or an embedded `eddsa-rdfc-2022` proof.
 import { describe, expect, it } from "vitest";
-import type { AssessmentState } from "@educateos/assessment";
+import type { AssessmentState } from "@educateos/lms-records";
 import { oneroster } from "@educateos/integrations";
 import {
   ClrBitstringStatusList,

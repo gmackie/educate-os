@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ArtifactId, ArtifactType, ContentDigest, RevisionId } from "@educateos/contracts";
-import { CriterionId } from "@educateos/assessment";
+import { CriterionId } from "@educateos/lms-records";
 import {
   CriterionEvidence,
   deepFreeze,

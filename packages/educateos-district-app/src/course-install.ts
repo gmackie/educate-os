@@ -17,7 +17,7 @@
 // request that stops part way (or installs only `maxUnits` units) is resumed by the next one, which
 // does only what is missing; the portable-to-local definition mapping is kept per class, so a later
 // install of a course naming the same export version reuses the class's definition.
-import type { AssessmentService } from "@educateos/assessment";
+import type { AssessmentService } from "@educateos/lms-records";
 import type { RubricDraft } from "@educateos/assessment-ci";
 import { randomIdBody, type ContentStudio, type ImportFetch } from "@educateos/content-studio";
 import { ActivityDefinitionId, EducateOsError, RubricId, type Caller, type DistrictDirectorySnapshot } from "@educateos/contracts";

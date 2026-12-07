@@ -3,7 +3,7 @@
 // form a board, stored and changed as one unit over a revision.
 import { z } from "zod";
 import { OfferingId, PrincipalId } from "@educateos/contracts";
-import { AssignmentId } from "@educateos/assessment";
+import { AssignmentId } from "@educateos/lms-records";
 import { ContentTitle, CourseModuleId } from "@educateos/curriculum";
 
 /** Identifies a discussion topic. */

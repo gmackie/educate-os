@@ -3,7 +3,7 @@ import { localGradeBinding } from "@educateos/academics";
 // requests, AGS line items, NRPS roster reads, a teacher publishing their own approved grade, and
 // tool key rotation, each decided by the policy engine.
 import { describe, expect, it } from "vitest";
-import { assessmentRecordQueries } from "@educateos/assessment";
+import { assessmentRecordQueries } from "@educateos/lms-records";
 import type { PendingIdentityLink } from "@educateos/identity";
 import type { LtiContextServices, NewLineItem } from "@educateos/lti";
 import { LtiAdvantageService, OfficialGradeApprovals } from "../src/index.ts";

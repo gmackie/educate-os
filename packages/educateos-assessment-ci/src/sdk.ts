@@ -5,7 +5,7 @@
 // text, and an evaluator is a pinned, versioned release with a config schema and a step budget.
 import { z } from "zod";
 import { ArtifactId, ArtifactType, ContentDigest, RevisionId } from "@educateos/contracts";
-import { CriterionId } from "@educateos/assessment";
+import { CriterionId } from "@educateos/lms-records";
 import { MediaType } from "@educateos/learning-artifacts";
 
 /**

@@ -10,10 +10,10 @@
   },
   "dependencies": {
     "@educateos/academics": "workspace:*",
-    "@educateos/assessment": "workspace:*",
     "@educateos/contracts": "workspace:*",
     "@educateos/curriculum": "workspace:*",
     "@educateos/identity": "workspace:*",
+    "@educateos/lms-records": "workspace:*",
     "@educateos/lti": "workspace:*",
     "@educateos/policy": "workspace:*",
     "zod": "catalog:"
