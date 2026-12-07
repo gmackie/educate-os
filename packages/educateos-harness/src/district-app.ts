@@ -102,8 +102,20 @@ const DEMO_RUBRIC = {
   }],
 };
 
+const DAY_MS = 86_400_000;
+
+/**
+ * A demo activity's due date: two weeks after installation, or sooner when its term ends first, and
+ * none once the term has no whole day left. A fixed two weeks broke every seed run in the last two
+ * weeks of a term (Cedar Valley's fall term ends 2026-12-18), because a due date must fall inside it.
+ */
+export function demoDueRule(termEndsOn: string, now: number = Date.now()): TemplateInput["due"] {
+  const daysLeft = Math.floor((Date.parse(`${termEndsOn}T00:00:00Z`) - now) / DAY_MS);
+  return daysLeft < 1 ? { kind: "none" } : { kind: "after-install", days: Math.min(14, daysLeft) };
+}
+
 /** A template for each subject, so each class gets an activity of the kind it would really use. */
-function activityFor(subject: Subject, gradeBand: string, resource: { resourceId: string; version: string }, alignment: { frameworkKey: string; competencyUri: string }): TemplateInput {
+function activityFor(subject: Subject, gradeBand: string, resource: { resourceId: string; version: string }, alignment: { frameworkKey: string; competencyUri: string }, due: TemplateInput["due"]): TemplateInput {
   const common = {
     subject,
     gradeBand,
@@ -111,7 +123,7 @@ function activityFor(subject: Subject, gradeBand: string, resource: { resourceId
     codex: [{ kind: "resource", resource, visibility: "students" }],
     alignments: [alignment],
     aiHelp: "hints-only",
-    due: { kind: "after-install", days: 14 },
+    due,
   };
   switch (subject) {
     case "science":
@@ -215,7 +227,8 @@ export async function seedDistrict(directory: DistrictDirectorySnapshot, app: Di
     const resource = { resourceId: release.descriptor.id, version: release.descriptor.release.version };
     const rubric = await api.call("teacher.signRubric", { params, body: { rubric: DEMO_RUBRIC } });
     const alignment = course.subject === "mathematics" || course.subject === "science" ? alignments["ccss-math"]! : alignments["ccss-ela"]!;
-    const draft = await api.call("teacher.createActivity", { params, body: { activity: activityFor(course.subject, course.gradeBand, resource, alignment) } });
+    const term = directory.terms.find((t) => t.id === offering.termId)!;
+    const draft = await api.call("teacher.createActivity", { params, body: { activity: activityFor(course.subject, course.gradeBand, resource, alignment, demoDueRule(term.endsOn)) } });
     await api.call("teacher.publishActivity", { params: { definitionId: draft.id } });
     const { assignment } = await api.call("teacher.installActivity", {
       params: { definitionId: draft.id },
