@@ -40,6 +40,7 @@
     "@educateos/releases": "workspace:*",
     "@educateos/workspaces": "workspace:*",
     "@educateos/zip": "workspace:*",
+    "jose": "^6.2.12",
     "zod": "catalog:"
   },
   "devDependencies": {
