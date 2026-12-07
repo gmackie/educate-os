@@ -4,3 +4,4 @@ export * from "./contracts.ts";
 export * from "./tokens.ts";
 export * from "./client.ts";
 export * from "./conformance.ts";
+export * from "./district-grant.ts";
