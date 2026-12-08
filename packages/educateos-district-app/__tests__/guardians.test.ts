@@ -2,11 +2,11 @@
 // and isolation of everything a guardian is not allowed to read or do.
 import { describe, expect, it } from "vitest";
 import { OfferingId, PrincipalId } from "@educateos/contracts";
-import { bootDistrict, expectError, NF, NORTHFIELD, RIVERBEND, studentSubmitsEssay, teacherSetsUpEssay, type TestDistrict } from "./support.ts";
+import { bootDistrict, expectError, IN_TERM, NF, NORTHFIELD, RIVERBEND, studentSubmitsEssay, teacherSetsUpEssay, type TestDistrict } from "./support.ts";
 
 /** A district on a clock the test moves. */
 async function district(directory = undefined as Parameters<typeof bootDistrict>[0]) {
-  const clock = { now: new Date() };
+  const clock = { now: new Date(IN_TERM) };
   const booted = await bootDistrict(directory, { now: () => clock.now });
   return { ...booted, clock };
 }

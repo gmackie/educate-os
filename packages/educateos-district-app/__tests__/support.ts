@@ -88,8 +88,22 @@ export interface TestDistrict {
 }
 
 /**
+ * The district app's clock unless a test sets its own: a fixed time inside every synthetic fall term
+ * (Northfield's ends 2027-01-22), with room for a 14-day due date. Installing an activity refuses a
+ * due date after the term ends, so a wall clock would start failing as the calendar passes it.
+ */
+export const IN_TERM = new Date("2026-11-18T15:00:00.000Z");
+
+/** A clock that starts at `IN_TERM` and then keeps time, so what happens later in a test is later. */
+export function inTermClock(): () => Date {
+  const origin = Date.now();
+  return () => new Date(IN_TERM.getTime() + Date.now() - origin);
+}
+
+/**
  * Boots a district application over in-memory stores, with the ELA and math catalog seeds approved
- * unless `standards` names others (`[]` for a district that has approved none, SCHO-220).
+ * unless `standards` names others (`[]` for a district that has approved none, SCHO-220). The app
+ * runs on `inTermClock()` unless `now` is given.
  */
 export async function bootDistrict(
   directory: DistrictDirectorySnapshot = NORTHFIELD,
@@ -144,6 +158,7 @@ export async function bootDistrict(
     modelCatalog: [{ provider: "cloudflare", modelId: "synthetic-model", mode: "enabled" }],
     // Synthetic districts publish unscreened posts unless a test asks for the production default.
     unscreenedStudentPosts: "publish",
+    now: inTermClock(),
     ...appOptions,
     ...(coursekeep === undefined ? {} : { coursekeep: coursekeep(stores) }),
   });

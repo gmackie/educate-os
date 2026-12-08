@@ -8,6 +8,11 @@ import { describeMcpCatalog, lmsSchoolToolDescriptors, productOf, TOOL_PRODUCTS,
 const MORGAN = NORTHFIELD.principals.find((p) => p.id === "prn_nf-morgan-lee")!;
 const BIO = NORTHFIELD.offerings.find((o) => o.id === "off_nf-bio-fall-p2")!;
 const ORIGIN = "https://school.northfield.example";
+/**
+ * The district app's clock: inside Northfield's fall term (which ends 2027-01-22) with room for a
+ * 7-day due date, since installing an activity refuses a due date after the term ends.
+ */
+const IN_TERM = new Date("2026-11-18T15:00:00.000Z");
 
 function caller(principalId: string) {
   const principal = NORTHFIELD.principals.find((p) => p.id === principalId)!;
@@ -35,6 +40,7 @@ async function setupLmsTools(actions: DelegationCeiling["actions"] = ["read", "l
     authority: "local",
     verifyRequest: async () => undefined,
     importFetch: async () => { throw new Error("not used"); },
+    now: () => IN_TERM,
   });
   const directory = new AcademicDirectory({ store: stores.directory, authority: authorityFor("local"), authorizer: app.engine });
   const descriptors = lmsSchoolToolDescriptors(app, stores.directory, directory);
@@ -49,7 +55,7 @@ async function setupLmsTools(actions: DelegationCeiling["actions"] = ["read", "l
     runner: () => runner,
   });
 
-  const delegation = await new Delegations({ store: stores.delegations, policy: app.engine }).issue(
+  const delegation = await new Delegations({ store: stores.delegations, policy: app.engine, now: () => IN_TERM }).issue(
     { principal: { districtId: MORGAN.districtId, principalId: MORGAN.id }, channel: "http" },
     {
       client: { issuer: ORIGIN, clientId: "mcpc_test" },
