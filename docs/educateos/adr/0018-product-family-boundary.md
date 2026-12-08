@@ -142,14 +142,19 @@ LMS-lite code leaves this repository until Phase 4c moves the write paths and th
 
 ### 2026-12-08: baseLMS is named CourseKeep
 
-1. **The LMS is CourseKeep.** The owner chose the name on 2026-12-08, which closes open question 4
-   of the Phases 4–6 plan. "baseLMS" was the placeholder. Pull requests, issues and commits from
-   before this date use it.
+1. **The LMS is CourseKeep.** The owner chose the name on 2026-12-08, as item 4 of the 2026-11-29
+   amendment requires once Phase 4b has landed and before any district installs it. This closes open
+   question 4 of the Phases 4–6 plan. A keep holds what is yours: the district's own course records
+   and official gradebook, in its own account. The name sits with EducateOS, ClassCheck and PlayTrek
+   as a plain two-word compound. "baseLMS" was the placeholder. Pull requests, issues and commits
+   from before this date use it.
 2. **Renamed before the first deploy.** The repository is `gmackie/coursekeep`, the ForgeGraph app
    is `coursekeep` and the Worker is `coursekeep`. No Worker, Durable Object namespace, secret or
    district configuration carried the old name.
 3. **In this repository** the service binding is `COURSEKEEP`, and `DISTRICT_CONFIG.lms.provider`
    takes `"coursekeep"`. `"baselms"` is not accepted, because no deployed district had set it.
+   Role names stay: the `lms` contract and tools, the `lms:*` scopes and the `LmsProvider` port name
+   the job, not the product, and so does LMS-lite, the built-in LMS that CourseKeep replaces.
 4. **The repository is still private.** Item 4 of the 2026-11-29 amendment (public under
    Apache-2.0) stands and has not been carried out.
 
