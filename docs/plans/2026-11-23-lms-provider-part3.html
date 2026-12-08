@@ -95,7 +95,7 @@
   <h2>What the survey changed</h2>
   <div class="card">
     <ol>
-      <li><b>Course records and official grades are two separate facts.</b> Assignments, submissions and grade versions are always in LMS-lite today, even for Canvas and Classroom classes. A grade route only says where <em>teacher-approved grades are sent</em>. The port has to keep the two apart, because baseLMS changes the first and the routes keep handling the second.</li>
+      <li><b>Course records and official grades are two separate facts.</b> Assignments, submissions and grade versions are always in LMS-lite today, even for Canvas and Classroom classes. A grade route only says where <em>teacher-approved grades are sent</em>. The port has to keep the two apart, because CourseKeep changes the first and the routes keep handling the second.</li>
       <li><b>"No route" is not "local".</b> <code>GradeRoute</code>'s own doc says administrators set routes per offering with no default, and an offering without one sends nothing anywhere. Passback refuses both <code>undefined</code> and <code>local</code>, with different messages. The port must report <code>unset</code> and never infer <code>local</code>.</li>
       <li><b>Grade return already has swappable destinations.</b> <code>GradePassback</code> plus <code>GradeSink</code> (LTI AGS, Classroom, Clever) is the write half of a provider. The port should feed it, not wrap it a second time. Its only LMS-lite dependency is <code>OfficialGradeApprovals</code>, which loads the whole assessment state to find one grade version.</li>
       <li><b>Routes are invisible to district-app.</b> They live in the LTI table (<code>lti.grade-route</code>), and only the Worker composes them. <code>GradeRouteStore</code> has no <code>list()</code>, so neither the export nor an admin view can enumerate them.</li>
@@ -142,7 +142,7 @@
 /** Where one offering's course records live and where its approved grades go. */
 export interface LmsBinding {
   readonly offeringId: OfferingId;
-  readonly records: "lms-lite";                        // later also "baselms"
+  readonly records: "lms-lite";                        // later also "coursekeep"
   readonly officialGrades:
     | { readonly state: "unset" }                      // no route: nothing is sent anywhere
     | { readonly state: "kept"; readonly authority: "local" }
@@ -200,7 +200,7 @@ export interface LmsBinding {
     <div class="card"><h3>Non-goals</h3><ul>
       <li>Changing <code>GradePassback</code>, sinks or approvals semantics.</li>
       <li>New HTTP routes or response changes.</li>
-      <li>A remote baseLMS implementation (that is Phase 4).</li>
+      <li>A remote CourseKeep implementation (that is Phase 4).</li>
       <li>Reading platform gradebooks over AGS.</li>
     </ul></div>
   </div>
@@ -272,7 +272,7 @@ export interface LmsBinding {
   <div class="callout"><strong>1. How should an offering with no route be shown?</strong> Recommended: <code>unset</code> in the binding and in admin views ("grades are not sent anywhere yet"). Don't call it "kept in EducateOS", because today nobody has chosen that.</div>
   <div class="callout"><strong>2. Should route writes check the district's grade binding?</strong> Recommended: yes (3d), with <code>gradeBindingForOffering</code>, which exists but is only tested. It could refuse routes districts set up before the check existed, so 3d should report existing conflicts before enforcing.</div>
   <div class="callout"><strong>3. Which Classroom course does the grade panel use?</strong> Recommended: the route's course when grades are returned to Classroom, otherwise the roster course.</div>
-  <div class="callout"><strong>4. Should grade routes move out of the LTI table into district-app stores?</strong> Recommended: not now. Inject a reader instead. Moving storage is a data migration that buys nothing until baseLMS (Phase 4) owns grades.</div>
+  <div class="callout"><strong>4. Should grade routes move out of the LTI table into district-app stores?</strong> Recommended: not now. Inject a reader instead. Moving storage is a data migration that buys nothing until CourseKeep (Phase 4) owns grades.</div>
 </main>
 </body>
 </html>

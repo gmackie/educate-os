@@ -10,7 +10,7 @@ const LMS_LEVELS = ["lms:read", "lms:draft", "lms:write"] as const;
 /**
  * The scopes any one of which lets a token call a tool of `product` with `effect`: `lms:read` for a
  * read, `lms:draft` for a draft, `lms:write` for anything else, or a level above. `lms` tools are
- * baseLMS's (scopes.md). EducateOS defines no scopes of its own yet, so its tools and the
+ * CourseKeep's (scopes.md). EducateOS defines no scopes of its own yet, so its tools and the
  * `lms-bridge` adapters stay under the ADR-0017 levels the district `/mcp` has always advertised.
  * A scope from another product's contract (`attendance:*`, `play:*`) never opens any of them.
  */

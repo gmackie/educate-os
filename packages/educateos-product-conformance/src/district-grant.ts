@@ -1,4 +1,4 @@
-// The checks baseLMS's entrypoint must pass for the district's record queries (ADR-0018 amendment
+// The checks CourseKeep's entrypoint must pass for the district's record queries (ADR-0018 amendment
 // 3; identity.md, "District grants"): a district reads its records over a service binding, each
 // call under a short-lived grant the district signs. A grant reads only its own district, and only
 // the record read queries.
@@ -28,7 +28,7 @@ const WRITES = ["importAssessment", "importOffering", "commit", "put", "delete"]
 export interface DistrictGrantClaims {
   /** The district's EducateOS issuer, its origin. */
   iss: string;
-  /** baseLMS's URL: exactly one audience. */
+  /** CourseKeep's URL: exactly one audience. */
   aud: string | string[];
   /** The district the grant reads. */
   district?: string;
@@ -52,7 +52,7 @@ export interface DistrictGrantSigner {
   signDistrictGrant(claims: DistrictGrantClaims, header?: { typ?: string }): Promise<string>;
 }
 
-/** baseLMS's entrypoint as the checks reach it: in process, or over a service binding's RPC stub. */
+/** CourseKeep's entrypoint as the checks reach it: in process, or over a service binding's RPC stub. */
 export interface DistrictGrantTarget {
   /** The district's records under `grant`. */
   forDistrict(grant: string): unknown;
@@ -60,7 +60,7 @@ export interface DistrictGrantTarget {
 
 /** What {@link runDistrictGrantConformance} needs. */
 export interface DistrictGrantConformanceOptions {
-  /** baseLMS's entrypoint. */
+  /** CourseKeep's entrypoint. */
   readonly target: DistrictGrantTarget;
   /** Signs grants; the target must trust its issuer and key. */
   readonly signer: DistrictGrantSigner;
@@ -157,7 +157,7 @@ async function attempt(target: DistrictGrantTarget, grant: string, name: string,
 }
 
 /**
- * Runs every district grant check against baseLMS's entrypoint. The baseline is a grant naming the
+ * Runs every district grant check against CourseKeep's entrypoint. The baseline is a grant naming the
  * subject; each refusal check changes one thing from it and asks for `counts`.
  */
 export async function runDistrictGrantConformance(options: DistrictGrantConformanceOptions): Promise<DistrictGrantReport> {

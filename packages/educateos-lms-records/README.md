@@ -6,7 +6,7 @@ proposals, teacher-approved official grade versions, and the gradebook, with the
 Durable Object implementation and the narrow record queries.
 
 [ADR-0018](../../docs/educateos/adr/0018-product-family-boundary.md) moves the built-in LMS
-(LMS-lite) into a separate product, baseLMS. This package is step 4a of that plan (issue #545): it
+(LMS-lite) into a separate product, CourseKeep. This package is step 4a of that plan (issue #545): it
 splits the LMS's records out of `@educateos/assessment`, which held both them and EducateOS's
 assessment code. Rule 4 of the ADR draws the line: suggestions belong to EducateOS, official
 records belong to the LMS. Where a type is shared by both sides, the LMS owns the record shape and

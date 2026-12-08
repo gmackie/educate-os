@@ -89,9 +89,9 @@
 <header class="hero">
   <div class="hero-inner">
     <div class="kicker">Architecture plan · product family</div>
-    <h1>One school, four products: baseLMS, ClassCheck and PlayTrek around a thin EducateOS <span class="badge draft">Draft</span></h1>
+    <h1>One school, four products: CourseKeep, ClassCheck and PlayTrek around a thin EducateOS <span class="badge draft">Draft</span></h1>
     <p class="meta"><span>2026-11-23</span><span>repo: <code>school-os</code> @ <code>main</code></span><span>author: Claude</span></p>
-    <p class="lede">EducateOS keeps only the parts that tie the Cloudflare OS AI workspace into the classroom: identity, roster, policy, student safety, AI guidance. The LMS (baseLMS), attendance (ClassCheck) and game-based learning (PlayTrek) each become their own Cloudflare product. Each one exposes an MCP server that EducateOS's agents call, and uses LTI and OneRoster for system-to-system traffic.</p>
+    <p class="lede">EducateOS keeps only the parts that tie the Cloudflare OS AI workspace into the classroom: identity, roster, policy, student safety, AI guidance. The LMS (CourseKeep), attendance (ClassCheck) and game-based learning (PlayTrek) each become their own Cloudflare product. Each one exposes an MCP server that EducateOS's agents call, and uses LTI and OneRoster for system-to-system traffic.</p>
   </div>
 </header>
 <main>
@@ -109,7 +109,7 @@
 
   <div class="products">
     <div class="product eos"><h3><span class="tag eos">EducateOS</span></h3><p><b>Keeps:</b> identity, roster directory, policy and approvals, AI guard and Hall Monitor, AI workspace and agents, guidance, planner, Assessment CI suggestions, audit, installer.</p><p><b>Role:</b> the safety and AI layer every other product plugs into.</p></div>
-    <div class="product lms"><h3><span class="tag lms">baseLMS</span></h3><p><b>Owns:</b> courses, modules, pages, assignments, submissions, gradebook, quizzes, discussions, announcements, course packages.</p><p><b>Role:</b> optional. Districts that use Canvas or Classroom skip it.</p></div>
+    <div class="product lms"><h3><span class="tag lms">CourseKeep</span></h3><p><b>Owns:</b> courses, modules, pages, assignments, submissions, gradebook, quizzes, discussions, announcements, course packages.</p><p><b>Role:</b> optional. Districts that use Canvas or Classroom skip it.</p></div>
     <div class="product cc"><h3><span class="tag cc">ClassCheck</span></h3><p><b>Owns:</b> attendance events (class and bus), attendance reporting, chronic-absence analytics, the attendance-taking mobile app.</p><p><b>Role:</b> attendance engine, rostered from EducateOS.</p></div>
     <div class="product pt"><h3><span class="tag pt">PlayTrek</span></h3><p><b>Owns:</b> game play, per-standard mastery, play evidence, game content.</p><p><b>Role:</b> an LTI tool launched from EducateOS or any LMS. Its evidence comes back as suggestions.</p></div>
   </div>
@@ -175,11 +175,11 @@
 
   <h2>Milestones</h2>
   <ul class="timeline">
-    <li class="active"><b>Phase 0: Decisions and licensing.</b> ADR-0018 drafted; baseLMS is the placeholder name; LICENSE files in progress.</li>
+    <li class="active"><b>Phase 0: Decisions and licensing.</b> ADR-0018 drafted; baseLMS is the placeholder name (CourseKeep since 2026-12-08); LICENSE files in progress.</li>
     <li><b>Phase 1: The LMS seam inside school-os.</b> LMS-lite behind the same port as Canvas and Classroom.</li>
     <li><b>Phase 2: Shared contracts.</b> MCP tool lists, scopes, delegated identity, events, conformance kit.</li>
     <li><b>Phase 3: PlayTrek connected.</b> LTI Platform launch, MCP and mastery evidence on one demo district.</li>
-    <li><b>Phase 4: LMS-lite spun out as baseLMS.</b> New repo, its own Workers and DOs, an installer component, data move.</li>
+    <li><b>Phase 4: LMS-lite spun out as CourseKeep.</b> New repo, its own Workers and DOs, an installer component, data move.</li>
     <li><b>Phase 5: ClassCheck refocused.</b> Attendance service on Workers, app pointed at it, EducateOS sign-in.</li>
     <li><b>Phase 6: Thin the fork.</b> Delete moved code, then update maturity, docs and the kernel-delta inventory.</li>
   </ul>
@@ -192,7 +192,7 @@
       <tr><td>ADR-0018 "Product family boundary": what each product owns, the six boundary rules above, deployment model</td><td><code>docs/educateos/adr/0018-product-family-boundary.md</code>, <code>docs/educateos/README.md</code></td><td>ADR accepted; README decision list updated (it is also missing ADR-0017)</td><td><span class="badge todo">Todo</span></td></tr>
       <tr><td>Revise RFC 0002 §A: ClassBack's LMS features feed LMS-lite and its attendance goes to ClassCheck, so neither belongs in core</td><td><code>docs/educateos/rfc/0002-integration-fabric.md</code></td><td>Doc review</td><td><span class="badge todo">Todo</span></td></tr>
       <tr><td>Add an explicit LICENSE to ClassBack and ClassCheck; audit dependencies and assets</td><td>ClassBack and <code>classcheck-app</code> repos</td><td><code>docs/educateos/licensing.md</code> updated; the copy ban is lifted for licensed paths</td><td><span class="badge blocked">Needs owner</span></td></tr>
-      <tr><td>Name the LMS product and its repo</td><td>n/a</td><td>Placeholder <b>baseLMS</b> recorded in ADR-0018; repo <code>gmackie/baselms</code></td><td><span class="badge done">Done</span></td></tr>
+      <tr><td>Name the LMS product and its repo</td><td>n/a</td><td>Placeholder <b>CourseKeep</b> recorded in ADR-0018; repo <code>gmackie/coursekeep</code></td><td><span class="badge done">Done</span></td></tr>
     </tbody>
   </table></div>
 
@@ -213,7 +213,7 @@
     <div class="frame"><table>
       <thead><tr><th>Group</th><th>Tools</th></tr></thead>
       <tbody>
-        <tr><td><span class="tag lms">baseLMS</span></td><td><code>list_modules</code> <code>create_module</code> <code>update_module</code> <code>place_module_activity</code> <code>add_course_page</code> <code>update_course_page</code> <code>list_assignments</code> <code>get_assignment</code> <code>update_assignment</code> <code>list_submissions</code> <code>get_submitted_work</code> <code>get_gradebook</code> <code>list_pending_grades</code> <code>list_quizzes</code> <code>get_quiz</code> <code>create_quiz</code> <code>update_quiz</code> <code>publish_quiz</code> <code>get_quiz_attempt</code> <code>get_quiz_results</code> <code>grade_quiz_item</code> <code>list_discussions</code> <code>get_discussion_thread</code> <code>create_discussion_topic</code> <code>update_discussion_topic</code> <code>create_discussion_post</code> <code>list_announcements</code> <code>create_announcement</code> <code>get_my_calendar</code></td></tr>
+        <tr><td><span class="tag lms">CourseKeep</span></td><td><code>list_modules</code> <code>create_module</code> <code>update_module</code> <code>place_module_activity</code> <code>add_course_page</code> <code>update_course_page</code> <code>list_assignments</code> <code>get_assignment</code> <code>update_assignment</code> <code>list_submissions</code> <code>get_submitted_work</code> <code>get_gradebook</code> <code>list_pending_grades</code> <code>list_quizzes</code> <code>get_quiz</code> <code>create_quiz</code> <code>update_quiz</code> <code>publish_quiz</code> <code>get_quiz_attempt</code> <code>get_quiz_results</code> <code>grade_quiz_item</code> <code>list_discussions</code> <code>get_discussion_thread</code> <code>create_discussion_topic</code> <code>update_discussion_topic</code> <code>create_discussion_post</code> <code>list_announcements</code> <code>create_announcement</code> <code>get_my_calendar</code></td></tr>
         <tr><td><span class="tag eos">EducateOS</span></td><td><code>get_my_profile</code> <code>list_principals</code> <code>list_my_teaching_offerings</code> <code>get_roster_sync_status</code> <code>run_roster_sync</code> <code>get_class_guidance</code> <code>get_class_planner</code> <code>get_class_recipes</code> <code>list_learning_goals</code> <code>propose_grade</code> <code>score_submission_criterion</code> <code>add_feedback_comment</code> <code>release_feedback</code> <code>get_submission_feedback</code> <code>get_moderation_queue</code> <code>moderate_discussion_post</code> <code>list_class_workspaces</code> <code>list_workspace_artifacts</code> <code>list_course_library</code> <code>install_activity</code> <code>create_activity</code> <code>get_activity</code> <code>publish_activity</code> <code>list_resource_review_queue</code> <code>list_resource_releases</code> <code>get_resource_report</code> <code>get_weekly_note</code> <code>set_weekly_note</code> <code>list_my_notifications</code></td></tr>
         <tr><td>Provider-specific (stay as adapters)</td><td><code>get_classroom_grades</code>, plus the Canvas-only <code>list_lms_connections</code>, <code>get_lms_roster</code>, <code>return_grade_to_lms</code></td></tr>
       </tbody>
@@ -247,7 +247,7 @@
     </tbody>
   </table></div>
 
-  <h2>Phase 4: LMS-lite spun out as baseLMS <span class="badge todo">Todo</span></h2>
+  <h2>Phase 4: LMS-lite spun out as CourseKeep <span class="badge todo">Todo</span></h2>
   <p>After Phase 1, the move is packaging work: the port's LMS-lite implementation changes from in-process to remote.</p>
   <div class="frame"><table>
     <thead><tr><th>Task</th><th>Files</th><th>Verification</th><th>Status</th></tr></thead>
@@ -308,7 +308,7 @@
   <div class="callout"><strong>Deployment of LMS-lite.</strong> Default: installs per district in the customer's Cloudflare account, as an optional component of <code>launch-educate-os</code>, and can also run on its own for schools without EducateOS. The alternative, hosted SaaS, would mean rewriting ADR-0001's data-ownership argument.</div>
   <div class="callout"><strong>Which mobile app does what.</strong> Default: ClassCheck becomes the attendance-taking and attendance-reporting app. <code>apps/mobile</code> stays the student, teacher and family AI app. One merged app is the alternative.</div>
   <div class="callout"><strong>ClassCheck backend.</strong> Default: rewrite the attendance slice on Workers. Alternative: keep the Go ClassBack and connect it through a tunnel.</div>
-  <div class="callout info"><strong>Final name for baseLMS</strong> (placeholder), and whether its repo goes public under Apache-2.0 like school-os. It starts private.</div>
+  <div class="callout info"><strong>Final name for CourseKeep</strong> (placeholder), and whether its repo goes public under Apache-2.0 like school-os. It starts private.</div>
 </main>
 </body>
 </html>

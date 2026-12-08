@@ -1,7 +1,7 @@
-# baseLMS MCP contract (`lms-mcp`)
+# CourseKeep MCP contract (`lms-mcp`)
 
 - Version: 1.1.0
-- Product: baseLMS (placeholder name), and until the spin-out, the built-in LMS-lite
+- Product: CourseKeep, and until the spin-out, the built-in LMS-lite
 - Manifest: [`schemas/lms/tools.json`](schemas/lms/tools.json) (authoritative; this table is a copy)
 - Identity: [identity.md](identity.md). Scopes: [scopes.md](scopes.md). Common rules:
   [README](README.md#common-rules-for-every-mcp-contract)
@@ -13,7 +13,7 @@ the [README](README.md#where-the-schemas-come-from)).
 
 Not in this contract, and staying in EducateOS (ADR-0018): feedback comments, rubric criterion
 scores, releasing feedback, grade proposals and pending grades, moderation of student posts (a
-student-safety function even when the post lives in baseLMS), the weekly family note, curriculum
+student-safety function even when the post lives in CourseKeep), the weekly family note, curriculum
 activities, the course library, resources, workspaces, planner, guidance and recipes, and the
 `lms-bridge` tools (Classroom grades, LTI connections and rosters, grade return). Directory tools
 (schools, terms, courses, offerings, enrollments, principals) stay with EducateOS, which holds the

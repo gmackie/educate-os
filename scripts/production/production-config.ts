@@ -394,12 +394,12 @@ export interface DemoDistrictDeployment {
    */
   nathanBinding?: { service: string; applicationId: string };
   /**
-   * A `BASELMS` service binding to baseLMS, the district's own LMS Worker in the same account
+   * A `COURSEKEEP` service binding to CourseKeep, the district's own LMS Worker in the same account
    * (ADR-0018 amendment 3): its default entrypoint, which answers `forDistrict(grant)`. The binding
-   * only makes baseLMS reachable; `DISTRICT_CONFIG.lms` still chooses it. Absent, no binding, and
+   * only makes CourseKeep reachable; `DISTRICT_CONFIG.lms` still chooses it. Absent, no binding, and
    * LMS-lite serves the course records.
    */
-  baselmsBinding?: { service: string };
+  coursekeepBinding?: { service: string };
   /** Dedicated customer authentication, provisioning and live grants for the browser client. */
   browserNathan?: { service: string; applicationId: string; clientId: string };
   /**
@@ -481,8 +481,8 @@ export function buildDemoDistrictConfigs({
         props: { applicationId: district.nathanBinding.applicationId },
       }];
     }
-    if (district.baselmsBinding) {
-      config.services = [...config.services ?? [], { binding: "BASELMS", service: district.baselmsBinding.service }];
+    if (district.coursekeepBinding) {
+      config.services = [...config.services ?? [], { binding: "COURSEKEEP", service: district.coursekeepBinding.service }];
     }
     if (district.browserNathan) {
       const { applicationId, service, clientId } = district.browserNathan;

@@ -3,7 +3,7 @@
  *
  * - `educateos`: identity, roster, policy, student safety, AI guidance, curriculum activities,
  *   feedback and grade proposals. These stay in EducateOS.
- * - `lms`: course delivery and the official gradebook. These move to baseLMS when LMS-lite is spun
+ * - `lms`: course delivery and the official gradebook. These move to CourseKeep when LMS-lite is spun
  *   out, and until then are served by the built-in LMS-lite.
  * - `lms-bridge`: EducateOS's adapters to an outside LMS (Google Classroom, Canvas over LTI). They
  *   stay in EducateOS and are expected to fold into the `LmsProvider` port.

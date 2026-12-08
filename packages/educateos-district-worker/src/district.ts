@@ -43,7 +43,7 @@ import {
   type ExternalPolicyOverlay,
 } from "@educateos/policy";
 import { decisionRootAnchor, districtDecisionLedger, type DistrictDecisionLedger } from "./decision-ledger.ts";
-import { analyticsSettings, authorityFor, classroomCourseOf, cloudflareAnalytics, createDistrictApp, districtGrants, PublisherTrust, readProductAnalyticsDeployment, type BaseLmsService, type ClassroomGradeSource, type DistrictApp, type DistrictAppOptions, type RosterSourceFactory } from "@educateos/district-app";
+import { analyticsSettings, authorityFor, classroomCourseOf, cloudflareAnalytics, createDistrictApp, districtGrants, PublisherTrust, readProductAnalyticsDeployment, type CourseKeepService, type ClassroomGradeSource, type DistrictApp, type DistrictAppOptions, type RosterSourceFactory } from "@educateos/district-app";
 import { clever, googleclassroom } from "@educateos/integrations";
 import { durableDistrictStores, type DistrictSqlStorage } from "@educateos/district-app/durable-stores";
 import { createSchoolToolService, type SchoolToolService } from "@educateos/gatekeeper";
@@ -198,8 +198,8 @@ export interface DistrictSeams {
   workshopReleases?: NonNullable<Parameters<typeof createDistrictApp>[0]["workshopReleases"]>;
   /** The AI call guard's ledger reports (`AI_GUARD_USAGE`), for the administrator's AI usage and cost. */
   guardLedger?: DistrictAppOptions["guardLedger"];
-  /** baseLMS's entrypoint (`BASELMS`), which `DISTRICT_CONFIG.lms` may choose to serve the course records (ADR-0018). */
-  baselms?: BaseLmsService;
+  /** CourseKeep's entrypoint (`COURSEKEEP`), which `DISTRICT_CONFIG.lms` may choose to serve the course records (ADR-0018). */
+  coursekeep?: CourseKeepService;
   /** The fetch the Content Studio imports URLs with, after its own URL checks. */
   importFetch: ImportFetch;
   /** The keys Access assertions are verified with. Defaults to the team's published certs. */
@@ -499,13 +499,13 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
     signingKey: settings.clrSigningKey,
     retiredKeys: settings.clrRetiredKeys,
   });
-  // One signing key for the built-in OAuth server's tokens and the district's baseLMS grants.
+  // One signing key for the built-in OAuth server's tokens and the district's CourseKeep grants.
   const oauthStorage = new DurableObjectMcpOAuthStorage(storage);
   const signingKey = districtSigningKey(oauthStorage);
   const app = await createDistrictApp({
     stores,
     verifyRequest,
-    ...baselmsFor(config, seams.baselms, signingKey),
+    ...coursekeepFor(config, seams.coursekeep, signingKey),
     // The offerings' grade routes live in the LTI tables, on this same storage (ADR-0018).
     gradeRoutes: new TableGradeRouteStore(runtimeTable),
     plannerAi: seams.plannerRuntime?.(() => readDistrictWorkerConfig(settings.config).plannerAi, runtimeTable, { districtId: config.directory.district.id, lifecycle: stores.studentLearningLifecycle }),
@@ -723,22 +723,22 @@ export async function startDistrict(storage: DistrictSqlStorage, settings: Distr
 const lmsLogger = createLogger({ component: "educateos.district.lms" });
 
 /**
- * baseLMS for the district app (ADR-0018 amendment 3), when `DISTRICT_CONFIG.lms` chooses it and the
- * Worker has the `BASELMS` binding: each call carries a grant signed with the built-in MCP issuer's
- * key, whose JWKS baseLMS verifies it with. Otherwise nothing, and LMS-lite serves the records as before.
+ * CourseKeep for the district app (ADR-0018 amendment 3), when `DISTRICT_CONFIG.lms` chooses it and the
+ * Worker has the `COURSEKEEP` binding: each call carries a grant signed with the built-in MCP issuer's
+ * key, whose JWKS CourseKeep verifies it with. Otherwise nothing, and LMS-lite serves the records as before.
  */
-function baselmsFor(
+function coursekeepFor(
   config: DistrictWorkerConfig,
-  service: BaseLmsService | undefined,
+  service: CourseKeepService | undefined,
   signingKey: () => Promise<DistrictOAuthSigningKey>,
-): Pick<DistrictAppOptions, "baselms"> {
-  if (config.lms?.provider !== "baselms") return {};
+): Pick<DistrictAppOptions, "coursekeep"> {
+  if (config.lms?.provider !== "coursekeep") return {};
   if (service === undefined || config.mcp === undefined) {
-    lmsLogger.warn("baseLMS is configured but not bound; LMS-lite serves the course records", { event: "district.lms.baselms-unbound" });
+    lmsLogger.warn("CourseKeep is configured but not bound; LMS-lite serves the course records", { event: "district.lms.coursekeep-unbound" });
     return {};
   }
   const grants = districtGrants({ issuer: config.mcp.origin, audience: config.lms.url, districtId: config.directory.district.id, signingKey });
-  return { baselms: { service, grants } };
+  return { coursekeep: { service, grants } };
 }
 
 /**

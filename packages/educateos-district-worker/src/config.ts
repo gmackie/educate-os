@@ -49,7 +49,7 @@ export const BuiltInDistrictMcpSettings = z.strictObject({
     classcheck: ProductAudience.optional(),
     playtrek: ProductAudience.optional(),
     xapi: ProductAudience.optional(),
-    /** The district's baseLMS `/mcp`, for tokens a person's client calls baseLMS with (ADR-0018). */
+    /** The district's CourseKeep `/mcp`, for tokens a person's client calls CourseKeep with (ADR-0018). */
     lms: ProductAudience.optional(),
   }).refine(a => new Set(Object.values(a)).size === Object.values(a).length, "Product audiences must be distinct").optional(),
   /**
@@ -276,13 +276,13 @@ export const DistrictClrSettings = z.strictObject({
 
 /**
  * Which LMS serves the district's course records (ADR-0018 amendment 3): the built-in LMS-lite, or
- * baseLMS, the district's own LMS Worker, reached over the `BASELMS` service binding.
+ * CourseKeep, the district's own LMS Worker, reached over the `COURSEKEEP` service binding.
  */
 export const DistrictLmsSettings = z.discriminatedUnion("provider", [
   z.strictObject({ provider: z.literal("lms-lite") }),
   z.strictObject({
-    provider: z.literal("baselms"),
-    /** baseLMS's origin, such as `https://lms.district.example`: the only audience of the district grants each call carries. */
+    provider: z.literal("coursekeep"),
+    /** CourseKeep's origin, such as `https://lms.district.example`: the only audience of the district grants each call carries. */
     url: HttpsOrigin,
   }),
 ]);
@@ -457,14 +457,14 @@ export const DistrictWorkerConfig = z.strictObject({
   demo: z.strictObject({ showcase: z.enum(["northfield"]) }).optional(),
   /**
    * Which LMS serves the district's course records (ADR-0018 amendment 3). Absent or `lms-lite`
-   * (the default), the built-in LMS-lite does, as before. `baselms` reads them from baseLMS over the
-   * Worker's `BASELMS` service binding, each call under a district grant signed with the built-in
+   * (the default), the built-in LMS-lite does, as before. `coursekeep` reads them from CourseKeep over the
+   * Worker's `COURSEKEEP` service binding, each call under a district grant signed with the built-in
    * MCP issuer's key and verified against its `/.well-known/jwks.json`, so it needs the built-in
    * `mcp`. Without the binding the district stays on LMS-lite.
    */
   lms: DistrictLmsSettings.optional(),
-}).refine((config) => config.lms?.provider !== "baselms" || (config.mcp !== undefined && config.mcp.mode !== "nathan" && !("issuer" in config.mcp)), {
-  message: "baseLMS grants are signed by the built-in MCP issuer: set mcp to the built-in mode",
+}).refine((config) => config.lms?.provider !== "coursekeep" || (config.mcp !== undefined && config.mcp.mode !== "nathan" && !("issuer" in config.mcp)), {
+  message: "CourseKeep grants are signed by the built-in MCP issuer: set mcp to the built-in mode",
   path: ["lms"],
 });
 /** The district Worker's configuration. */

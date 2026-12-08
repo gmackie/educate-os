@@ -9,7 +9,7 @@ describe("the product contracts", () => {
     expect(await staleFiles()).toEqual([]);
   });
 
-  it("give baseLMS exactly the 28 tools ADR-0018 classifies as lms", () => {
+  it("give CourseKeep exactly the 28 tools ADR-0018 classifies as lms", () => {
     const lms = Object.entries(TOOL_PRODUCTS).filter(([, product]) => product === "lms").map(([name]) => name).toSorted();
     expect(lms).toHaveLength(28);
     expect(productContract("lms").tools.map((t) => t.name)).toEqual(lms);

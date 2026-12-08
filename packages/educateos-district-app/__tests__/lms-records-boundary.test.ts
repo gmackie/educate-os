@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
  * ADR-0018 ratchet (#545): the LMS's records package, `@educateos/lms-records`, is imported only by
  * the LMS and the code that composes or exercises it. Everything else reaches the LMS's records
  * through the `LmsProvider` port (`src/lms-provider.ts`) or `AssessmentRecordQueries`, so the
- * records can move to baseLMS without changing their callers.
+ * records can move to CourseKeep without changing their callers.
  */
 const LMS_PACKAGES: ReadonlySet<string> = new Set([
   // The LMS itself.

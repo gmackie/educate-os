@@ -17,7 +17,7 @@ such as F01 and A02) lives in the EducateOS Kanbanger project, which uses the `S
 | `docs/educateos/adr/` | Architecture decision records. Read these before changing a EducateOS boundary. |
 | `docs/educateos/threat-model.md` | Assets, trust boundaries and threats, mapped to the acceptance tests. |
 | `docs/educateos/licensing.md` | The repository license, EducateOS additions, extracted PlayTrek code, and the rules for ClassBack and vendored code. |
-| `docs/educateos/product-contracts/` | The versioned contracts between EducateOS and baseLMS, ClassCheck and PlayTrek (ADR-0018): the delegated identity profile, scopes, each product's MCP tools with JSON Schemas, and xAPI event profiles. [`@educateos/product-conformance`](../../packages/educateos-product-conformance/README.md) checks a product against them. |
+| `docs/educateos/product-contracts/` | The versioned contracts between EducateOS and CourseKeep, ClassCheck and PlayTrek (ADR-0018): the delegated identity profile, scopes, each product's MCP tools with JSON Schemas, and xAPI event profiles. [`@educateos/product-conformance`](../../packages/educateos-product-conformance/README.md) checks a product against them. |
 | `docs/educateos/maturity.md` | How far each capability has got, from designed to certified, with the evidence. Read it before claiming support for a standard. |
 | `docs/educateos/accessibility.md` | The WCAG 2.1 AA accessibility audit of the district UIs (SCHO-361): method, results per screen and criterion, fixes and open gaps. The public ACR at [educateos.io/it/accessibility/](https://educateos.io/it/accessibility/) is built from it. |
 | `docs/educateos/runbooks/` | Procedures a person runs against a live test account: [Access `sub` stability](runbooks/access-sub-stability.md) (SCHO-37), [installer sandbox verification](runbooks/installer-sandbox-verification.md) (SCHO-66), and deploying the [schoolos.gmac.io production instance](runbooks/production-instance.md) (SCHO-192) the [demo districts at `<slug>.educateos.io`](runbooks/demo-districts.md) (SCHO-210), bringing up the [hosted admin at admin.educateos.io](runbooks/admin-hosted.md) (SCHO-263), [offboarding a district](runbooks/district-offboarding.md) (SCHO-364), and [backup and restore](runbooks/backup-and-restore.md) (SCHO-373). |
@@ -147,7 +147,7 @@ Northfield and Riverbend) landing on a different principal in each. `EDUCATEOS_H
 15. [New installs keep district storage in Cloudflare's US jurisdiction](adr/0015-us-data-jurisdiction.md)
 16. [Community installations and parent-managed home learning](adr/0016-community-installations-and-home-learning.md)
 17. [Nathan, Gatekeeper, and Attest integration](adr/0017-nathan-gatekeeper-attest-integration.md)
-18. [The product family boundary: baseLMS, ClassCheck and PlayTrek](adr/0018-product-family-boundary.md) (Proposed)
+18. [The product family boundary: CourseKeep, ClassCheck and PlayTrek](adr/0018-product-family-boundary.md) (Proposed)
 
 ## Rules every EducateOS change follows
 

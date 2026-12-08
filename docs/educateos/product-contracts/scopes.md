@@ -16,7 +16,7 @@ product never opens another's tools.
 | --- | --- |
 | `mcp:tools` | Opens a product's MCP endpoint at all (as ADR-0017 uses it for the district `/mcp`). Every token carries it alongside the tool's scope. On its own it calls nothing. |
 
-## baseLMS: `lms:*`
+## CourseKeep: `lms:*`
 
 ADR-0017's three scopes, unchanged. Each level includes the levels below it: a token with
 `lms:write` may call `lms:draft` and `lms:read` tools, as Nathan's scope bridge already treats them.

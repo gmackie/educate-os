@@ -121,13 +121,13 @@ export async function bootDistrict(
     // Comprehensive Learner Record (ADR-0009)
     | "clr">> & {
     standards?: readonly string[];
-    /** baseLMS for the district (ADR-0018), built over its stores: for tests of the remote LMS provider. */
-    baselms?: (stores: ReturnType<typeof inMemoryDistrictStores>) => NonNullable<DistrictAppOptions["baselms"]>;
+    /** CourseKeep for the district (ADR-0018), built over its stores: for tests of the remote LMS provider. */
+    coursekeep?: (stores: ReturnType<typeof inMemoryDistrictStores>) => NonNullable<DistrictAppOptions["coursekeep"]>;
   } = {},
 ): Promise<TestDistrict> {
   const idp = new TestIdentityProvider(directory.district.trustedIssuers[0]!);
   const stores = inMemoryDistrictStores(directory);
-  const { baselms, ...appOptions } = options;
+  const { coursekeep, ...appOptions } = options;
   const audit = new InMemoryPolicyAuditLog();
   const app = await createDistrictApp({
     stores: { ...stores, audit },
@@ -145,7 +145,7 @@ export async function bootDistrict(
     // Synthetic districts publish unscreened posts unless a test asks for the production default.
     unscreenedStudentPosts: "publish",
     ...appOptions,
-    ...(baselms === undefined ? {} : { baselms: baselms(stores) }),
+    ...(coursekeep === undefined ? {} : { coursekeep: coursekeep(stores) }),
   });
   const admin = directory.roleAssignments.find((r) => r.role === "district-admin")!.principalId;
   const actor = { by: admin, at: new Date().toISOString() };

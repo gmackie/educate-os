@@ -1,6 +1,6 @@
-// An in-memory fake of baseLMS's entrypoint (ADR-0018 amendment 3): `forDistrict(grant)` answers the
+// An in-memory fake of CourseKeep's entrypoint (ADR-0018 amendment 3): `forDistrict(grant)` answers the
 // record read queries over records the test supplies, only after verifying the district grant as
-// baseLMS must (docs/educateos/product-contracts/identity.md, "District grants"). It imports no
+// CourseKeep must (docs/educateos/product-contracts/identity.md, "District grants"). It imports no
 // EducateOS package, so the records are any object with the query methods.
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify, type JSONWebKeySet, type JWTPayload } from "jose";
 
@@ -14,27 +14,27 @@ const MAX_LIFETIME_SECONDS = 300;
 const CLOCK_SKEW_SECONDS = 30;
 
 /** The record queries a district grant opens, and nothing else. */
-export const BASELMS_RECORD_QUERIES = [
+export const COURSEKEEP_RECORD_QUERIES = [
   "studentSubmissions", "studentGradeVersions", "officialGradeVersion", "counts",
   "assignmentOffering", "submissionOwner", "assignmentsIn", "courseOutline", "discussionBoards",
   "exportAssessment", "exportOffering",
 ] as const;
 
-/** One of {@link BASELMS_RECORD_QUERIES}. */
-export type BaseLmsRecordQuery = (typeof BASELMS_RECORD_QUERIES)[number];
+/** One of {@link COURSEKEEP_RECORD_QUERIES}. */
+export type CourseKeepRecordQuery = (typeof COURSEKEEP_RECORD_QUERIES)[number];
 
 /** Records answering every query: what the fake reads once a grant is verified. */
-export type FakeBaseLmsRecords = { readonly [K in BaseLmsRecordQuery]: (...args: never[]) => Promise<unknown> };
+export type FakeCourseKeepRecords = { readonly [K in CourseKeepRecordQuery]: (...args: never[]) => Promise<unknown> };
 
-/** What {@link fakeBaseLms} trusts and serves. */
-export interface FakeBaseLmsOptions<R extends FakeBaseLmsRecords> {
+/** What {@link fakeCourseKeep} trusts and serves. */
+export interface FakeCourseKeepOptions<R extends FakeCourseKeepRecords> {
   /** The district's EducateOS issuer, compared exactly with `iss`. */
   readonly issuer: string;
   /** The issuer's JWKS, the only keys grants verify under. */
   readonly jwks: JSONWebKeySet;
-  /** This baseLMS's URL: a grant's only `aud`. */
+  /** This CourseKeep's URL: a grant's only `aud`. */
   readonly audience: string;
-  /** The one district this baseLMS holds. */
+  /** The one district this CourseKeep holds. */
   readonly district: string;
   /** The district's records, read once a grant is verified. */
   readonly records: R;
@@ -43,9 +43,9 @@ export interface FakeBaseLmsOptions<R extends FakeBaseLmsRecords> {
 }
 
 /** A grant the fake accepted, as recorded for the test to inspect. */
-export interface FakeBaseLmsCall {
+export interface FakeCourseKeepCall {
   /** The query answered. */
-  readonly query: BaseLmsRecordQuery;
+  readonly query: CourseKeepRecordQuery;
   /** The person the grant named, or `undefined` for a background job. */
   readonly sub: string | undefined;
   /** The grant's ID. */
@@ -61,17 +61,17 @@ export class DistrictGrantRefusedError extends Error {
 }
 
 /** The fake entrypoint, with the grants it accepted. */
-export interface FakeBaseLms<R extends FakeBaseLmsRecords> {
-  /** As baseLMS's entrypoint: the record queries under `grant`, each refused unless it verifies. */
-  forDistrict(grant: string): Pick<R, BaseLmsRecordQuery>;
+export interface FakeCourseKeep<R extends FakeCourseKeepRecords> {
+  /** As CourseKeep's entrypoint: the record queries under `grant`, each refused unless it verifies. */
+  forDistrict(grant: string): Pick<R, CourseKeepRecordQuery>;
   /** Every query answered, in order. */
-  readonly calls: readonly FakeBaseLmsCall[];
+  readonly calls: readonly FakeCourseKeepCall[];
 }
 
-/** Verifies `grant` as baseLMS does, returning its claims or throwing {@link DistrictGrantRefusedError}. */
+/** Verifies `grant` as CourseKeep does, returning its claims or throwing {@link DistrictGrantRefusedError}. */
 export async function verifyDistrictGrant(
   grant: string,
-  options: Pick<FakeBaseLmsOptions<FakeBaseLmsRecords>, "issuer" | "jwks" | "audience" | "district" | "now">,
+  options: Pick<FakeCourseKeepOptions<FakeCourseKeepRecords>, "issuer" | "jwks" | "audience" | "district" | "now">,
 ): Promise<JWTPayload & { sub?: string; jti: string }> {
   let header;
   try {
@@ -110,20 +110,20 @@ export async function verifyDistrictGrant(
 }
 
 /**
- * A fake baseLMS entrypoint over `records`. `forDistrict` returns at once, as a Workers RPC stub
+ * A fake CourseKeep entrypoint over `records`. `forDistrict` returns at once, as a Workers RPC stub
  * would; each query verifies the grant first and refuses with {@link DistrictGrantRefusedError}.
  * Only the record queries are present on the target.
  */
-export function fakeBaseLms<R extends FakeBaseLmsRecords>(options: FakeBaseLmsOptions<R>): FakeBaseLms<R> {
-  const calls: FakeBaseLmsCall[] = [];
+export function fakeCourseKeep<R extends FakeCourseKeepRecords>(options: FakeCourseKeepOptions<R>): FakeCourseKeep<R> {
+  const calls: FakeCourseKeepCall[] = [];
   return {
     calls,
     forDistrict(grant) {
       const verified = verifyDistrictGrant(grant, options);
       // Refused grants surface on the query; never as an unhandled rejection.
       verified.catch(() => undefined);
-      const target: Partial<Record<BaseLmsRecordQuery, (...args: unknown[]) => Promise<unknown>>> = {};
-      for (const query of BASELMS_RECORD_QUERIES) {
+      const target: Partial<Record<CourseKeepRecordQuery, (...args: unknown[]) => Promise<unknown>>> = {};
+      for (const query of COURSEKEEP_RECORD_QUERIES) {
         target[query] = async (...args) => {
           const claims = await verified;
           calls.push({ query, sub: claims.sub, jti: claims.jti });
@@ -131,7 +131,7 @@ export function fakeBaseLms<R extends FakeBaseLmsRecords>(options: FakeBaseLmsOp
           return structuredClone(await method.apply(options.records, args));
         };
       }
-      return target as Pick<R, BaseLmsRecordQuery>;
+      return target as Pick<R, CourseKeepRecordQuery>;
     },
   };
 }

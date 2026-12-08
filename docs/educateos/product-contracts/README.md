@@ -1,7 +1,7 @@
 # EducateOS product contracts, v1
 
 These documents are the contracts between EducateOS and the other products of the family that
-[ADR-0018](../adr/0018-product-family-boundary.md) describes: **baseLMS** (placeholder name; course
+[ADR-0018](../adr/0018-product-family-boundary.md) describes: **CourseKeep** (course
 delivery and the official gradebook, today's built-in LMS-lite), **ClassCheck** (attendance) and
 **PlayTrek** (game-based learning). They are rule 5 of that ADR: *contracts are copies, not code*. A
 product never imports another product's packages. Each product copies the parts of these documents
@@ -17,9 +17,9 @@ acts for, which tools each product offers to agents, and the shape of the events
 
 | Document | Version | What it fixes |
 | --- | --- | --- |
-| [identity.md](identity.md) | 1.1.0 | The delegated identity profile: how an EducateOS principal's call reaches a product, the token's claims, sender binding, revocation, and the refusal of service accounts on student data; and the district grants a district's own record queries to baseLMS carry |
+| [identity.md](identity.md) | 1.1.0 | The delegated identity profile: how an EducateOS principal's call reaches a product, the token's claims, sender binding, revocation, and the refusal of service accounts on student data; and the district grants a district's own record queries to CourseKeep carry |
 | [scopes.md](scopes.md) | 1.0.0 | The scope vocabulary of each product, mapped to ADR-0005 actions, kinds and classifications |
-| [lms-mcp.md](lms-mcp.md) | 1.1.0 | baseLMS's MCP tools: the 28 `lms` tools of LMS-lite, names kept |
+| [lms-mcp.md](lms-mcp.md) | 1.1.0 | CourseKeep's MCP tools: the 28 `lms` tools of LMS-lite, names kept |
 | [attendance-mcp.md](attendance-mcp.md) | 1.0.0 | ClassCheck's MCP tools |
 | [play-mcp.md](play-mcp.md) | 1.0.0 | PlayTrek's MCP tools |
 | [events.md](events.md) | 1.0.0 | xAPI profiles for attendance marks and play evidence |

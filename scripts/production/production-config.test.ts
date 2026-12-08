@@ -436,12 +436,12 @@ test("demo districts never take northfield's hostname, a Worker name already dep
   assert.equal(demoDistrictWorkerName("prairie"), "educateos-prairie-district");
 });
 
-test("a demo district binds baseLMS only when its deployment names it (ADR-0018 amendment 3)", () => {
+test("a demo district binds CourseKeep only when its deployment names it (ADR-0018 amendment 3)", () => {
   const [riverbend] = DEMO_DISTRICT_DEPLOYMENTS;
   const plain = buildDemoDistrictConfigs({ districts: [riverbend!], packages: PACKAGES }).get(riverbend!.slug)!;
-  assert.equal(plain.services?.some((svc) => svc.binding === "BASELMS") ?? false, false);
-  const bound = buildDemoDistrictConfigs({ districts: [{ ...riverbend!, baselmsBinding: { service: "baselms-riverbend" } }], packages: PACKAGES }).get(riverbend!.slug)!;
-  assert.deepEqual(bound.services?.filter((svc) => svc.binding === "BASELMS"), [{ binding: "BASELMS", service: "baselms-riverbend" }]);
+  assert.equal(plain.services?.some((svc) => svc.binding === "COURSEKEEP") ?? false, false);
+  const bound = buildDemoDistrictConfigs({ districts: [{ ...riverbend!, coursekeepBinding: { service: "coursekeep-riverbend" } }], packages: PACKAGES }).get(riverbend!.slug)!;
+  assert.deepEqual(bound.services?.filter((svc) => svc.binding === "COURSEKEEP"), [{ binding: "COURSEKEEP", service: "coursekeep-riverbend" }]);
 });
 
 test("no demo district config carries a secret", () => {

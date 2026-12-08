@@ -3,12 +3,12 @@
 - Status: Runbook. The import is tested in memory over all six demo districts
   (`packages/educateos-district-app/__tests__/district-import.test.ts`). It has not run against a
   district's Durable Object storage yet.
-- Issue: #547 (ADR-0018, the baseLMS migration plan's step 4a). Code:
+- Issue: #547 (ADR-0018, the CourseKeep migration plan's step 4a). Code:
   `packages/educateos-district-app/src/district-import.ts`. Format and guarantees:
   [educateos-archive-format.md, "District import"](../educateos-archive-format.md#district-import).
 
 How an operator restores a [district export](../educateos-archive-format.md#district-export) into a
-new, empty district: when the district moves to another installation, to baseLMS, or after
+new, empty district: when the district moves to another installation, to CourseKeep, or after
 losing an installation that [point-in-time recovery](backup-and-restore.md) cannot reach. It is the
 step the cutover runbook calls between "export the old district" and "open the new one".
 
