@@ -1,4 +1,4 @@
-// Generates the baseLMS MCP contract's input schemas from the real LMS-lite route schemas, and
+// Generates the CourseKeep MCP contract's input schemas from the real LMS-lite route schemas, and
 // bundles every product contract into the conformance kit.
 //
 //   node scripts/generate-lms-schemas.ts          writes the files
@@ -32,7 +32,7 @@ const JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema";
 const LMS_CONTRACT_VERSION = "1.1.0";
 
 /**
- * What the route catalog does not say about each baseLMS tool: the ADR-0005 resource it touches,
+ * What the route catalog does not say about each CourseKeep tool: the ADR-0005 resource it touches,
  * whether it reads or changes a student's data, and its Workshop `autoApprovable` verdict (null
  * for reads, which are observations, not actions). Kept in step with `lms-tools.ts` by hand; a
  * tool added there and not here fails generation.
@@ -76,7 +76,7 @@ type ContractEffect = "read" | "draft" | "write";
 
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
-/** The baseLMS tools as LMS-lite builds them, from a seeded in-memory district. */
+/** The CourseKeep tools as LMS-lite builds them, from a seeded in-memory district. */
 async function lmsTools() {
   const stores = inMemoryDistrictStores(NORTHFIELD);
   const app = await createDistrictApp({

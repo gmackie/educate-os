@@ -36,7 +36,7 @@ badge is not a license.
 - Allowed meanwhile: reading ClassBack to learn domain concepts, operations and edge cases, and
   writing fixtures and adapters that are independently derived from those concepts in EducateOS's
   own terms. Do not copy its tests, fixtures, schemas or OpenAPI text verbatim.
-- Under [ADR-0018](adr/0018-product-family-boundary.md), ClassBack's LMS concepts go to baseLMS and its
+- Under [ADR-0018](adr/0018-product-family-boundary.md), ClassBack's LMS concepts go to CourseKeep and its
   attendance concepts go to ClassCheck, not into this repository. The same license rule applies to
   copying into either product if it is public.
 - Once the license exists, extraction follows the same rules as PlayTrek's (ADR-0006): a provenance

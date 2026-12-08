@@ -29,7 +29,7 @@ const DIRECTORY_ALLOWED: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The product that owns the named school tool under ADR-0018: `educateos`, `lms` (moves to baseLMS)
+ * The product that owns the named school tool under ADR-0018: `educateos`, `lms` (moves to CourseKeep)
  * or `lms-bridge` (EducateOS's adapter to an outside LMS). Throws for an unclassified tool.
  */
 export function productOf(name: string): ToolProduct {

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "The built-in LMS's records (LMS-lite, becoming baseLMS under ADR-0018): assignments bound to offerings, starter material, immutable digest-pinned submission snapshots with receipts, feedback records, grade proposals, teacher-approved official grade versions and the gradebook, each authorized by the ABAC policy engine, with the record store and its narrow queries. Its `./durable-object-store` entry point is the records' Durable Object SQLite store. A library, not a deployable Worker.",
+  "description": "The built-in LMS's records (LMS-lite, becoming CourseKeep under ADR-0018): assignments bound to offerings, starter material, immutable digest-pinned submission snapshots with receipts, feedback records, grade proposals, teacher-approved official grade versions and the gradebook, each authorized by the ABAC policy engine, with the record store and its narrow queries. Its `./durable-object-store` entry point is the records' Durable Object SQLite store. A library, not a deployable Worker.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

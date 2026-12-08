@@ -18,10 +18,10 @@ import { EducateOsError, type DistrictId, type GradeAuthority, type GradeRouteRe
 /**
  * The LMS seam (ADR-0018). Code outside LMS-lite's own services reaches the LMS's course records
  * through this port, never through LMS-lite's stores, so that the built-in LMS-lite can later be
- * replaced by a remote baseLMS without changing its callers.
+ * replaced by a remote CourseKeep without changing its callers.
  */
 export interface LmsProvider {
-  /** Which implementation serves the records: the built-in LMS-lite, or baseLMS over its binding. */
+  /** Which implementation serves the records: the built-in LMS-lite, or CourseKeep over its binding. */
   readonly kind: LmsKind;
   /**
    * The LMS's course records, read for no person: only for background jobs and for code that has
@@ -30,7 +30,7 @@ export interface LmsProvider {
   readonly records: LmsRecords;
   /**
    * The LMS's course records, read on behalf of `actingFor` (ADR-0018 amendment 3): the person the
-   * call serves, such as the administrator exporting or the student taking their archive. baseLMS
+   * call serves, such as the administrator exporting or the student taking their archive. CourseKeep
    * checks that person against its own records; LMS-lite reads the same records either way.
    */
   recordsFor(actingFor: PrincipalId): LmsRecords;
@@ -53,8 +53,8 @@ export interface LmsRestore {
   importOffering(offeringId: OfferingId, files: LmsOfferingExport): Promise<void>;
 }
 
-/** Which LMS serves a district's course records: the built-in LMS-lite, or baseLMS (ADR-0018). */
-export type LmsKind = "lms-lite" | "baselms";
+/** Which LMS serves a district's course records: the built-in LMS-lite, or CourseKeep (ADR-0018). */
+export type LmsKind = "lms-lite" | "coursekeep";
 
 /** Where one offering's course records live and where its teacher-approved grades go (ADR-0018). */
 export interface LmsBinding {
@@ -114,7 +114,7 @@ export interface LmsRecords extends AssessmentRecordQueries {
   discussionBoards(offeringIds: readonly OfferingId[]): Promise<DiscussionBoard[]>;
   /**
    * The whole assessment record, for the whole-district export only. Every other caller uses a
-   * narrow query, so the record can move to baseLMS without anyone else reading all of it.
+   * narrow query, so the record can move to CourseKeep without anyone else reading all of it.
    */
   exportAssessment(): Promise<AssessmentState>;
   /** One offering's LMS records as the district export writes them, leaving out what is empty. */

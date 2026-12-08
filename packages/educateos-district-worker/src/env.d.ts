@@ -143,10 +143,10 @@ declare namespace Cloudflare {
     NATHAN_PROVISION?: import("./district-browser.ts").DistrictBrowserOptions["provision"];
     ASSETS?: Fetcher;
     /**
-     * Optional service binding to baseLMS, the district's own LMS Worker (ADR-0018 amendment 3). Its
-     * course records are read through it only where `DISTRICT_CONFIG.lms` chooses `baselms`.
+     * Optional service binding to CourseKeep, the district's own LMS Worker (ADR-0018 amendment 3). Its
+     * course records are read through it only where `DISTRICT_CONFIG.lms` chooses `coursekeep`.
      */
-    BASELMS?: import("@educateos/district-app").BaseLmsService;
+    COURSEKEEP?: import("@educateos/district-app").CourseKeepService;
     /** Optional same-account service binding to Nathan's `NathanVerifier` entrypoint (NATH-14, ADR-0017). */
     NATHAN?: import("@educateos/external-mcp/nathan-auth").NathanMcpBinding;
     /**

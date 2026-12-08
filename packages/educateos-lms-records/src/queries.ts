@@ -4,7 +4,7 @@ import type { AssessmentRecordStore } from "./store.ts";
 /**
  * Narrow reads of the assessment records for code outside the assessment service (ADR-0018). Each
  * query answers one caller's question and returns only what that caller reads, so the records can
- * later live in a remote LMS (baseLMS) without handing anyone the whole state.
+ * later live in a remote LMS (CourseKeep) without handing anyone the whole state.
  *
  * These are reads, not decisions: callers authorize before they ask, as they did when they loaded
  * the store themselves.

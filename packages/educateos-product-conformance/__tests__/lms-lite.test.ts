@@ -1,4 +1,4 @@
-// The baseLMS contract, run against the in-repo LMS-lite: the district `/mcp` (external MCP API
+// The CourseKeep contract, run against the in-repo LMS-lite: the district `/mcp` (external MCP API
 // over the full LMS-lite tool runner) in its protected-resource mode under the delegated identity
 // profile (`mode: "external"`, `profile` on, as the district Worker builds it), trusting the kit's
 // test issuer as the EducateOS issuer. It pins exactly which checks pass, so a change to either side
@@ -116,7 +116,7 @@ const ALL_CHECKS = [
   "tools.read-only-hints",
 ];
 
-describe("LMS-lite against the baseLMS contract (README)", () => {
+describe("LMS-lite against the CourseKeep contract (README)", () => {
   it("passes every check under the profile's DPoP binding, and conforms", async () => {
     const report = await check("dpop");
     expect(byStatus(report, "fail")).toEqual([]);

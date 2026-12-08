@@ -297,11 +297,11 @@ export interface DistrictAppOptions {
    */
   gradeRoutes?: GradeRouteReader;
   /**
-   * baseLMS (ADR-0018 amendment 3): when given, the district's course records are read from baseLMS
+   * CourseKeep (ADR-0018 amendment 3): when given, the district's course records are read from CourseKeep
    * over its service binding, each call under a fresh district grant. Absent, the built-in LMS-lite
    * serves them, as before.
    */
-  baselms?: Pick<RemoteLmsOptions, "service" | "grants">;
+  coursekeep?: Pick<RemoteLmsOptions, "service" | "grants">;
   /** Told why a Classroom grade read was unavailable, for the Worker to log. */
   onClassroomGradesUnavailable?: (failure: { surface: "student" | "teacher"; error: unknown }) => void;
 
@@ -535,9 +535,9 @@ function agentSuggestion(caller: Caller): { suggestedBy?: { kind: "ai"; modelId:
 
 export async function createDistrictApp(options: DistrictAppOptions): Promise<DistrictApp> {
   const { stores } = options;
-  const lms = options.baselms === undefined
+  const lms = options.coursekeep === undefined
     ? lmsLiteProvider(stores, options.gradeRoutes)
-    : remoteLmsProvider({ ...options.baselms, ...(options.gradeRoutes === undefined ? {} : { gradeRoutes: options.gradeRoutes }) });
+    : remoteLmsProvider({ ...options.coursekeep, ...(options.gradeRoutes === undefined ? {} : { gradeRoutes: options.gradeRoutes }) });
   const districtId = (await stores.directory.load()).snapshot.district.id;
   const now = options.now ?? (() => new Date());
   const authority = authorityFor(options.authority);

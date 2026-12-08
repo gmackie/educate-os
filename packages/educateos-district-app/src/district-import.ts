@@ -1,7 +1,7 @@
 // The whole-district import (#547, ADR-0018 step 4a): a district export (district-export.ts,
 // docs/educateos/educateos-archive-format.md "District export") written back into a district's
 // stores, through each store's own interface, so a district can move to another installation, or to
-// baseLMS, and come back the same. It is not a route: an operator calls it from code that holds the
+// CourseKeep, and come back the same. It is not a route: an operator calls it from code that holds the
 // target's stores (docs/educateos/runbooks/district-import.md), before the district serves anyone.
 //
 // What it guarantees:

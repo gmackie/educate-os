@@ -3,7 +3,7 @@
 // there are the source of truth, and a test fails when this bundle is stale.
 import bundle from "./contracts.json" with { type: "json" };
 
-/** A product with an MCP contract (ADR-0018): baseLMS, ClassCheck attendance, PlayTrek play. */
+/** A product with an MCP contract (ADR-0018): CourseKeep, ClassCheck attendance, PlayTrek play. */
 export type ProductName = "lms" | "attendance" | "play";
 
 /** The products with an MCP contract, in a stable order. */

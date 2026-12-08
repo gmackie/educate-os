@@ -69,7 +69,7 @@ const PRODUCT_SCOPES = {
   classcheck: ["attendance:read", "attendance:write"],
   playtrek: ["play:read"],
   xapi: ["statements/read"],
-  // baseLMS's `/mcp` (scopes.md): the ADR-0017 levels, each including the ones before it.
+  // CourseKeep's `/mcp` (scopes.md): the ADR-0017 levels, each including the ones before it.
   lms: ["lms:read", "lms:draft", "lms:write"],
 };
 
@@ -332,7 +332,7 @@ export interface DistrictOAuthSigningKey {
 
 /**
  * The district's signing key from `storage`, made and stored on first use, then kept. One loader per
- * district: everything that signs with the key (the built-in OAuth server and the district's baseLMS
+ * district: everything that signs with the key (the built-in OAuth server and the district's CourseKeep
  * grants) shares it, so a first start never makes two keys.
  */
 export function districtSigningKey(
@@ -400,7 +400,7 @@ export interface BuiltInMcpOAuthOptions {
   requireDpop?: boolean;
   /** Installed product versions verified to enforce educateos_offering. xAPI always enforces it. */
   offeringBoundProducts?: readonly ("classcheck" | "playtrek" | "lms")[];
-  /** Explicit per-district allowlist for product token exchange; `lms` is the district's baseLMS `/mcp`. */
+  /** Explicit per-district allowlist for product token exchange; `lms` is the district's CourseKeep `/mcp`. */
   productAudiences?: { classcheck?: string | undefined; playtrek?: string | undefined; xapi?: string | undefined; lms?: string | undefined };
   /**
    * Server-provided DPoP nonces (RFC 9449 §8 and §9). Absent or true, every DPoP proof, at the token

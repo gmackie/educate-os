@@ -2,17 +2,17 @@ import type { GradeRouteReader, GradeRouteSummary, OfferingId, PrincipalId } fro
 import { describe, expect, it } from "vitest";
 import { exportJWK, generateKeyPair, SignJWT, type JSONWebKeySet } from "jose";
 import { NORTHFIELD } from "@educateos/fixtures";
-import { DistrictGrantRefusedError, fakeBaseLms, type FakeBaseLms } from "@educateos/provider-fakes";
+import { DistrictGrantRefusedError, fakeCourseKeep, type FakeCourseKeep } from "@educateos/provider-fakes";
 import { lmsLiteProvider, type LmsLiteStores, type LmsProvider, type LmsRecords } from "../src/lms-provider.ts";
 import { DISTRICT_GRANT_SCOPE, DISTRICT_GRANT_TYPE, districtGrants, remoteLmsProvider, type DistrictSigningKey } from "../src/lms-provider-remote.ts";
 import { inMemoryDistrictStores } from "../src/stores.ts";
 import { bootDistrict, NF, studentSubmitsEssay, teacherSetsUpEssay } from "./support.ts";
 
 const ISSUER = "https://school.northfield.example";
-const BASELMS_URL = "https://lms.northfield.example";
+const COURSEKEEP_URL = "https://lms.northfield.example";
 const DISTRICT = NORTHFIELD.district.id;
 
-/** A district signing key and the JWKS baseLMS trusts it under. */
+/** A district signing key and the JWKS CourseKeep trusts it under. */
 async function districtKey(): Promise<{ key: DistrictSigningKey; jwks: JSONWebKeySet }> {
   const { privateKey, publicKey } = await generateKeyPair("ES256");
   const kid = "eos-mcp-test";
@@ -20,19 +20,19 @@ async function districtKey(): Promise<{ key: DistrictSigningKey; jwks: JSONWebKe
 }
 
 /**
- * baseLMS as a fake entrypoint over LMS-lite's records in `stores` (the records it would hold),
+ * CourseKeep as a fake entrypoint over LMS-lite's records in `stores` (the records it would hold),
  * verifying each grant the district signs with `key`.
  */
-function baselmsOver(stores: LmsLiteStores, { key, jwks }: Awaited<ReturnType<typeof districtKey>>) {
-  const service = fakeBaseLms({ issuer: ISSUER, jwks, audience: BASELMS_URL, district: DISTRICT, records: lmsLiteProvider(stores).records });
-  const grants = districtGrants({ issuer: ISSUER, audience: BASELMS_URL, districtId: DISTRICT, signingKey: async () => key });
+function coursekeepOver(stores: LmsLiteStores, { key, jwks }: Awaited<ReturnType<typeof districtKey>>) {
+  const service = fakeCourseKeep({ issuer: ISSUER, jwks, audience: COURSEKEEP_URL, district: DISTRICT, records: lmsLiteProvider(stores).records });
+  const grants = districtGrants({ issuer: ISSUER, audience: COURSEKEEP_URL, districtId: DISTRICT, signingKey: async () => key });
   return { service, grants };
 }
 
 /** One implementation of the LMS seam: how to boot a district on it and build it over stores. */
 interface Backend {
   readonly kind: LmsProvider["kind"];
-  boot(): Promise<Awaited<ReturnType<typeof bootDistrict>> & { baselms?: FakeBaseLms<LmsRecords> }>;
+  boot(): Promise<Awaited<ReturnType<typeof bootDistrict>> & { coursekeep?: FakeCourseKeep<LmsRecords> }>;
   provider(stores: LmsLiteStores, gradeRoutes?: GradeRouteReader): Promise<LmsProvider>;
 }
 
@@ -43,21 +43,21 @@ const BACKENDS: readonly Backend[] = [
     provider: async (stores, gradeRoutes) => lmsLiteProvider(stores, gradeRoutes),
   },
   {
-    kind: "baselms",
+    kind: "coursekeep",
     async boot() {
       const key = await districtKey();
-      let baselms: FakeBaseLms<LmsRecords> | undefined;
+      let coursekeep: FakeCourseKeep<LmsRecords> | undefined;
       const district = await bootDistrict(NORTHFIELD, {
-        baselms: (stores) => {
-          const built = baselmsOver(stores, key);
-          baselms = built.service;
+        coursekeep: (stores) => {
+          const built = coursekeepOver(stores, key);
+          coursekeep = built.service;
           return built;
         },
       });
-      return { ...district, baselms: baselms! };
+      return { ...district, coursekeep: coursekeep! };
     },
     async provider(stores, gradeRoutes) {
-      return remoteLmsProvider({ ...baselmsOver(stores, await districtKey()), ...(gradeRoutes === undefined ? {} : { gradeRoutes }) });
+      return remoteLmsProvider({ ...coursekeepOver(stores, await districtKey()), ...(gradeRoutes === undefined ? {} : { gradeRoutes }) });
     },
   },
 ];
@@ -146,18 +146,18 @@ describe.each(BACKENDS)("the LMS seam (ADR-0018) over $kind", (backend) => {
   });
 });
 
-describe("the remote LMS provider over baseLMS (ADR-0018 amendment 3)", () => {
+describe("the remote LMS provider over CourseKeep (ADR-0018 amendment 3)", () => {
   it("names the person each call serves, and no one for a background read", async () => {
     const district = await BACKENDS[1]!.boot();
     const admin = NORTHFIELD.roleAssignments.find((r) => r.role === "district-admin")!.principalId;
     await district.ok(district.tokenFor(admin), "admin.health");
-    expect(district.baselms!.calls.at(-1)).toMatchObject({ query: "counts", sub: admin });
+    expect(district.coursekeep!.calls.at(-1)).toMatchObject({ query: "counts", sub: admin });
 
     await district.app.lms.records.counts();
-    expect(district.baselms!.calls.at(-1)).toMatchObject({ query: "counts", sub: undefined });
+    expect(district.coursekeep!.calls.at(-1)).toMatchObject({ query: "counts", sub: undefined });
 
     // Every call carries a fresh grant.
-    const jtis = district.baselms!.calls.map((c) => c.jti);
+    const jtis = district.coursekeep!.calls.map((c) => c.jti);
     expect(new Set(jtis).size).toBe(jtis.length);
   });
 
@@ -182,12 +182,12 @@ describe("the remote LMS provider over baseLMS (ADR-0018 amendment 3)", () => {
   });
 });
 
-describe("baseLMS refuses grants that are not the district's own read grant", () => {
+describe("CourseKeep refuses grants that are not the district's own read grant", () => {
   async function world() {
     const key = await districtKey();
-    const { service } = baselmsOver(inMemoryDistrictStores(NORTHFIELD), key);
+    const { service } = coursekeepOver(inMemoryDistrictStores(NORTHFIELD), key);
     const now = Math.floor(Date.now() / 1000);
-    const claims = { iss: ISSUER, aud: BASELMS_URL, district: DISTRICT, scope: DISTRICT_GRANT_SCOPE, sub: NF.amara, iat: now, exp: now + 60, jti: crypto.randomUUID() };
+    const claims = { iss: ISSUER, aud: COURSEKEEP_URL, district: DISTRICT, scope: DISTRICT_GRANT_SCOPE, sub: NF.amara, iat: now, exp: now + 60, jti: crypto.randomUUID() };
     const sign = (over: Record<string, unknown> = {}, header: Record<string, unknown> = {}, signer = key.key) =>
       new SignJWT(Object.fromEntries(Object.entries({ ...claims, ...over }).filter(([, v]) => v !== undefined)))
         .setProtectedHeader({ alg: "ES256", typ: DISTRICT_GRANT_TYPE, kid: signer.kid, ...header })
@@ -210,7 +210,7 @@ describe("baseLMS refuses grants that are not the district's own read grant", ()
     ["living longer than 300 s", { exp: 301 }],
     ["with no jti", { jti: undefined }],
     ["for another audience", { aud: "https://lms.elsewhere.example" }],
-    ["for several audiences", { aud: [BASELMS_URL, "https://lms.elsewhere.example"] }],
+    ["for several audiences", { aud: [COURSEKEEP_URL, "https://lms.elsewhere.example"] }],
     ["from another issuer", { iss: "https://school.elsewhere.example" }],
   ])("refuses a grant %s", async (_, over) => {
     const { sign, read, now } = await world();

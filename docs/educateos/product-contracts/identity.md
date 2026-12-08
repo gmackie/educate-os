@@ -1,8 +1,8 @@
 # The delegated identity profile
 
 - Version: 1.1.0 (1.1.0 adds §9, district grants)
-- Applies to: every product MCP server in the family (baseLMS, ClassCheck, PlayTrek), and to
-  EducateOS when it calls one; §9 to baseLMS's service-binding entrypoint
+- Applies to: every product MCP server in the family (CourseKeep, ClassCheck, PlayTrek), and to
+  EducateOS when it calls one; §9 to CourseKeep's service-binding entrypoint
 - Builds on: [ADR-0003](../adr/0003-principal-identity.md) (principal identity),
   [ADR-0017](../adr/0017-nathan-gatekeeper-attest-integration.md) (RFC 9068 tokens, DPoP, mandates,
   live revocation, IF-06 delegations), [ADR-0018](../adr/0018-product-family-boundary.md) rule 2
@@ -17,7 +17,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 ## 1. The flow
 
 ```text
- agent / AI workspace         EducateOS (district origin)                 product (e.g. baseLMS)
+ agent / AI workspace         EducateOS (district origin)                 product (e.g. CourseKeep)
         |                              |                                          |
         |  call a product tool ------> | policy engine allows the call            |
         |                              | for the signed-in principal              |
@@ -147,11 +147,11 @@ proof replay from outside. A product covers those in its own tests.
 
 ## 9. District grants
 
-The profile above is for a person's client calling a product. A district also calls baseLMS
+The profile above is for a person's client calling a product. A district also calls CourseKeep
 itself, for the course records EducateOS reads: a student's archive and learner record, the
 whole-district export, health counts, grade return and the screening log
 ([ADR-0018](../adr/0018-product-family-boundary.md), amendment 3). It calls over a Cloudflare service
-binding to baseLMS's `WorkerEntrypoint`, in the district's own account. **The binding is the
+binding to CourseKeep's `WorkerEntrypoint`, in the district's own account. **The binding is the
 transport, not the credential.** Every call carries a district grant. No shared service secret is
 used.
 
@@ -180,28 +180,28 @@ Claims:
 | Claim | Rule |
 | --- | --- |
 | `iss` | The district's EducateOS issuer, its origin, compared exactly. |
-| `aud` | baseLMS's configured URL, exactly one. |
-| `district` | The district ID. baseLMS holds one district and refuses any other, or none. |
+| `aud` | CourseKeep's configured URL, exactly one. |
+| `district` | The district ID. CourseKeep holds one district and refuses any other, or none. |
 | `scope` | Exactly `lms:records.read`. |
-| `sub` | The principal ID of the person the call acts for: the administrator exporting, the student taking their archive, the teacher whose tool call needs a lookup. Absent only for background jobs. baseLMS checks that person against its own records. |
+| `sub` | The principal ID of the person the call acts for: the administrator exporting, the student taking their archive, the teacher whose tool call needs a lookup. Absent only for background jobs. CourseKeep checks that person against its own records. |
 | `iat`, `exp` | `exp - iat <= 300` (EducateOS mints 60 s). Unexpired, allowing 30 s of skew; `iat` not in the future beyond it. |
 | `jti` | Present and unique. |
 
-baseLMS MUST verify the signature against the district issuer's JWKS, fetched from its configured
+CourseKeep MUST verify the signature against the district issuer's JWKS, fetched from its configured
 URL and never from the grant, and MUST refuse a grant that breaks any rule above. A refused grant
 answers no query. The refusal never says which record exists.
 
 ### What EducateOS does
 
 - `DISTRICT_CONFIG.lms` chooses the LMS: absent or `{"provider": "lms-lite"}`, the built-in
-  LMS-lite; `{"provider": "baselms", "url": "<baseLMS URL>"}`, baseLMS over the Worker's `BASELMS`
+  LMS-lite; `{"provider": "coursekeep", "url": "<CourseKeep URL>"}`, CourseKeep over the Worker's `COURSEKEEP`
   service binding. Without the binding the district stays on LMS-lite and logs
-  `district.lms.baselms-unbound`. `baselms` needs the built-in `mcp` issuer, whose key signs the
+  `district.lms.coursekeep-unbound`. `coursekeep` needs the built-in `mcp` issuer, whose key signs the
   grants.
 - A call made for a person names them. Only background reads (the demo seeding, the district
   import's comparison, and grade return's approval lookup, whose store is keyed by the grade alone)
   name no one.
-- The whole-district import restores into LMS-lite only. With baseLMS it is refused.
+- The whole-district import restores into LMS-lite only. With CourseKeep it is refused.
 
 ### What the kit checks
 
@@ -212,18 +212,18 @@ variant per rule (`grant.other-district`, `grant.no-district`, `grant.other-scop
 baseline (`grant.queries`), that a grant without a person is answered (`grant.background`), and that
 no write is (`grant.reads-only`).
 
-## A person's client calling baseLMS
+## A person's client calling CourseKeep
 
-In the built-in configuration, `DISTRICT_CONFIG.mcp.productAudiences.lms` is baseLMS's `/mcp` URL.
-The token exchange in §1 then mints baseLMS tokens with the `lms:read`, `lms:draft` and `lms:write`
+In the built-in configuration, `DISTRICT_CONFIG.mcp.productAudiences.lms` is CourseKeep's `/mcp` URL.
+The token exchange in §1 then mints CourseKeep tokens with the `lms:read`, `lms:draft` and `lms:write`
 scopes ([scopes.md](scopes.md)), each only within the person's delegation: `lms:draft` needs its
 `create` and `review` actions, `lms:write` its `create` and `update`, and every `lms` token needs the
 `course-content` and `submission` kinds. `offeringBoundProducts` may include `lms` once the deployed
-baseLMS enforces `educateos_offering` on every tool.
+CourseKeep enforces `educateos_offering` on every tool.
 
 ## Built-in district issuer configuration
 
-In the built-in MCP configuration under `DISTRICT_CONFIG.mcp`, set `productAudiences` to the product endpoints approved by the district. The supported keys are `classcheck`, `playtrek`, `xapi` and `lms` (baseLMS). Each value is the exact HTTPS MCP resource URL. For Riverbend's xAPI receiver the audience is `https://xapi-riverbend.educateos.io/mcp`. Deployments requiring Attest mandate chains leave exchange disabled until the issuer can verify a chain for that product.
+In the built-in MCP configuration under `DISTRICT_CONFIG.mcp`, set `productAudiences` to the product endpoints approved by the district. The supported keys are `classcheck`, `playtrek`, `xapi` and `lms` (CourseKeep). Each value is the exact HTTPS MCP resource URL. For Riverbend's xAPI receiver the audience is `https://xapi-riverbend.educateos.io/mcp`. Deployments requiring Attest mandate chains leave exchange disabled until the issuer can verify a chain for that product.
 
 1. Register the client at the district's `/oauth/register`, or use its supported HTTPS client metadata document. Start PKCE S256 authorization at `/oauth/authorize` with `resource=<district-origin>/mcp` and the scopes needed, such as `mcp:tools statements/read`. The person signs in through district Access, selects the IF-06 delegation scope and approves the consent screen.
 2. Exchange the code at `/oauth/token`, presenting a DPoP proof from the client's key. Retain the district access and refresh tokens. Both grants support the server's `DPoP-Nonce` challenge.

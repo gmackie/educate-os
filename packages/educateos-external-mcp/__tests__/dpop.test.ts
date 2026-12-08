@@ -576,8 +576,8 @@ describe("RFC 8693 product exchange with live district delegation", () => {
 
 });
 
-describe("RFC 8693 exchange for baseLMS's /mcp (ADR-0018)", () => {
-  it("mints a DPoP-bound lms:read token for baseLMS, and no write scope a read-only delegation does not reach", async () => {
+describe("RFC 8693 exchange for CourseKeep's /mcp (ADR-0018)", () => {
+  it("mints a DPoP-bound lms:read token for CourseKeep, and no write scope a read-only delegation does not reach", async () => {
     const target = "https://lms.northfield.example/mcp";
     const { code, tokenRequest, proof: sign } = await setup({ productAudiences: { lms: target }, wholeDistrict: true });
     const key = await proofKey();
@@ -604,15 +604,15 @@ describe("RFC 8693 exchange for baseLMS's /mcp (ADR-0018)", () => {
 
     // The read-only delegation has no `create` or `update`, so no `lms:write` token.
     expect(await (await exchange("mcp:tools lms:write")).json()).toMatchObject({ error: "invalid_scope" });
-    // Another product's scope never rides on a baseLMS token, nor one the consent left out.
+    // Another product's scope never rides on a CourseKeep token, nor one the consent left out.
     expect(await (await exchange("mcp:tools attendance:read")).json()).toMatchObject({ error: "invalid_scope" });
     expect(await (await exchange("mcp:tools lms:draft")).json()).toMatchObject({ error: "invalid_scope" });
-    // Only the configured baseLMS audience, and never the district's own `/mcp`.
+    // Only the configured CourseKeep audience, and never the district's own `/mcp`.
     expect(await (await exchange("mcp:tools lms:read", "https://lms.elsewhere.example/mcp")).json()).toMatchObject({ error: "invalid_target" });
     expect(await (await exchange("mcp:tools lms:read", RESOURCE)).json()).toMatchObject({ error: "invalid_target" });
   });
 
-  it("advertises the lms scopes only where a baseLMS audience is configured", async () => {
+  it("advertises the lms scopes only where a CourseKeep audience is configured", async () => {
     const metadata = async (productAudiences?: { lms?: string }) => {
       const { oauth } = await setup(productAudiences ? { productAudiences } : {});
       return await (await oauth.fetch(new Request(`${ORIGIN}/.well-known/oauth-authorization-server`))).json() as { scopes_supported: string[]; grant_types_supported: string[] };

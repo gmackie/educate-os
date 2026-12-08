@@ -4,7 +4,7 @@ The conformance kit for the EducateOS product family's MCP contracts
 ([ADR-0018](../../docs/educateos/adr/0018-product-family-boundary.md) rule 5). It holds the
 versioned contracts in [`docs/educateos/product-contracts/`](../../docs/educateos/product-contracts/README.md)
 as data, and `runConformance`, the checks a product's MCP endpoint must pass before it claims a
-contract. It covers baseLMS (`lms`), ClassCheck (`attendance`) and PlayTrek (`play`).
+contract. It covers CourseKeep (`lms`), ClassCheck (`attendance`) and PlayTrek (`play`).
 
 The kit imports no EducateOS package at runtime. Its only dependency is `jose`. A product copies the
 kit into its own test suite (or depends on it) without taking on any other product's code. The
@@ -76,19 +76,19 @@ revocation, requires DPoP nonces or refuses replayed proofs. A product tests tho
 
 ## District grants
 
-baseLMS also answers the district itself, over a service binding, for the record queries EducateOS
+CourseKeep also answers the district itself, over a service binding, for the record queries EducateOS
 reads (the archive, the learner record, the export, health and grade return). Each call carries a
 district grant ([identity.md](../../docs/educateos/product-contracts/identity.md), "District
-grants"). `runDistrictGrantConformance` checks baseLMS's entrypoint (`forDistrict(grant)`, in
+grants"). `runDistrictGrantConformance` checks CourseKeep's entrypoint (`forDistrict(grant)`, in
 process or over the binding's RPC stub) with grants from a `DistrictGrantSigner`: `createTestIssuer`
 is one, and a second test issuer under the same URL is the untrusted key.
 
 ```ts
 const signer = await createTestIssuer("https://school.district.example");
 const untrusted = await createTestIssuer("https://school.district.example");
-// baseLMS trusts signer.jwks() for the issuer, and holds dst_example with prn_example-student.
+// CourseKeep trusts signer.jwks() for the issuer, and holds dst_example with prn_example-student.
 const report = await runDistrictGrantConformance({
-  target: env.BASELMS, signer, untrusted,
+  target: env.COURSEKEEP, signer, untrusted,
   audience: "https://lms.district.example", district: "dst_example", subject: "prn_example-student",
 });
 ```
@@ -104,7 +104,7 @@ const report = await runDistrictGrantConformance({
 | `grant.other-audience`, `grant.other-issuer` | Refused for another `aud` or `iss` |
 | `grant.access-token`, `grant.untrusted-key` | Refused for `typ: at+jwt`, or a key the issuer does not publish |
 
-`__tests__/district-grant.test.ts` runs them against `@educateos/provider-fakes`' `fakeBaseLms` over
+`__tests__/district-grant.test.ts` runs them against `@educateos/provider-fakes`' `fakeCourseKeep` over
 LMS-lite's records, which passes every check, and against a target that checks nothing.
 
 ## The schemas and the staleness check
@@ -172,7 +172,7 @@ What remains was found by reading the code. The kit cannot see it.
    checks. That token has `aud` set to the product, `district`, `act`, `jti`, `cnf.jkt` and a lifetime
    of at most 300 s. `mcp-shared` exchanges the grant and signs each pinned product request with the
    account's own DPoP key (9e6564c5). But `productAudiences` has no `lms` entry and its scopes include
-   no `lms:*`, so EducateOS cannot yet mint an `lms-mcp` token for a spun-out baseLMS. The exchange
+   no `lms:*`, so EducateOS cannot yet mint an `lms-mcp` token for a spun-out CourseKeep. The exchange
    also runs only in built-in mode, and is off when Attest mandates are required.
 5. Nathan mode requires `principal_kind: "agent"` and `nathan_grant`, so it refuses profile tokens
    whatever their binding.
