@@ -192,7 +192,15 @@ describe("Google sign-in and Classroom", () => {
 });
 
 describe("public limits", () => {
+  // The limiter counts per calendar minute, so a burst that straddles a minute boundary is split
+  // across two windows and never reaches the limit. Start each burst with time to spare.
+  async function startOfFreshWindow() {
+    const left = 60_000 - (Date.now() % 60_000);
+    if (left < 10_000) await new Promise((resolve) => setTimeout(resolve, left + 100));
+  }
+
   it("rate-limits each address per district, with Retry-After", async () => {
+    await startOfFreshWindow();
     let last = await call("/riverbend/oneroster/ims/oneroster/rostering/v1p2/orgs", { ip: "192.0.2.50" });
     for (let i = 1; i < 61; i++) last = await call("/riverbend/oneroster/ims/oneroster/rostering/v1p2/orgs", { ip: "192.0.2.50" });
     expect(last.status).toBe(429);
@@ -204,6 +212,7 @@ describe("public limits", () => {
 
   it("counts IPv6 callers by /64", async () => {
     const path = "/lakeshore/classlink/.well-known/openid-configuration";
+    await startOfFreshWindow();
     for (let i = 0; i < 60; i++) expect((await call(path, { ip: `2001:db8:77:1::${(i + 1).toString(16)}` })).status).toBe(200);
     expect((await call(path, { ip: "2001:db8:77:1:ffff::9" })).status).toBe(429);
     expect((await call(path, { ip: "2001:db8:77:2::1" })).status).toBe(200);
