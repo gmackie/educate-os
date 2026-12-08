@@ -116,6 +116,30 @@ Phases 1–3 passed production acceptance in Riverbend.
    4b lands. It is then named alongside EducateOS, ClassCheck and PlayTrek, before any district
    installs it.
 
+### 2026-12-08: No real district is live
+
+Recorded with the update to the [Phases 4–6 plan](../../plans/2026-11-29-product-split-phases-4-6.html),
+after Phases 4a and 4b landed (#551, #552, #554, #557 and baseLMS #1).
+
+1. **Every district is synthetic.** The owner confirmed that no real district is live. Northfield,
+   the five demo districts and staging are demonstration and development installations.
+2. **The synthetic districts move to baseLMS together.** This replaces the one-at-a-time order of
+   item 2 above. There is no week of side-by-side reads. The check is the round trip (a district's
+   export imports into baseLMS and exports again unchanged) and the district's acceptance script
+   passing on baseLMS.
+3. **LMS-lite is not kept as a rollback path.** Once baseLMS takes the writes and the synthetic
+   districts have switched, the in-process LMS-lite, its packages and its stores are removed
+   (Phase 6) without waiting a release. A synthetic district recovers from its export or its seed.
+4. **A community installation is not a synthetic district.** Safranek
+   ([ADR-0016](0016-community-installations-and-home-learning.md)) holds a real family's data. It
+   moves last, by export and import, and its export is kept until the family's records are checked
+   in baseLMS. LMS-lite's stores are not removed from its Worker before then.
+5. **A district with real students is unchanged.** It waits for G1 and installs straight onto
+   baseLMS.
+
+The decision removes waiting, not work. baseLMS serves the records and takes no writes yet, so no
+LMS-lite code leaves this repository until Phase 4c moves the write paths and the screens.
+
 ## Alternatives considered
 
 - **Keep everything in EducateOS.** This makes the fork harder to keep thin and forces every district
