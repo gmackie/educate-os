@@ -80,6 +80,11 @@ describe("getStatus", () => {
 });
 
 describe("loadItems", () => {
+  // Listings show a date without its year only in the current year, and the fixtures are dated
+  // 2026, so the clock stays in 2026. Only Date is faked; timers and fetch run as usual.
+  beforeEach(() => vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-18T15:00:00.000Z") }));
+  afterEach(() => vi.useRealTimers());
+
   it("asks for exactly one listing", async () => {
     await expect(ui().loadItems({ site: `site:${CLOUD}`, section: "spaces", query: "x" })).rejects.toThrow("one listing");
     await expect(ui().loadItems({})).rejects.toThrow("one listing");

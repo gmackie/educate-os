@@ -9,7 +9,9 @@ import { renderApp } from "./render.tsx";
 const b64url = (value: unknown) =>
   btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
-const VALID_UNTIL = Date.UTC(2027, 0, 15, 12, 0);
+// Still valid whenever the test runs: the panel marks a mandate past its end "(already expired)"
+// against the wall clock. On a whole minute, as the panel shows it to the minute.
+const VALID_UNTIL = Math.floor((Date.now() + 60 * 86_400_000) / 60_000) * 60_000;
 const PAYLOAD = {
   schema: "attest.agent-mandate/v1",
   id: "mdt-1",
